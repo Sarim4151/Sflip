@@ -262,7 +262,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private fun finishDrawing(onFinished: () -> Unit) {
         isDrawingActive = false
         pauseGate.clear()
-        finishDrawing(onFinished)
+        onFinished()
     }
 
     fun drawFrames(

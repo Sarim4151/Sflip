@@ -12,7 +12,7 @@ class DrawingPauseGateTest {
         var continuationCount = 0
 
         assertTrue(gate.pause())
-        assertFalse(gate.holdIfPaused { continuationCount++ }.not())
+        assertTrue(gate.holdIfPaused { continuationCount++ })
         assertEquals(0, continuationCount)
         assertTrue(gate.resume())
         assertEquals(1, continuationCount)
