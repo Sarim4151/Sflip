@@ -71,6 +71,7 @@ import com.sarim.frameoverlay.model.OutfitStyle
 import com.sarim.frameoverlay.parser.AiScriptClient
 import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
+import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
@@ -115,6 +116,8 @@ private fun MainAppScreen() {
     var apiKeyOrUrl by remember { mutableStateOf("") }
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
+    var isImportingToStudio by remember { mutableStateOf(false) }
+    var studioImportProgress by remember { mutableIntStateOf(0) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
     var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
@@ -269,6 +272,49 @@ private fun MainAppScreen() {
                                     }
                                 }
                             ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate w/ AI") }
+                        }
+
+                        OutlinedButton(
+                            enabled = !isImportingToStudio && activeProject.frames.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                isImportingToStudio = true
+                                studioImportProgress = 0
+                                val projectToImport = activeProject
+                                scope.launch {
+                                    val result = runCatching {
+                                        KinetiFrameProjectImporter.importProject(context, projectToImport) { completed, total ->
+                                            if (completed % 10 == 0 || completed == total) {
+                                                scope.launch { studioImportProgress = completed }
+                                            }
+                                        }
+                                    }
+                                    isImportingToStudio = false
+                                    result.onSuccess {
+                                        Toast.makeText(
+                                            context,
+                                            "Imported ${projectToImport.frames.size} frames into Full Studio.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        context.startActivity(
+                                            android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java)
+                                        )
+                                    }.onFailure { error ->
+                                        Toast.makeText(
+                                            context,
+                                            error.message ?: "Could not import animation.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            if (isImportingToStudio) {
+                                CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                Text(" Importing $studioImportProgress/${projectToImport.frames.size} frames")
+                            } else {
+                                Text("Send Generated Animation to Full Studio")
+                            }
                         }
 
                         Text("AI Model Backend", style = MaterialTheme.typography.titleSmall)

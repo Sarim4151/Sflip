@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.Region
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.contracts.StoreResult
 import com.donnclab.kinetiframe.core.document.Layer
@@ -27,10 +26,12 @@ import java.io.File
 /**
  * Imports Sflip's generated frame sequence as editable raster cels in a native KinetiFrame project.
  * Vector stroke semantics become raster pixels; frame order, FPS and the original Sflip project
- * remain untouched in Sflip.
+ * remain untouched in Sflip. Frame pixels are streamed through a deliberately small disk-backed
+ * LRU so importing a long sequence does not retain every full-resolution bitmap in RAM.
  */
 object KinetiFrameProjectImporter {
     private const val MAX_IMPORT_FRAMES = 10_000
+    private const val IMPORT_CACHE_BYTES = 24 * 1024 * 1024
 
     suspend fun importProject(
         context: Context,
@@ -59,6 +60,7 @@ object KinetiFrameProjectImporter {
             val frameCache = FrameCacheManager(
                 cacheDir = File(projectDirectory, "frames"),
                 scope = this,
+                maxRamBytes = IMPORT_CACHE_BYTES,
             )
             val width = stage.width
             val height = stage.height
@@ -67,6 +69,7 @@ object KinetiFrameProjectImporter {
                 val bitmap = withContext(Dispatchers.Default) {
                     renderFrame(frame, width, height)
                 }
+                // Ownership transfers to FrameCacheManager; it persists evicted cels to disk.
                 frameCache.putFrame("main", index, bitmap)
                 onProgress(index + 1, project.frames.size)
             }
@@ -107,8 +110,8 @@ object KinetiFrameProjectImporter {
 
     internal fun renderFrame(frame: AnimationFrame, width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.WHITE)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.WHITE)
 
         drawFills(canvas, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
         drawFills(canvas, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
@@ -125,14 +128,10 @@ object KinetiFrameProjectImporter {
         fills: List<FillTarget>,
         layer: StrokeLayer,
     ) {
-        val clip = Region(0, 0, width, height)
         val candidates = strokes.filter { it.layer == layer && it.points.size >= 4 }
         fills.filter { it.layer == layer }.forEach { fill ->
-            val x = (fill.point.x.coerceIn(0f, 1f) * (width - 1)).toInt()
-            val y = (fill.point.y.coerceIn(0f, 1f) * (height - 1)).toInt()
             val match = candidates.firstOrNull { stroke ->
-                val path = polygonPath(stroke.points, width, height) ?: return@firstOrNull false
-                Region().apply { setPath(path, clip) }.contains(x, y)
+                containsPoint(stroke.points, fill.point)
             } ?: return@forEach
 
             val path = polygonPath(match.points, width, height) ?: return@forEach
@@ -142,6 +141,25 @@ object KinetiFrameProjectImporter {
             }
             canvas.drawPath(path, paint)
         }
+    }
+
+    /** Ray-casting against the original normalised path; avoids Region's raster edge ambiguity. */
+    private fun containsPoint(points: List<PointF>, point: PointF): Boolean {
+        if (points.size < 4) return false
+        val x = point.x.coerceIn(0f, 1f)
+        val y = point.y.coerceIn(0f, 1f)
+        var inside = false
+        var previous = points.last()
+        for (current in points) {
+            val crosses = (current.y > y) != (previous.y > y)
+            if (crosses) {
+                val crossingX = (previous.x - current.x) * (y - current.y) /
+                    (previous.y - current.y) + current.x
+                if (x < crossingX) inside = !inside
+            }
+            previous = current
+        }
+        return inside
     }
 
     private fun drawStrokes(canvas: Canvas, width: Int, height: Int, strokes: List<NormalizedStroke>) {
