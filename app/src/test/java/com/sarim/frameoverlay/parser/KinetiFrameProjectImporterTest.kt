@@ -11,6 +11,7 @@ import com.sarim.frameoverlay.model.AnimationProject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -98,6 +99,40 @@ class KinetiFrameProjectImporterTest {
         assertEquals(1, layers.size)
         assertEquals("main", layers.single().id)
         assertEquals("Main Layer", layers.single().name)
+    }
+
+
+    @Test
+    fun importLayerStackRejectsOutOfRangeStrokeAndFillLayerIndices() {
+        val validPoints = listOf(PointF(0.1f, 0.1f), PointF(0.9f, 0.9f))
+        listOf(0, 129).forEach { invalidIndex ->
+            val invalidStrokeProject = AnimationProject(
+                name = "Invalid stroke layer",
+                fps = 24,
+                frames = listOf(AnimationFrame(backgroundStrokes = listOf(
+                    NormalizedStroke(validPoints, layerIndex = invalidIndex)
+                ))),
+            )
+            assertImportRejected(invalidStrokeProject)
+
+            val invalidFillProject = AnimationProject(
+                name = "Invalid fill layer",
+                fps = 24,
+                frames = listOf(AnimationFrame(backgroundFills = listOf(
+                    FillTarget(PointF(0.5f, 0.5f), layerIndex = invalidIndex)
+                ))),
+            )
+            assertImportRejected(invalidFillProject)
+        }
+    }
+
+    private fun assertImportRejected(project: AnimationProject) {
+        try {
+            KinetiFrameProjectImporter.buildImportLayerStack(project)
+            fail("Expected invalid layer metadata to be rejected before import")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("layerIndex"))
+        }
     }
 
     @Test

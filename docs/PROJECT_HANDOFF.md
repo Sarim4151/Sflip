@@ -182,3 +182,12 @@ After each cohesive source commit:
 - The next increment preserves explicit layer indices as separate KinetiFrame raster layers, adds a separate white Paper/background layer, writes transparent per-layer frame bitmaps through the existing 24 MiB disk-backed cache, and records sparse populated-frame sets. Layer z-order follows the explicit 1-based Sflip layer index.
 - Legacy projects without explicit indices retain the original single-main-layer import path.
 - Added Robolectric tests for independent transparent layer rendering, layer stack/z-order and sparse frame occupancy, and legacy import compatibility. This increment is awaiting CI; no live phone/editor validation is claimed.
+
+
+## Verified checkpoint and importer preflight hardening (2026-12-02)
+- Verified actual `main` HEAD remains `4eec7d58b7ebe55c13571f650f5d5c0eca827183` (`Preserve explicit layers in native editor imports`).
+- Run #72 (`46757127312`) completed successfully: combined build and all workflow steps passed. Parsed the uploaded XML test reports: **1,173 tests across 290 suites, 0 failures, 0 errors, 0 skipped**. APK size was not inspected or used as a gate.
+- Next importer hardening: validate the project and construct its layer stack before creating a native project. `AnimationProjectQualityGate.requireValid` now runs at the layer-stack boundary, so invalid stroke/fill layer indices outside 1..128 are rejected instead of silently disappearing. Tests cover indices 0 and 129 for both strokes and fills. This change is awaiting CI.
+- Audio product decision (user-confirmed 2026-12-02): add background music and sound effects/audio effects only. No narration, voiceover, spoken dialogue, or text-to-speech. Asset/audio provenance and licensing must be tracked; no copyrighted sounds.
+- Asset purpose: reusable visual and audio building blocks for scenes—character artwork/poses, backgrounds, props, effects, textures, fonts, music and SFX. Assets accelerate production, support visual consistency, create depth/parallax and scene composition, and provide event-synchronized sound. They are not substitutes for editable drawing/animation; characters and major artwork must remain editable where practical. Track source, author, licence, attribution, modifications and local cache identity; disclose fallbacks.
+- Do not add narration controls or narration-generation steps to the production pipeline. Audio tracks should support music beds and timed effects with independent gain, trim, fade, looping/ducking where useful, and timeline synchronization.

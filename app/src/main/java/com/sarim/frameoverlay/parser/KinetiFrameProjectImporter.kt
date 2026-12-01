@@ -46,6 +46,9 @@ object KinetiFrameProjectImporter {
         require(project.frames.size <= MAX_IMPORT_FRAMES) {
             "This import contains ${project.frames.size} frames. Split it into smaller scene projects (maximum $MAX_IMPORT_FRAMES frames per import)."
         }
+        // Validate the entire project and prepare its layer stack before creating any native
+        // project. Invalid explicit layer indices must never be silently omitted on import.
+        val layers = buildImportLayerStack(project)
 
         val app = context.applicationContext as? KinetiFrameApplication
             ?: error("The Animation Studio application container is unavailable.")
@@ -68,7 +71,6 @@ object KinetiFrameProjectImporter {
             )
             val width = stage.width
             val height = stage.height
-            val layers = buildImportLayerStack(project)
             val layerIds = layers.map { it.id }
             val hasExplicitLayers = FlipaClipLayerRouting.hasExplicitLayerRouting(project.frames)
 
@@ -135,6 +137,7 @@ object KinetiFrameProjectImporter {
      * import format intentionally remains a single editable Main Layer for compatibility.
      */
     internal fun buildImportLayerStack(project: AnimationProject): List<Layer> {
+        AnimationProjectQualityGate.requireValid(project)
         if (!FlipaClipLayerRouting.hasExplicitLayerRouting(project.frames)) {
             return listOf(
                 Layer(
