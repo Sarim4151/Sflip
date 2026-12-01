@@ -31,6 +31,15 @@ data class FlipaClipControlDescriptor(
     val checked: Boolean,
     val scrollable: Boolean,
     val enabled: Boolean,
+    val focusable: Boolean,
+    val focused: Boolean,
+    val selected: Boolean,
+    val editable: Boolean,
+    val contextClickable: Boolean,
+    val dismissable: Boolean,
+    val password: Boolean,
+    val multiline: Boolean,
+    val actionIds: List<Int>,
     val actionLabels: List<String>
 )
 
@@ -56,19 +65,22 @@ data class FlipaClipUiSnapshot(
 
 /** Traverses visible controls, menus and nested option panels without executing actions. */
 object FlipaClipUiCatalog {
-    private const val MAX_NODES = 1_500
-    private const val MAX_CONTROLS = 600
-    private const val MAX_DEPTH = 32
+    private const val MAX_NODES = 12_000
+    private const val MAX_CONTROLS = 4_000
+    private const val MAX_DEPTH = 64
 
-    fun scan(root: AccessibilityNodeInfo?): FlipaClipUiSnapshot {
-        if (root == null) return FlipaClipUiSnapshot(
+    fun scan(root: AccessibilityNodeInfo?): FlipaClipUiSnapshot = scanRoots(listOfNotNull(root))
+
+    /** Inventories every accessibility window, including popups and open tool panels. */
+    fun scanRoots(roots: List<AccessibilityNodeInfo>): FlipaClipUiSnapshot {
+        if (roots.isEmpty()) return FlipaClipUiSnapshot(
             System.currentTimeMillis(), null, emptyList(), 0, false
         )
 
         val controls = LinkedHashMap<String, FlipaClipControlDescriptor>()
         var visited = 0
         var truncated = false
-        val rootPackage = root.packageName?.toString()
+        val rootPackage = roots.firstOrNull()?.packageName?.toString()
 
         fun visit(node: AccessibilityNodeInfo?, path: String, depth: Int) {
             if (node == null || truncated) return
@@ -86,7 +98,8 @@ object FlipaClipUiCatalog {
                     node.paneTitle?.toString()
                 ).map(String::trim).filter(String::isNotEmpty).distinct().joinToString(" · ")
                 val interactive = node.isClickable || node.isLongClickable ||
-                    node.isCheckable || node.isScrollable
+                    node.isCheckable || node.isScrollable || node.isFocusable ||
+                    node.isEditable || node.isContextClickable || node.isDismissable
                 val hasUsefulLabel = label.isNotBlank() || !node.viewIdResourceName.isNullOrBlank()
                 if (interactive || hasUsefulLabel) {
                     val rect = Rect()
@@ -116,6 +129,15 @@ object FlipaClipUiCatalog {
                         checked = node.isChecked,
                         scrollable = node.isScrollable,
                         enabled = node.isEnabled,
+                        focusable = node.isFocusable,
+                        focused = node.isFocused,
+                        selected = node.isSelected,
+                        editable = node.isEditable,
+                        contextClickable = node.isContextClickable,
+                        dismissable = node.isDismissable,
+                        password = node.isPassword,
+                        multiline = node.isMultiLine,
+                        actionIds = node.actionList.map { it.id }.distinct(),
                         actionLabels = actionLabels
                     )
                 }
@@ -130,7 +152,9 @@ object FlipaClipUiCatalog {
             }
         }
 
-        visit(root, "root", 0)
+        roots.forEachIndexed { windowIndex, root ->
+            if (!truncated) visit(root, "window[$windowIndex]", 0)
+        }
         return FlipaClipUiSnapshot(
             capturedAtEpochMs = System.currentTimeMillis(),
             packageName = rootPackage,

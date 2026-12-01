@@ -113,12 +113,10 @@ object KinetiFrameProjectImporter {
     internal fun renderFrame(frame: AnimationFrame, width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.WHITE)
-        val canvas = Canvas(bitmap)
-
         drawFills(bitmap, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
         drawFills(bitmap, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
-        drawStrokes(canvas, width, height, frame.backgroundStrokes)
-        drawStrokes(canvas, width, height, frame.foregroundStrokes)
+        drawStrokes(bitmap, width, height, frame.backgroundStrokes)
+        drawStrokes(bitmap, width, height, frame.foregroundStrokes)
         return bitmap
     }
 
@@ -193,23 +191,36 @@ object KinetiFrameProjectImporter {
         return inside
     }
 
-    private fun drawStrokes(canvas: Canvas, width: Int, height: Int, strokes: List<NormalizedStroke>) {
+    private fun drawStrokes(bitmap: Bitmap, width: Int, height: Int, strokes: List<NormalizedStroke>) {
         strokes.forEach { stroke ->
             if (stroke.points.size < 2) return@forEach
-            val path = Path()
-            stroke.points.forEachIndexed { index, point ->
-                val x = point.x.coerceIn(0f, 1f) * width
-                val y = point.y.coerceIn(0f, 1f) * height
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            val radius = (width * 0.0025f).coerceAtLeast(2.5f) / 2f
+            val color = colorFor(stroke.colorRole)
+            val points = stroke.points.map {
+                PointF(it.x.coerceIn(0f, 1f) * (width - 1), it.y.coerceIn(0f, 1f) * (height - 1))
             }
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorFor(stroke.colorRole)
-                style = Paint.Style.STROKE
-                strokeWidth = (width * 0.0025f).coerceAtLeast(2.5f)
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
+            for (segment in 0 until points.lastIndex) {
+                val a = points[segment]
+                val b = points[segment + 1]
+                val dx = b.x - a.x
+                val dy = b.y - a.y
+                val steps = ceil(kotlin.math.max(kotlin.math.abs(dx), kotlin.math.abs(dy)) * 2f).toInt().coerceAtLeast(1)
+                for (step in 0..steps) {
+                    val t = step.toFloat() / steps
+                    val px = a.x + dx * t
+                    val py = a.y + dy * t
+                    val cx = px.toInt()
+                    val cy = py.toInt()
+                    val r = ceil(radius).toInt()
+                    for (y in (cy - r).coerceAtLeast(0)..(cy + r).coerceAtMost(height - 1)) {
+                        for (x in (cx - r).coerceAtLeast(0)..(cx + r).coerceAtMost(width - 1)) {
+                            val ox = x - px
+                            val oy = y - py
+                            if (ox * ox + oy * oy <= radius * radius) bitmap.setPixel(x, y, color)
+                        }
+                    }
+                }
             }
-            canvas.drawPath(path, paint)
         }
     }
 

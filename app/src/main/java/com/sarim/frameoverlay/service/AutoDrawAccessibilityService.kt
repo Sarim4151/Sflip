@@ -73,9 +73,23 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     /** Captures the current live hierarchy; this never clicks or changes a control. */
     fun refreshUiCatalog(): FlipaClipUiSnapshot {
-        return FlipaClipUiCatalog.scan(rootInActiveWindow).also {
-            latestUiSnapshot = it
+        val roots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        return FlipaClipUiCatalog.scanRoots(roots).also { latestUiSnapshot = it }
+    }
+
+    /** Re-resolves a discovered control immediately before performing its advertised action. */
+    fun performDetectedAction(controlKey: String, actionId: Int): Boolean {
+        val snapshot = refreshUiCatalog()
+        val descriptor = snapshot.controls.firstOrNull { it.key == controlKey } ?: return false
+        if (!descriptor.enabled || actionId !in descriptor.actionIds) return false
+        val path = descriptor.hierarchyPath.split("/")
+        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
+        val roots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        var node = roots.getOrNull(windowIndex) ?: return false
+        for (part in path.drop(1)) {
+            node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
         }
+        return node.performAction(actionId)
     }
     override fun onInterrupt() { isCancelled = true }
     fun cancelDrawing() { isCancelled = true }
