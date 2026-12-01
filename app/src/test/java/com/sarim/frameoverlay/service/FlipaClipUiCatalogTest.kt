@@ -141,6 +141,69 @@ class FlipaClipUiCatalogTest {
         assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "smudge", now))
     }
 
+    @Test
+    fun paletteMatcherResolvesOnlyUniqueFreshEnabledSemanticSwatches() {
+        val black = control("palette-black", "Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val snapshot = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(black), 1, false
+        )
+        assertEquals(black, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.ACCENT
+        ))
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot.copy(controls = listOf(black.copy(enabled = false))),
+            com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot.copy(controls = listOf(black.copy(actionIds = emptyList(), clickable = false))),
+            com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+    }
+
+    @Test
+    fun paletteMatcherRejectsAmbiguousNamesAndDoesNotTreatFocusAsSelection() {
+        val blackA = control("black-a", "Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val blackB = control("black-b", "Near Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val ambiguous = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(blackA, blackB), 2, false
+        )
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            ambiguous, com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+        val focusedOnly = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip",
+            listOf(blackA.copy(focused = true)), 1, false
+        )
+        assertEquals(false, FlipaClipPaletteColorMatcher.isSelected(
+            focusedOnly, com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+        val selected = focusedOnly.copy(controls = listOf(blackA.copy(selected = true)))
+        assertEquals(true, FlipaClipPaletteColorMatcher.isSelected(
+            selected, com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+    }
+
+    @Test
+    fun paletteMatcherRejectsStaleTruncatedAndForeignSnapshots() {
+        val now = 20_000L
+        val swatch = control("sky", "Sky Blue", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val stale = FlipaClipUiSnapshot(now - 2_001L, "com.vblast.flipaclip", listOf(swatch), 1, false)
+        val truncated = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", listOf(swatch), 1, true)
+        val foreign = FlipaClipUiSnapshot(now, "other.package", listOf(swatch), 1, false)
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            stale, com.sarim.frameoverlay.model.ColorRole.SKY_BG, now
+        ))
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            truncated, com.sarim.frameoverlay.model.ColorRole.SKY_BG, now
+        ))
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            foreign, com.sarim.frameoverlay.model.ColorRole.SKY_BG, now
+        ))
+    }
+
     private fun control(
         key: String,
         label: String,

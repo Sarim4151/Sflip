@@ -232,6 +232,50 @@ object FlipaClipUiCatalog {
 
 
 /**
+ * Resolves palette swatches by explicit semantic names only.
+ *
+ * Screenshot color similarity and OCR may help an operator inspect candidates, but
+ * they never authorize a swatch action. A swatch must be a unique, fresh, enabled
+ * FlipaClip accessibility node advertising ACTION_CLICK.
+ */
+object FlipaClipPaletteColorMatcher {
+    private val aliases = mapOf(
+        com.sarim.frameoverlay.model.ColorRole.OUTLINE to setOf("black", "nearblack", "outline", "dark"),
+        com.sarim.frameoverlay.model.ColorRole.SKY_BG to setOf("skyblue", "sky", "blue"),
+        com.sarim.frameoverlay.model.ColorRole.GROUND_PROP to setOf("mint", "mintgreen", "green", "grass"),
+        com.sarim.frameoverlay.model.ColorRole.CHARACTER to setOf("cream", "skin", "beige", "character"),
+        com.sarim.frameoverlay.model.ColorRole.ACCENT to setOf("orange", "accent")
+    )
+
+    fun findSwatch(
+        snapshot: FlipaClipUiSnapshot,
+        role: com.sarim.frameoverlay.model.ColorRole,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
+        val accepted = aliases[role].orEmpty()
+        if (accepted.isEmpty()) return null
+        val click = AccessibilityNodeInfo.ACTION_CLICK
+        return snapshot.controls.asSequence().filter { control ->
+            control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                control.enabled && click in control.actionIds &&
+                normalize(control.label) in accepted
+        }.singleOrNull()
+    }
+
+    /** Selection is proven only by selected/checked state, never by focus or color proximity. */
+    fun isSelected(
+        snapshot: FlipaClipUiSnapshot,
+        role: com.sarim.frameoverlay.model.ColorRole,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean = findSwatch(snapshot, role, nowEpochMs)?.let { it.selected || it.checked } == true
+
+    private fun normalize(value: String): String =
+        value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+}
+
+/**
  * Resolves More Tools actions only from the live accessibility snapshot.
  * Ambiguous matches are rejected instead of guessing a screen coordinate.
  */

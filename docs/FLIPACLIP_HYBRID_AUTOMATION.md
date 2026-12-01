@@ -36,3 +36,10 @@ The planner creates ordered operations: enter Classic for layer setup; ensure re
 This planner has no UI side effects. A runner must resolve controls from a fresh FlipaClip-only accessibility snapshot, reject ambiguous/stale targets, perform one operation, inspect resulting state, and advance only after verification. OCR/icon recognition can nominate a control but cannot authorize a tap. If a custom-drawn control cannot be identified and verified, pause safely.
 
 Brush/Bucket options remain distinct: double-tap the same parent tool, select the live verified option, tap that same parent again to close, then verify the panel closed. This is not the separate More Tools popover. The parent and option must be unique fresh enabled accessibility controls invoked with ACTION_CLICK. More Tools toggle and item selection also use ACTION_CLICK and verify closure; no toolbar coordinates. All three actions must use unique, fresh, enabled accessibility controls with ACTION_CLICK; do not tap their bounds using gesture coordinates.
+
+
+## Palette and color automation boundary
+- Color roles are semantic targets (outline, sky/background, ground/props, character, accent), not fixed screen positions.
+- A palette swatch is eligible for selection only when its exact semantic label uniquely resolves to a fresh (≤2 s), non-truncated FlipaClip accessibility node that is enabled and advertises ACTION_CLICK.
+- Ambiguous aliases, duplicate swatches, stale snapshots, foreign nodes, and focus-only evidence are rejected. A selected color is confirmed only by accessibility selected/checked state; focus alone is not proof.
+- Screenshot color similarity and OCR can suggest candidates for diagnostics or user calibration, but cannot authorize tapping a custom-drawn swatch. Until the current app exposes a verifiable open/select/close sequence, automatic color switching remains fail-closed rather than using the old calibrated swatch coordinates.
