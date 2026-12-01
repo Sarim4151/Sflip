@@ -131,6 +131,12 @@ data class FlipaClipDrawConfig(
     val toolOptions: Map<FlipaClipTool, String> = emptyMap()
 )
 
+/** Builds only explicitly requested tool-panel choices; blank labels never trigger a panel. */
+fun buildFlipaClipToolOptions(brushOption: String, bucketOption: String): Map<FlipaClipTool, String> = buildMap {
+    brushOption.trim().takeIf { it.isNotEmpty() }?.let { put(FlipaClipTool.BRUSH, it) }
+    bucketOption.trim().takeIf { it.isNotEmpty() }?.let { put(FlipaClipTool.BUCKET, it) }
+}
+
 data class FlipaClipUiTargets(
     val canvasRect: RectF,
     val nextFramePlus: PointF,

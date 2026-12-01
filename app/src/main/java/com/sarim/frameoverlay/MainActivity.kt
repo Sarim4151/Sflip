@@ -67,6 +67,8 @@ import com.sarim.frameoverlay.model.CharacterSheet
 import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.EyeStyle
 import com.sarim.frameoverlay.model.FlipaClipDrawConfig
+import com.sarim.frameoverlay.model.FlipaClipTool
+import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
 import com.sarim.frameoverlay.parser.AiScriptClient
@@ -134,6 +136,8 @@ private fun MainAppScreen() {
     var startFromFrame by remember { mutableFloatStateOf(FrameLoader.drawConfig.startFromFrame.toFloat()) }
     var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
     var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
+    var brushOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BRUSH].orEmpty()) }
+    var bucketOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BUCKET].orEmpty()) }
 
     // Premade Asset Bank UI state
     var savedChars by remember { mutableStateOf(AssetBank.getAllCharacters()) }
@@ -153,7 +157,8 @@ private fun MainAppScreen() {
             enableTwoLayerMode = enableTwoLayerMode,
             startFromFrame = startFromFrame.roundToInt(),
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
-            strokeSpeedScale = speedScale
+            strokeSpeedScale = speedScale,
+            toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel)
         )
     }
 
@@ -488,6 +493,28 @@ private fun MainAppScreen() {
 
                                 Text("Drawing speed multiplier: ${"%.1f".format(speedScale)}x")
                                 Slider(value = speedScale, onValueChange = { speedScale = it; syncConfig() }, valueRange = 0.5f..2.0f)
+
+                                Text("Optional FlipaClip tool settings", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Enter the visible option label exactly as FlipaClip shows it. Sflip opens that tool's settings, selects the matching live control, then taps the same tool again to close the panel. Leave blank to keep the current tool settings unchanged.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                OutlinedTextField(
+                                    value = brushOptionLabel,
+                                    onValueChange = { brushOptionLabel = it; syncConfig() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Brush option label") },
+                                    placeholder = { Text("e.g. Size, Opacity") },
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    value = bucketOptionLabel,
+                                    onValueChange = { bucketOptionLabel = it; syncConfig() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Bucket option label") },
+                                    placeholder = { Text("Optional bucket setting") },
+                                    singleLine = true
+                                )
                             }
                         }
                     }

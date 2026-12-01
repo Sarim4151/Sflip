@@ -1,0 +1,35 @@
+package com.sarim.frameoverlay.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FlipaClipToolOptionsTest {
+    @Test
+    fun blankLabelsDoNotScheduleToolSettingsPanels() {
+        assertTrue(buildFlipaClipToolOptions("", "   ").isEmpty())
+    }
+
+    @Test
+    fun configuredLabelsAreTrimmedAndMappedToTheirParentTools() {
+        assertEquals(
+            mapOf(
+                FlipaClipTool.BRUSH to "Size",
+                FlipaClipTool.BUCKET to "Tolerance"
+            ),
+            buildFlipaClipToolOptions("  Size  ", "Tolerance ")
+        )
+    }
+
+    @Test
+    fun eitherToolCanBeConfiguredIndependently() {
+        assertEquals(
+            mapOf(FlipaClipTool.BRUSH to "Opacity"),
+            buildFlipaClipToolOptions("Opacity", "")
+        )
+        assertEquals(
+            mapOf(FlipaClipTool.BUCKET to "Contiguous"),
+            buildFlipaClipToolOptions("", "Contiguous")
+        )
+    }
+}
