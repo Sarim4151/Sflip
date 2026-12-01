@@ -212,3 +212,6 @@ After each cohesive source commit:
 - Corrective change: introduced a distinct `ADD_FRAME` role, matched only by exact normalized `Add Frame` / `New Frame` labels. `NEXT_FRAME` now matches only `Next Frame`. All three queue frame-creation actions (including copy → add frame → paste) now request `ADD_FRAME`; navigation remains a separate role and is not used for frame creation.
 - Added a regression test proving each visible label resolves to its own role and never to the other. Updated the FlipaClip automation contract and queue progress labels.
 - This is source-level/unit-test hardening, not live-device validation. The live FlipaClip UI must still confirm its accessibility labels and that the selected frame/timeline signature changes as expected after Add Frame.
+
+
+- Documentation consistency follow-up: explicit layer-routing guidance now names `Add Frame` as the frame-creation action; `Next Frame` is reserved for navigation and is not used to create a cel.

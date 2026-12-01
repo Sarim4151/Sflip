@@ -62,7 +62,7 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 ### Explicit layer-index drawing format
 - AI/JSON stroke and fill objects may include `layerIndex` (1-based). Stable recommended roles: 1 Background, 2 Midground/props, 3 Character, 4 Foreground overlap, 5 Effects.
 - Values 1..128 are accepted; absent indices preserve legacy background/foreground mapping to layers 1/2. Explicit routing creates the required contiguous layer stack and switches before drawing each layer's assigned content.
-- For explicit routing, timeline advancement is plain Next Frame; automatic background copy/paste is intentionally disabled because it could duplicate or flatten content across layer roles. Explicit cel duplication and exposure extension remain separate planned operations.
+- For explicit routing, timeline advancement uses the distinct Add Frame action to create the next frame/cel; Next Frame is reserved for navigation to an existing frame when exposed as a separate control. Automatic background copy/paste is intentionally disabled because it could duplicate or flatten content across layer roles. Explicit cel duplication and exposure extension remain separate planned operations.
 
 
 ## Strict active-layer selection verification
