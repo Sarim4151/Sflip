@@ -101,7 +101,9 @@ object FlipaClipUiCatalog {
                     node.isCheckable || node.isScrollable || node.isFocusable ||
                     node.isEditable || node.isContextClickable || node.isDismissable
                 val hasUsefulLabel = label.isNotBlank() || !node.viewIdResourceName.isNullOrBlank()
-                // Keep every visible hierarchy node, including unlabeled custom-view containers.\n                // This exposes unlabeled icon surfaces and their parent/child structure.\n                if (interactive || hasUsefulLabel || (node.isVisibleToUser && node.childCount >= 0)) {
+                // Keep every visible hierarchy node, including unlabeled custom-view containers.
+                // This exposes unlabeled icon surfaces and their parent/child structure.
+                if (interactive || hasUsefulLabel || (node.isVisibleToUser && node.childCount >= 0)) {
                     val rect = Rect()
                     node.getBoundsInScreen(rect)
                     val resourceId = node.viewIdResourceName
