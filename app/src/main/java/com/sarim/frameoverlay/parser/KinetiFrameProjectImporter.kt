@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
 import android.graphics.PointF
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.contracts.StoreResult
@@ -136,10 +135,11 @@ object KinetiFrameProjectImporter {
             } ?: return@forEach
 
             val path = polygonPath(match.points, width, height) ?: return@forEach
-            canvas.save()
-            canvas.clipPath(path)
-            canvas.drawColor(colorFor(fill.colorRole), PorterDuff.Mode.SRC)
-            canvas.restore()
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorFor(fill.colorRole)
+                style = Paint.Style.FILL
+            }
+            canvas.drawPath(path, fillPaint)
         }
     }
 
