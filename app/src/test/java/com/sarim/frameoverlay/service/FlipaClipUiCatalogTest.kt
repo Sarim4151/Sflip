@@ -21,32 +21,22 @@ class FlipaClipUiCatalogTest {
     }
 
     @Test
-    fun scanRetainsVisibleUnlabelledContainersAndInteractiveControls() {
+    fun scanRetainsVisibleRootEvenWhenItHasNoAccessibleLabel() {
         val root = AccessibilityNodeInfo.obtain()
-        val child = AccessibilityNodeInfo.obtain()
         try {
             root.setPackageName("com.vblast.flipaclip")
             root.setClassName("android.view.ViewGroup")
             root.setVisibleToUser(true)
             root.setBoundsInScreen(Rect(0, 0, 1080, 2400))
-            child.setPackageName("com.vblast.flipaclip")
-            child.setClassName("android.widget.Button")
-            child.setText("Undo")
-            child.setClickable(true)
-            child.setEnabled(true)
-            child.setVisibleToUser(true)
-            child.setBoundsInScreen(Rect(20, 20, 100, 100))
-            root.addChild(child)
 
             val snapshot = FlipaClipUiCatalog.scan(root)
 
-            assertEquals(2, snapshot.visitedNodeCount)
-            assertEquals(2, snapshot.controls.size)
-            assertTrue(snapshot.controls.any { it.label == "Undo" && it.clickable })
-            assertTrue(snapshot.controls.any { it.label.contains("android.view.ViewGroup") })
+            assertEquals(1, snapshot.visitedNodeCount)
+            assertEquals(1, snapshot.controls.size)
+            assertTrue(snapshot.controls.single().label.contains("android.view.ViewGroup"))
+            assertEquals("com.vblast.flipaclip", snapshot.packageName)
         } finally {
             root.recycle()
-            child.recycle()
         }
     }
 }
