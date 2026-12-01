@@ -43,6 +43,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val catalogRefresh = Runnable { refreshUiCatalog() }
     @Volatile private var isCancelled = false
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
@@ -55,20 +56,18 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        handler.removeCallbacks(catalogRefresh)
         instance = null
         latestUiSnapshot = null
         return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        when (event?.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            AccessibilityEvent.TYPE_VIEW_CLICKED,
-            AccessibilityEvent.TYPE_VIEW_FOCUSED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshUiCatalog()
-        }
+        if (event == null) return
+        // FlipaClip can emit several hierarchy events for one gesture. Debounce them
+        // so the complete window tree is rescanned after the UI settles.
+        handler.removeCallbacks(catalogRefresh)
+        handler.postDelayed(catalogRefresh, 90L)
     }
 
     /** Captures the current live hierarchy; this never clicks or changes a control. */
@@ -102,7 +101,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         onFinished: () -> Unit
     ) {
         isCancelled = false; activeTool = null; activeColor = null; activeLayer = null
-        val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(rootInActiveWindow, targets)
+        val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
         executeStep(steps, 0, resolvedTargets, config, onProgress, onFinished)
     }

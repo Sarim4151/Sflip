@@ -58,7 +58,7 @@ data class FlipaClipUiSnapshot(
     val truncated: Boolean
 ) {
     val interactiveControlCount: Int get() = controls.count {
-        it.clickable || it.longClickable || it.checkable || it.scrollable
+        it.clickable || it.longClickable || it.checkable || it.scrollable || it.focusable || it.editable
     }
     val unknownControlCount: Int get() = controls.count { it.kind == FlipaClipControlKind.UNKNOWN }
 }
@@ -101,7 +101,7 @@ object FlipaClipUiCatalog {
                     node.isCheckable || node.isScrollable || node.isFocusable ||
                     node.isEditable || node.isContextClickable || node.isDismissable
                 val hasUsefulLabel = label.isNotBlank() || !node.viewIdResourceName.isNullOrBlank()
-                if (interactive || hasUsefulLabel) {
+                // Keep every visible hierarchy node, including unlabeled custom-view containers.\n                // This exposes unlabeled icon surfaces and their parent/child structure.\n                if (interactive || hasUsefulLabel || (node.isVisibleToUser && node.childCount >= 0)) {
                     val rect = Rect()
                     node.getBoundsInScreen(rect)
                     val resourceId = node.viewIdResourceName

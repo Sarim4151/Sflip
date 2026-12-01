@@ -14,10 +14,10 @@ import com.sarim.frameoverlay.model.FlipaClipUiTargets
 object FlipaClipUiAutoDetector {
 
     fun detectAndMerge(
-        root: AccessibilityNodeInfo?,
+        roots: List<AccessibilityNodeInfo>,
         fallback: FlipaClipUiTargets
     ): Pair<FlipaClipUiTargets, Int> {
-        if (root == null) return fallback to 0
+        if (roots.isEmpty()) return fallback to 0
 
         var targets = fallback
         var detectedCount = 0
@@ -57,7 +57,8 @@ object FlipaClipUiAutoDetector {
                         label.contains("size") && center.x > fallback.canvasRect.right * 0.75f -> {
                             targets = targets.copy(brushSizeBtn = center); detectedCount++
                         }
-                        label.contains("add frame") || label == "+" || label.contains("add_frame") -> {
+                        label.contains("add frame") || label.contains("new frame") ||
+                            label.contains("next frame") || label == "+" || label.contains("add_frame") -> {
                             targets = targets.copy(nextFramePlus = center); detectedCount++
                         }
                     }
@@ -69,7 +70,7 @@ object FlipaClipUiAutoDetector {
             }
         }
 
-        visit(root)
+        roots.forEach(::visit)
         return targets to detectedCount
     }
 }
