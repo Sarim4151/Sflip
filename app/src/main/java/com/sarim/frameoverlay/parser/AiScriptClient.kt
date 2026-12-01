@@ -45,6 +45,7 @@ object AiScriptClient {
         appendLine(CharacterBible.buildConsistencyPromptSummary())
         appendLine("Return ONLY valid JSON with no markdown fences, matching this schema:")
         appendLine("{\"name\":\"Anime Animation\",\"fps\":24,\"frames\":[{\"sceneIndex\":0,\"sceneTitle\":\"Scene 1\",\"backgroundStrokes\":[{\"durationMs\":200,\"colorRole\":\"OUTLINE\",\"points\":[{\"x\":0.05,\"y\":0.05},{\"x\":0.95,\"y\":0.05},{\"x\":0.95,\"y\":0.75},{\"x\":0.05,\"y\":0.75},{\"x\":0.05,\"y\":0.05}]}],\"backgroundFills\":[{\"x\":0.5,\"y\":0.2,\"colorRole\":\"SKY_BG\"}],\"foregroundStrokes\":[{\"durationMs\":200,\"colorRole\":\"OUTLINE\",\"points\":[{\"x\":0.4,\"y\":0.5},{\"x\":0.5,\"y\":0.5},{\"x\":0.5,\"y\":0.6},{\"x\":0.4,\"y\":0.6},{\"x\":0.4,\"y\":0.5}]}],\"foregroundFills\":[{\"x\":0.45,\"y\":0.55,\"colorRole\":\"CHARACTER\"}]}]}")
+        appendLine(MotionSkillGuidance.build(script))
         appendLine("ANIMATION QUALITY RULES:")
         appendLine("- Generate about $framesPerScene frames per scene unless the script specifies a frame count; keep timing at 24 fps.")
         appendLine("- Design every character once as a recognizable model: consistent face shape, eye spacing/shape, hair silhouette and hairline, outfit seams/details, palette, body proportions and signature accessories.")

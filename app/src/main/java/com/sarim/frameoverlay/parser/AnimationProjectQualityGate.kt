@@ -43,7 +43,7 @@ object AnimationProjectQualityGate {
                 validateStroke(frameIndex, strokeIndex, stroke, issues)
             }
             fills.forEachIndexed { fillIndex, fill ->
-                if (!isNormalized(fill.point.x) || !isNormalized(fill.point.y)) {
+                if (!isValidNormalizedPoint(fill.point.x, fill.point.y)) {
                     issues += "Frame $frameIndex fill $fillIndex has coordinates outside 0..1 or non-finite values"
                 }
             }
@@ -75,11 +75,12 @@ object AnimationProjectQualityGate {
             issues += "Frame $frameIndex stroke $strokeIndex has invalid duration"
         }
         stroke.points.forEachIndexed { pointIndex, point ->
-            if (!isNormalized(point.x) || !isNormalized(point.y)) {
+            if (!isValidNormalizedPoint(point.x, point.y)) {
                 issues += "Frame $frameIndex stroke $strokeIndex point $pointIndex has coordinates outside 0..1 or non-finite values"
             }
         }
     }
 
-    private fun isNormalized(value: Float): Boolean = value.isFinite() && value in 0f..1f
+    internal fun isValidNormalizedPoint(x: Float, y: Float): Boolean =
+        x.isFinite() && y.isFinite() && x in 0f..1f && y in 0f..1f
 }
