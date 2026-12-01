@@ -245,12 +245,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     /** Re-resolves a discovered control immediately before performing its advertised action. */
     fun performDetectedAction(controlKey: String, actionId: Int): Boolean {
         val snapshot = refreshUiCatalog()
-        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
-        val descriptor = snapshot.controls.firstOrNull { it.key == controlKey } ?: return false
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return false
+        val descriptor = snapshot.controls.filter { it.key == controlKey }.singleOrNull() ?: return false
         if (!descriptor.enabled || actionId !in descriptor.actionIds) return false
         val path = descriptor.hierarchyPath.split("/")
         val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
-        val roots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
         var node = roots.getOrNull(windowIndex) ?: return false
         for (part in path.drop(1)) {
             node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
@@ -496,9 +498,31 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     activeTool = step.tool
                     val isMoreToolsSelection = step.tool == FlipaClipTool.SMUDGE || step.tool == FlipaClipTool.BLUR
                     if (!isMoreToolsSelection) {
-                        tapPoint(toolPoint(step.tool, targets)) {
-                            handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                        val role = when (step.tool) {
+                            FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+                            FlipaClipTool.ERASER -> FlipaClipControlRole.ERASER
+                            FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+                            FlipaClipTool.LASSO -> FlipaClipControlRole.LASSO
+                            FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
+                            FlipaClipTool.MORE_TOOLS -> FlipaClipControlRole.MORE_TOOLS
+                            FlipaClipTool.LAYER_PANEL -> FlipaClipControlRole.LAYER_PANEL
+                            FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
                         }
+                        if (role == null || !clickLiveRole("Studio", role)) {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else handler.postDelayed({
+                            val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
+                                .resolve(role, refreshUiCatalog())?.descriptor
+                                ?.let { it.selected || it.checked } == true
+                            if (selected) {
+                                activeTool = step.tool
+                                executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                            } else {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            }
+                        }, config.toolSwitchDelayMs)
                     } else {
                         // Smudge and Blur live inside the More tools popover. Open it first,
                         // then resolve the requested item from the now-visible live hierarchy.
@@ -605,24 +629,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.SelectColor -> {
-                val colorPt = targets.colorSlots[step.role]
-                if (colorPt == null || activeColor == step.role) {
+                // Custom-drawn palette swatches are not safe to select by calibrated points.
+                // Pause until the palette exposes a unique, actionable semantic control.
+                if (activeColor == step.role) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else {
-                    // Open FlipaClip fullscreen Color Picker -> tap swatch -> tap top-left 'X' to close
-                    val rightColorBtn = if (step.tool == FlipaClipTool.BUCKET) targets.bucketColorBtn else targets.brushColorBtn
-                    activeColor = step.role
-                    tapPoint(rightColorBtn) {
-                        handler.postDelayed({
-                            tapPoint(colorPt) {
-                                handler.postDelayed({
-                                    tapPoint(targets.colorPickerCloseBtn) {
-                                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, 380L)
-                                    }
-                                }, 240L)
-                            }
-                        }, 400L)
-                    }
+                    isCancelled = true
+                    finishDrawing(onFinished)
                 }
             }
             is DrawStep.DrawStroke -> {
@@ -711,7 +724,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             it.enabled && it.packageName == FLIPACLIP_PACKAGE &&
                 it.label.lowercase().filter(Char::isLetterOrDigit) == normalized &&
                 android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK in it.actionIds
-        }.distinctBy { it.bounds }
+        }
         val selector = matches.singleOrNull()
         if (selector == null || !performDetectedAction(
                 selector.key, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
@@ -803,18 +816,6 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (fresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
             if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
         ) == "Studio"
-    }
-
-    private fun toolPoint(tool: FlipaClipTool, targets: FlipaClipUiTargets): PointF = when (tool) {
-        FlipaClipTool.BRUSH -> targets.brushTool
-        FlipaClipTool.ERASER -> targets.eraserTool
-        FlipaClipTool.BUCKET -> targets.bucketTool
-        FlipaClipTool.MORE_TOOLS -> targets.moreToolsBtn
-        FlipaClipTool.SMUDGE -> targets.smudgeTool
-        FlipaClipTool.BLUR -> targets.blurTool
-        FlipaClipTool.LAYER_PANEL -> targets.layerButton
-        FlipaClipTool.LASSO -> PointF((targets.eraserTool.x + targets.bucketTool.x) / 2f, targets.brushTool.y)
-        FlipaClipTool.TEXT -> PointF((targets.bucketTool.x + targets.moreToolsBtn.x) / 2f, targets.brushTool.y)
     }
 
     private fun tapPoint(point: PointF, onDone: () -> Unit) {
