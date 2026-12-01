@@ -20,4 +20,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "FrameOverlayDrawer"
-include(":app")
+include(":app", ":studio", ":kinetiframe-engine")
+project(":studio").projectDir = file("studio")
+project(":kinetiframe-engine").projectDir = file("kinetiframe-engine")

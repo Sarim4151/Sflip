@@ -199,6 +199,9 @@ private fun MainAppScreen() {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Studio") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip") })
+                Tab(selected = false, onClick = {
+                    context.startActivity(android.content.Intent(context, com.sarim.studio.MainActivity::class.java))
+                }, text = { Text("Full Studio") })
             }
 
             Column(
