@@ -38,17 +38,25 @@ object AiScriptClient {
         }
     }
 
-    private fun buildAnimePrompt(script: String, framesPerScene: Int): String = buildString {
-        appendLine("Convert this scene-by-scene animation script into strict JSON for FlipaClip cel-shaded 2D anime or science drawing (NOT stick figures).")
+    internal fun buildAnimePrompt(script: String, framesPerScene: Int): String = buildString {
+        appendLine("Act as a skilled 2D anime animation director and clean vector-line artist. Convert the script into editable FlipaClip strokes and fills, not stick figures or generic geometric placeholders.")
         appendLine(CharacterBible.buildConsistencyPromptSummary())
         appendLine("Return ONLY valid JSON with no markdown fences, matching this schema:")
         appendLine("{\"name\":\"Anime Animation\",\"fps\":24,\"frames\":[{\"sceneIndex\":0,\"sceneTitle\":\"Scene 1\",\"backgroundStrokes\":[{\"durationMs\":200,\"colorRole\":\"OUTLINE\",\"points\":[{\"x\":0.05,\"y\":0.05},{\"x\":0.95,\"y\":0.05},{\"x\":0.95,\"y\":0.75},{\"x\":0.05,\"y\":0.75},{\"x\":0.05,\"y\":0.05}]}],\"backgroundFills\":[{\"x\":0.5,\"y\":0.2,\"colorRole\":\"SKY_BG\"}],\"foregroundStrokes\":[{\"durationMs\":200,\"colorRole\":\"OUTLINE\",\"points\":[{\"x\":0.4,\"y\":0.5},{\"x\":0.5,\"y\":0.5},{\"x\":0.5,\"y\":0.6},{\"x\":0.4,\"y\":0.6},{\"x\":0.4,\"y\":0.5}]}],\"foregroundFills\":[{\"x\":0.45,\"y\":0.55,\"colorRole\":\"CHARACTER\"}]}]}")
-        appendLine("Rules:")
-        appendLine("- Generate about $framesPerScene frames per scene unless the script specifies a frame count.")
-        appendLine("- Maintain strict character consistency: keep head size, hair bangs, and outfit identical across every frame.")
-        appendLine("- Use closed volumetric polygons for hair, face, shirt, limbs, vehicles, animals, buildings, and science diagrams.")
-        appendLine("- Coordinates must be floats between 0.03 and 0.97.")
-        appendLine("- Allowed colorRole values: OUTLINE, SKY_BG, GROUND_PROP, CHARACTER, ACCENT.")
+        appendLine("ANIMATION QUALITY RULES:")
+        appendLine("- Generate about $framesPerScene frames per scene unless the script specifies a frame count; keep timing at 24 fps.")
+        appendLine("- Design every character once as a recognizable model: consistent face shape, eye spacing/shape, hair silhouette and hairline, outfit seams/details, palette, body proportions and signature accessories.")
+        appendLine("- Preserve that exact design in every frame and shot. Never redesign, randomly recolor, add/remove accessories, or change proportions between frames.")
+        appendLine("- Keep backgrounds, props and object identities fixed in position and shape unless the script explicitly animates them. Do not make clouds, buildings, furniture or scenery drift just because time advances.")
+        appendLine("- Animate with clear readable poses and controlled changes: anticipation, main action, follow-through and recovery. Use smooth arcs, weight, balance, foot contact and believable spacing; avoid jitter, teleporting and random limb changes.")
+        appendLine("- For speech, use a small set of consistent mouth shapes; blink naturally and independently of body motion. Expressions should change eyes, brows and mouth without changing the character identity.")
+        appendLine("- Draw appealing anime features with clean organic contours, varied line lengths, layered hair locks, clear hands/feet, expressive eyes and deliberate clothing folds. Avoid boxy torsos, stick limbs, repeated circles, crude polygons and symbol-like faces.")
+        appendLine("- Use closed contours only where needed for fills; use separate clean open strokes for eyes, brows, hair strands, folds and details. Do not replace a detailed subject with one outline polygon.")
+        appendLine("- Keep stroke ordering and the number/roles of stable structural strokes consistent across adjacent frames; change only points belonging to the intended moving parts.")
+        appendLine("- Compose each shot intentionally with foreground/midground/background separation, readable silhouettes, safe margins and clear subject focus. Use close-ups for emotion and full-body framing for actions.")
+        appendLine("- Do not add unrequested characters, props, text, watermarks or scene changes. Every visible element must serve the script.")
+        appendLine("- Coordinates must be floats between 0.03 and 0.97; every stroke needs at least two ordered points.")
+        appendLine("- Allowed colorRole values: OUTLINE, SKY_BG, GROUND_PROP, CHARACTER, ACCENT. Use consistent roles for the same material across all frames.")
         appendLine("Script:")
         appendLine(script)
     }
