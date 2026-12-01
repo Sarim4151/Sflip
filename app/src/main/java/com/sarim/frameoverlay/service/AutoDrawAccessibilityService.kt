@@ -25,6 +25,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: AutoDrawAccessibilityService? = null
             private set
+
+        @Volatile
+        var latestUiSnapshot: FlipaClipUiSnapshot? = null
+            private set
     }
 
     private sealed interface DrawStep {
@@ -44,9 +48,35 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private var activeColor: ColorRole? = null
     private var activeLayer: StrokeLayer? = null
 
-    override fun onServiceConnected() { super.onServiceConnected(); instance = this }
-    override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        refreshUiCatalog()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        latestUiSnapshot = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        when (event?.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshUiCatalog()
+        }
+    }
+
+    /** Captures the current live hierarchy; this never clicks or changes a control. */
+    fun refreshUiCatalog(): FlipaClipUiSnapshot {
+        return FlipaClipUiCatalog.scan(rootInActiveWindow).also {
+            latestUiSnapshot = it
+        }
+    }
     override fun onInterrupt() { isCancelled = true }
     fun cancelDrawing() { isCancelled = true }
 

@@ -1,0 +1,184 @@
+package com.sarim.frameoverlay.service
+
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import java.util.Locale
+
+/**
+ * Read-only inventory of the live FlipaClip accessibility tree.
+ *
+ * Unlike FlipaClipUiTargets, this catalog deliberately retains controls that Sflip
+ * does not understand yet. Unknown controls are still inventoried so later adapters
+ * can add verified actions without silently omitting parts of the interface.
+ */
+enum class FlipaClipControlKind {
+    TOOL, FRAME_NAVIGATION, TIMELINE, LAYER, COLOR, BRUSH_PROPERTY,
+    MENU, DIALOG, TOGGLE, SLIDER, TEXT_INPUT, SCROLL_CONTAINER, BUTTON, UNKNOWN
+}
+
+data class FlipaClipControlDescriptor(
+    val key: String,
+    val label: String,
+    val resourceId: String?,
+    val className: String?,
+    val packageName: String?,
+    val hierarchyPath: String,
+    val kind: FlipaClipControlKind,
+    val bounds: IntRect,
+    val clickable: Boolean,
+    val longClickable: Boolean,
+    val checkable: Boolean,
+    val checked: Boolean,
+    val scrollable: Boolean,
+    val enabled: Boolean,
+    val actionLabels: List<String>
+)
+
+data class IntRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val width: Int get() = (right - left).coerceAtLeast(0)
+    val height: Int get() = (bottom - top).coerceAtLeast(0)
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+}
+
+data class FlipaClipUiSnapshot(
+    val capturedAtEpochMs: Long,
+    val packageName: String?,
+    val controls: List<FlipaClipControlDescriptor>,
+    val visitedNodeCount: Int,
+    val truncated: Boolean
+) {
+    val interactiveControlCount: Int get() = controls.count {
+        it.clickable || it.longClickable || it.checkable || it.scrollable
+    }
+    val unknownControlCount: Int get() = controls.count { it.kind == FlipaClipControlKind.UNKNOWN }
+}
+
+/** Traverses visible controls, menus and nested option panels without executing actions. */
+object FlipaClipUiCatalog {
+    private const val MAX_NODES = 1_500
+    private const val MAX_CONTROLS = 600
+    private const val MAX_DEPTH = 32
+
+    fun scan(root: AccessibilityNodeInfo?): FlipaClipUiSnapshot {
+        if (root == null) return FlipaClipUiSnapshot(
+            System.currentTimeMillis(), null, emptyList(), 0, false
+        )
+
+        val controls = LinkedHashMap<String, FlipaClipControlDescriptor>()
+        var visited = 0
+        var truncated = false
+        val rootPackage = root.packageName?.toString()
+
+        fun visit(node: AccessibilityNodeInfo?, path: String, depth: Int) {
+            if (node == null || truncated) return
+            if (depth > MAX_DEPTH || visited >= MAX_NODES || controls.size >= MAX_CONTROLS) {
+                truncated = true
+                return
+            }
+            visited++
+
+            if (node.isVisibleToUser) {
+                val label = listOfNotNull(
+                    node.text?.toString(),
+                    node.contentDescription?.toString(),
+                    node.hintText?.toString(),
+                    node.paneTitle?.toString()
+                ).map(String::trim).filter(String::isNotEmpty).distinct().joinToString(" · ")
+                val interactive = node.isClickable || node.isLongClickable ||
+                    node.isCheckable || node.isScrollable
+                val hasUsefulLabel = label.isNotBlank() || !node.viewIdResourceName.isNullOrBlank()
+                if (interactive || hasUsefulLabel) {
+                    val rect = Rect()
+                    node.getBoundsInScreen(rect)
+                    val resourceId = node.viewIdResourceName
+                    val className = node.className?.toString()
+                    val key = listOf(
+                        resourceId.orEmpty(), className.orEmpty(), label.lowercase(Locale.ROOT),
+                        path, "${rect.left},${rect.top},${rect.right},${rect.bottom}"
+                    ).joinToString("|")
+                    val actionLabels = node.actionList.map { action ->
+                        action.label?.toString()?.takeIf(String::isNotBlank)
+                            ?: actionName(action.id)
+                    }.distinct()
+                    controls[key] = FlipaClipControlDescriptor(
+                        key = key,
+                        label = label.ifBlank { resourceId ?: className ?: "Unlabelled control" },
+                        resourceId = resourceId,
+                        className = className,
+                        packageName = node.packageName?.toString(),
+                        hierarchyPath = path,
+                        kind = classify(label, resourceId, className, node.isCheckable, node.isScrollable),
+                        bounds = IntRect(rect.left, rect.top, rect.right, rect.bottom),
+                        clickable = node.isClickable,
+                        longClickable = node.isLongClickable,
+                        checkable = node.isCheckable,
+                        checked = node.isChecked,
+                        scrollable = node.isScrollable,
+                        enabled = node.isEnabled,
+                        actionLabels = actionLabels
+                    )
+                }
+            }
+
+            for (index in 0 until node.childCount) {
+                if (visited >= MAX_NODES || controls.size >= MAX_CONTROLS) {
+                    truncated = true
+                    break
+                }
+                visit(node.getChild(index), "$path/$index", depth + 1)
+            }
+        }
+
+        visit(root, "root", 0)
+        return FlipaClipUiSnapshot(
+            capturedAtEpochMs = System.currentTimeMillis(),
+            packageName = rootPackage,
+            controls = controls.values.toList(),
+            visitedNodeCount = visited,
+            truncated = truncated
+        )
+    }
+
+    private fun classify(
+        label: String,
+        resourceId: String?,
+        className: String?,
+        checkable: Boolean,
+        scrollable: Boolean
+    ): FlipaClipControlKind {
+        val value = "${label.lowercase(Locale.ROOT)} ${resourceId.orEmpty().lowercase(Locale.ROOT)} ${className.orEmpty().lowercase(Locale.ROOT)}"
+        return when {
+            value.contains("dialog") || value.contains("alert") -> FlipaClipControlKind.DIALOG
+            value.contains("menu") || value.contains("popup") -> FlipaClipControlKind.MENU
+            value.contains("frame") || value.contains("playhead") || value.contains("onion") ||
+                value.contains("fps") -> FlipaClipControlKind.FRAME_NAVIGATION
+            value.contains("timeline") || value.contains("track") -> FlipaClipControlKind.TIMELINE
+            value.contains("layer") -> FlipaClipControlKind.LAYER
+            value.contains("color") || value.contains("palette") || value.contains("swatch") -> FlipaClipControlKind.COLOR
+            value.contains("brush") || value.contains("stroke") || value.contains("size") ||
+                value.contains("opacity") -> FlipaClipControlKind.BRUSH_PROPERTY
+            value.contains("eraser") || value.contains("bucket") || value.contains("fill") ||
+                value.contains("lasso") || value.contains("smudge") || value.contains("blur") ||
+                value.contains("pen") || value.contains("pencil") -> FlipaClipControlKind.TOOL
+            scrollable -> FlipaClipControlKind.SCROLL_CONTAINER
+            checkable -> FlipaClipControlKind.TOGGLE
+            value.contains("edittext") || value.contains("textfield") -> FlipaClipControlKind.TEXT_INPUT
+            value.contains("seekbar") || value.contains("slider") -> FlipaClipControlKind.SLIDER
+            value.contains("button") || value.contains("imagebutton") -> FlipaClipControlKind.BUTTON
+            else -> FlipaClipControlKind.UNKNOWN
+        }
+    }
+
+    private fun actionName(id: Int): String = when (id) {
+        AccessibilityNodeInfo.ACTION_CLICK -> "click"
+        AccessibilityNodeInfo.ACTION_LONG_CLICK -> "long-click"
+        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> "scroll-forward"
+        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> "scroll-backward"
+        AccessibilityNodeInfo.ACTION_SET_TEXT -> "set-text"
+        AccessibilityNodeInfo.ACTION_COPY -> "copy"
+        AccessibilityNodeInfo.ACTION_PASTE -> "paste"
+        AccessibilityNodeInfo.ACTION_FOCUS -> "focus"
+        else -> "action-$id"
+    }
+}
