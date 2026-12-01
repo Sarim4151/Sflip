@@ -77,6 +77,7 @@ import com.sarim.frameoverlay.parser.ObjectCatalog
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
 import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
 import com.sarim.frameoverlay.service.OverlayService
+import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -103,6 +104,7 @@ private fun MainAppScreen() {
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasAccessibility by remember { mutableStateOf(AutoDrawAccessibilityService.instance != null) }
     var overlayActive by remember { mutableStateOf(OverlayService.isRunning) }
+    var uiSnapshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestUiSnapshot) }
 
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
     var previewIndex by remember { mutableIntStateOf(0) }
@@ -162,6 +164,8 @@ private fun MainAppScreen() {
                 hasOverlayPerm = Settings.canDrawOverlays(context)
                 hasAccessibility = AutoDrawAccessibilityService.instance != null
                 overlayActive = OverlayService.isRunning
+                uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
+                    ?: AutoDrawAccessibilityService.latestUiSnapshot
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -403,6 +407,14 @@ private fun MainAppScreen() {
                     }
 
                     else -> {
+                        FlipaClipInventoryCard(
+                            snapshot = uiSnapshot,
+                            accessibilityEnabled = hasAccessibility,
+                            onRefresh = {
+                                uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
+                                    ?: AutoDrawAccessibilityService.latestUiSnapshot
+                            }
+                        )
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("1. Android Permissions", style = MaterialTheme.typography.titleMedium)
