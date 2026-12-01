@@ -22,6 +22,10 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+// Robolectric in the imported app tests resolves the local test APK relative to the original
+// KinetiFrame app directory. Keep this module's generated test APK beside that source tree.
+layout.buildDirectory.set(rootProject.file("KinetiFrame/app/build"))
+
 tasks.withType<Test>().configureEach {
     workingDir = rootProject.file("KinetiFrame/app")
 }
