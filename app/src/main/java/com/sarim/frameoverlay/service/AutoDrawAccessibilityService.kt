@@ -62,6 +62,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private sealed interface DrawStep {
         data class SelectTool(val tool: FlipaClipTool) : DrawStep
         data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
+        data class SwitchEditorMode(val destination: String) : DrawStep
         data object EnsureSecondLayer : DrawStep
         data class SwitchLayer(val layer: StrokeLayer) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
@@ -345,7 +346,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
         if (config.enableTwoLayerMode && frames.isNotEmpty()) {
+            // Layer setup is a separate Classic-mode operation. Return to Studio only
+            // after the second layer is visible in the live layer inventory.
+            queue.add(DrawStep.SwitchEditorMode("Classic"))
             queue.add(DrawStep.EnsureSecondLayer)
+            queue.add(DrawStep.SwitchEditorMode("Studio"))
         }
 
         for (idx in startIdx until frames.size) {
@@ -451,36 +456,36 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 onProgress(step.frameIndex, step.totalFrames, step.sceneTitle, step.phase)
                 executeStep(steps, index + 1, targets, config, onProgress, onFinished)
             }
+            is DrawStep.SwitchEditorMode -> {
+                switchEditorMode(step.destination) { switched ->
+                    if (switched) {
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    } else {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                }
+            }
             is DrawStep.EnsureSecondLayer -> {
-                // Open Layer menu -> tap '+' Add Layer -> close Layer menu
-                tapPoint(targets.layerButton) {
-                    handler.postDelayed({
-                        tapPoint(targets.addLayerPlus) {
-                            handler.postDelayed({
-                                tapPoint(targets.layerButton) {
-                                    handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
-                                }
-                            }, config.toolSwitchDelayMs + 80L)
-                        }
-                    }, config.toolSwitchDelayMs + 60L)
+                ensureSecondLayerLive { ensured ->
+                    if (ensured) {
+                        activeLayer = null
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    } else {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
                 }
             }
             is DrawStep.SwitchLayer -> {
-                if (activeLayer == step.layer) {
-                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                } else {
-                    activeLayer = step.layer
-                    val layerPt = if (step.layer == StrokeLayer.BACKGROUND) targets.layer1Target else targets.layer2Target
-                    tapPoint(targets.layerButton) {
-                        handler.postDelayed({
-                            tapPoint(layerPt) {
-                                handler.postDelayed({
-                                    tapPoint(targets.layerButton) {
-                                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
-                                    }
-                                }, config.toolSwitchDelayMs)
-                            }
-                        }, config.toolSwitchDelayMs + 40L)
+                val layerIndex = if (step.layer == StrokeLayer.BACKGROUND) 1 else 2
+                selectStudioLayerLive(layerIndex) { selected ->
+                    if (selected) {
+                        activeLayer = step.layer
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    } else {
+                        isCancelled = true
+                        finishDrawing(onFinished)
                     }
                 }
             }
@@ -667,6 +672,121 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
         }
     }
+
+    private fun detectCurrentEditorMode(): String? {
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return null
+        val now = System.currentTimeMillis()
+        val shotAt = latestScreenshotCapturedAtEpochMs
+        val fresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        return FlipaClipEditorModeDetector.detect(
+            snapshot, if (fresh) latestVisualTextDetections else emptyList(),
+            metrics.widthPixels, metrics.heightPixels,
+            if (fresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
+            if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
+        )
+    }
+
+    /** Clicks only one freshly resolved, enabled accessibility control in the expected mode. */
+    private fun clickLiveRole(mode: String, role: FlipaClipControlRole): Boolean {
+        if (detectCurrentEditorMode() != mode) return false
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
+        val descriptor = FlipaClipEditorLayoutProfile.forMode(mode)
+            .resolve(role, snapshot)?.descriptor ?: return false
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        return click in descriptor.actionIds && performDetectedAction(descriptor.key, click)
+    }
+
+    private fun switchEditorMode(destination: String, onResult: (Boolean) -> Unit) {
+        if (destination !in setOf("Classic", "Studio")) { onResult(false); return }
+        if (detectCurrentEditorMode() == destination) { onResult(true); return }
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
+        val normalized = destination.lowercase()
+        val matches = snapshot.controls.filter {
+            it.enabled && it.packageName == FLIPACLIP_PACKAGE &&
+                it.label.lowercase().filter(Char::isLetterOrDigit) == normalized &&
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK in it.actionIds
+        }.distinctBy { it.bounds }
+        val selector = matches.singleOrNull()
+        if (selector == null || !performDetectedAction(
+                selector.key, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+            )) { onResult(false); return }
+        // Wait for FlipaClip's mode transition and a fresh screenshot/OCR observation.
+        handler.postDelayed({ onResult(detectCurrentEditorMode() == destination) }, 1_250L)
+    }
+
+    private fun ensureSecondLayerLive(onResult: (Boolean) -> Unit) {
+        if (detectCurrentEditorMode() != "Classic") { onResult(false); return }
+        fun inspectPanel() {
+            val snapshot = refreshUiCatalog()
+            if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
+            val profile = FlipaClipEditorLayoutProfile.forMode("Classic")
+            val addLayer = profile.resolve(FlipaClipControlRole.ADD_LAYER, snapshot)?.descriptor
+            if (addLayer == null) {
+                if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) { onResult(false); return }
+                handler.postDelayed({ inspectPanel() }, configSafeDelay())
+                return
+            }
+            val second = FlipaClipLayerRowMatcher.findLayer(snapshot, 2)
+            if (second != null) {
+                val closed = clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)
+                if (!closed) { onResult(false); return }
+                handler.postDelayed({
+                    val afterClose = refreshUiCatalog()
+                    val panelClosed = FlipaClipEditorLayoutProfile.forMode("Classic")
+                        .resolve(FlipaClipControlRole.ADD_LAYER, afterClose) == null
+                    onResult(panelClosed && detectCurrentEditorMode() == "Classic")
+                }, configSafeDelay())
+                return
+            }
+            val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+            if (click !in addLayer.actionIds || !performDetectedAction(addLayer.key, click)) {
+                onResult(false); return
+            }
+            handler.postDelayed({
+                val afterAdd = refreshUiCatalog()
+                val created = afterAdd.packageName == FLIPACLIP_PACKAGE && !afterAdd.truncated &&
+                    FlipaClipLayerRowMatcher.findLayer(afterAdd, 2) != null
+                if (!created || !clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
+                    onResult(false); return@postDelayed
+                }
+                handler.postDelayed({
+                    val closed = refreshUiCatalog()
+                    onResult(
+                        FlipaClipEditorLayoutProfile.forMode("Classic")
+                            .resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
+                            detectCurrentEditorMode() == "Classic"
+                    )
+                }, configSafeDelay())
+            }, configSafeDelay())
+        }
+        inspectPanel()
+    }
+
+    private fun selectStudioLayerLive(layerIndex: Int, onResult: (Boolean) -> Unit) {
+        if (detectCurrentEditorMode() != "Studio") { onResult(false); return }
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
+        val row = FlipaClipLayerRowMatcher.findLayer(snapshot, layerIndex)
+        if (row == null) { onResult(false); return }
+        if (FlipaClipLayerRowMatcher.isSelected(row)) { onResult(true); return }
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in row.actionIds || !performDetectedAction(row.key, click)) { onResult(false); return }
+        handler.postDelayed({
+            val after = refreshUiCatalog()
+            val selected = after.packageName == FLIPACLIP_PACKAGE && !after.truncated &&
+                FlipaClipLayerRowMatcher.findLayer(after, layerIndex)?.let(FlipaClipLayerRowMatcher::isSelected) == true &&
+                detectCurrentEditorMode() == "Studio"
+            onResult(selected)
+        }, configSafeDelay())
+    }
+
+    private fun configSafeDelay(): Long = 420L
 
     private fun isFreshStudioSession(): Boolean {
         val snapshot = refreshUiCatalog()
