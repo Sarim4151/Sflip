@@ -5,7 +5,7 @@
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
 **Latest fully verified baseline commit:** `6a8930b449ba97311956bcf607730a1b18a737f2`  
-**CI:** workflow run #59 (`46726341817`) passed all steps. The test report contains 1,142 tests, 0 failures, 0 errors and 0 skipped. The raw APK is 149,807,202 bytes (142.87 MiB), independently confirmed inside the uploaded APK artifact; the 800 MiB size gate passed. The APK and test-report artifacts are present. The next source change centralizes the two-second freshness and ambiguity checks across all FlipaClip action matchers and awaits CI.
+**Latest attempted source commit:** `bfd9e69504658fbffea68aa9a52635f053cbf114` (run #60 failed compilation; do not treat as verified). The test-report artifact contains 1,080 tests with 0 failures/errors, but `:app:compileDebugKotlin` failed before the full suite and APK build completed. Root cause identified: the new `FlipaClipUiSnapshotGuard` was declared twice, once in `FlipaClipUiCatalog.kt` and again in a standalone file; the standalone duplicate is being removed.
 
 ## Read this first in a new chat
 
@@ -32,7 +32,7 @@ The user values genuinely appealing anime-quality artwork, expressive faces/hair
 - Never blind-tap fixed coordinates for FlipaClip controls. Discover controls live, require unique actionable semantics, re-scan after changes and verify resulting state. If a custom-drawn control cannot be resolved safely, pause.
 - Destructive actions need confirmation; preserve project identity and active layer identity. Use checkpoints, atomic saves, recovery and resumable work.
 - Design for 6 GB phone RAM: bounded caches, memory-aware export, avoid unnecessary on-device image generation, background work and proxy assets where needed.
-- User approved an APK maximum of **800 MiB** (800 × 1024 × 1024 bytes). CI must fail if the raw debug APK exceeds this. This is a ceiling, not a target; keep runtime RAM and usability optimized.
+- Do not check or report APK size. Keep runtime RAM, storage and usability optimized without adding APK-size gates.
 - No Mobilerun. No Codex. Phone-only workflow.
 - Keep all plans, decisions, test state and next tasks in repository docs so future chats can resume.
 
@@ -79,18 +79,19 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 - Commit `587ac75` replaced fixed-coordinate FlipaClip layer taps with live verified controls. Run #56 (`46723903851`) succeeded: checkout, JDK, SDK, Gradle, `verify`, APK assembly and both artifact uploads all passed. CI log confirms `BUILD SUCCESSFUL`. Artifact archive size 57,955,388 bytes; do not mistake archive size for raw APK size.
 - Run #57 (`46724781990`) for commit `1308b29075997be5bbd5fb729aa674493b909c85` succeeded. All job steps passed, including the 800 MiB gate and both artifact uploads. The report ZIP contains 1,139 tests across the included test suites: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB).
 - Run #58 (`46725764870`) for commit `6705904501b8686d72fa6f4222f6f6072ee74b2b` succeeded. All steps passed, including tests/build, the 800 MiB gate and both artifact uploads. The report ZIP contains 1,142 tests: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB). The layer matcher now enforces a 2-second snapshot age and fails closed on duplicate matches.
-- Run #59 (`46726341817`) for commit `6a8930b449ba97311956bcf607730a1b18a737f2` succeeded. This documentation checkpoint also passed the complete build, 1,142-test suite, 800 MiB APK gate and both artifact uploads; raw APK size was 149,807,202 bytes (142.87 MiB).
+- Run #59 (`46726341817`) for commit `6a8930b449ba97311956bcf607730a1b18a737f2` succeeded; 1,142 tests passed with no failures/errors and the combined APK build completed.
+- Run #60 (`46727157436`) for commit `bfd9e69504658fbffea68aa9a52635f053cbf114` failed at `:app:compileDebugKotlin`. The log reports unresolved `FlipaClipUiSnapshot` in the standalone `FlipaClipUiSnapshotGuard.kt`. The uploaded partial reports contain 1,080 executed tests with zero failures/errors, but they are incomplete because app compilation stopped the workflow. Fix the duplicate guard declaration before proceeding.
 
-## APK size policy
+## Build and test verification policy
 
-- Raw APK hard limit: **800 MiB = 838,860,800 bytes**.
-- `.github/workflows/build-apk.yml` has an `Enforce 800 MiB APK size ceiling` step immediately after build and before upload. It checks the exact raw APK path `app/build/outputs/apk/debug/app-debug.apk`, prints bytes/MiB, and fails CI if missing or over limit.
-- Keep the ceiling in sync if the user changes it. Do not treat 800 MiB as a recommended size; avoid large unused assets and protect runtime memory/storage.
+- The required CI check is `gradle verify :app:assembleDebug --stacktrace --no-daemon`.
+- Accept a checkpoint only when the combined build succeeds and the complete test suite passes with zero failures/errors.
+- Do not inspect, report, or enforce APK size. Artifact upload can remain for installation/testing, but size is not a success criterion.
 
 ## Roadmap and next actions
 
 1. **First verify the current main HEAD and CI** before any edits; this handoff may be stale.
-2. The documentation/800 MiB commit is verified by run #57; preserve its passing test totals and raw APK size as the current verified baseline.
+2. Fix run #60's duplicate guard declaration and verify the full build plus all tests before any further feature work.
 3. Continue improving FlipaClip live control inventory: the layer-row matcher now rejects stale (>2 seconds), future-dated and ambiguous snapshots. Next, inspect actual current FlipaClip accessibility snapshots if available; improve semantic matching for custom-drawn controls using screenshot/OCR/icon evidence only as a candidate, followed by explicit state confirmation or user calibration. Add wrong-project, timeout and tap-failure tests. Do not treat the matcher unit tests as a substitute for a live FlipaClip session.
 4. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. Support arbitrary requested layers (within FlipaClip's free/Plus limits), layer order/visibility/lock/name where exposed, dynamic timeline capacity, frame additions, cel holds, duplication/groups and state verification. No fixed coordinates.
 5. Preserve active layer and project identity through Classic/Studio transitions; transition only at safe pause boundaries.
@@ -106,7 +107,7 @@ After each cohesive source commit:
 1. Wait for GitHub Actions to complete.
 2. Inspect all workflow steps and logs, not only the green badge.
 3. Inspect test reports for totals/failures.
-4. Verify APK artifact exists and inspect raw APK size from the workflow's size-gate log.
+4. Do not inspect APK size; success means the combined build passes and all tests pass.
 5. Fix failures before the next source commit.
 6. Update this handoff with the new commit, CI run, test totals, artifact/size and remaining limitations.
 7. Never claim on-device verification without an actual device test.

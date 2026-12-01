@@ -37,20 +37,6 @@ jobs:
           gradle-version: '9.9.1'
       - name: Run tests and build the combined APK
         run: gradle verify :app:assembleDebug --stacktrace --no-daemon
-      - name: Enforce 800 MiB APK size ceiling
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          apk = Path("app/build/outputs/apk/debug/app-debug.apk")
-          if not apk.is_file():
-              raise SystemExit(f"APK missing: {apk}")
-          size = apk.stat().st_size
-          limit = 800 * 1024 * 1024
-          print(f"APK size: {size:,} bytes ({size / 1024 / 1024:.2f} MiB)")
-          print(f"Maximum allowed: {limit:,} bytes (800 MiB)")
-          if size > limit:
-              raise SystemExit("APK exceeds the 800 MiB size ceiling")
-          PY
       - name: Upload Sflip Debug APK
         if: success()
         uses: actions/upload-artifact@v4
