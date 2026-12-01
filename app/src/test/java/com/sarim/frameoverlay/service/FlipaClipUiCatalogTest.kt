@@ -82,6 +82,57 @@ class FlipaClipUiCatalogTest {
         assertEquals(control, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "soft pencil"))
         assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "marker"))
     }
+
+    @Test
+    fun moreToolsMatcherRequiresUniqueEnabledLiveToolItem() {
+        val smudge = control("smudge", "Smudge", true, true)
+        val snapshot = FlipaClipUiSnapshot(1L, "com.vblast.flipaclip", listOf(smudge), 1, false)
+        assertEquals(smudge, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge"))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "blur"))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(
+            snapshot.copy(controls = listOf(smudge.copy(enabled = false))), "smudge"
+        ))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(
+            snapshot.copy(controls = listOf(smudge.copy(clickable = false, actionIds = emptyList()))), "smudge"
+        ))
+    }
+
+    @Test
+    fun moreToolsMatcherRejectsAmbiguousItemsAndFindsLiveToggle() {
+        val smudgeA = control("smudge-a", "Smudge", true, true)
+        val smudgeB = control("smudge-b", "Smudge Tool", true, true).copy(
+            bounds = IntRect(100, 20, 150, 70)
+        )
+        val toggle = control("more-tools", "More Tools", true, true).copy(
+            bounds = IntRect(200, 20, 250, 70),
+            resourceId = "com.vblast.flipaclip:id/more_tools"
+        )
+        val snapshot = FlipaClipUiSnapshot(
+            1L, "com.vblast.flipaclip", listOf(smudgeA, smudgeB, toggle), 3, false
+        )
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge"))
+        assertEquals(toggle, FlipaClipMoreToolsMatcher.findToggle(snapshot))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToggle(
+            snapshot.copy(controls = listOf(toggle.copy(enabled = false)))
+        ))
+    }
+
+    private fun control(
+        key: String,
+        label: String,
+        enabled: Boolean,
+        clickable: Boolean
+    ) = FlipaClipControlDescriptor(
+        key = key, label = label, resourceId = null, className = "Button",
+        packageName = "com.vblast.flipaclip", hierarchyPath = "window[0]/0",
+        kind = FlipaClipControlKind.BUTTON, bounds = IntRect(10, 20, 60, 70),
+        clickable = clickable, longClickable = false, checkable = false, checked = false,
+        scrollable = false, enabled = enabled, focusable = false, focused = false,
+        selected = false, editable = false, contextClickable = false, dismissable = false,
+        password = false, multiline = false, actionIds = if (clickable) listOf(16) else emptyList(),
+        actionLabels = if (clickable) listOf("click") else emptyList()
+    )
+
 }
 
 private const val AccessibilityActionClick = 16

@@ -451,41 +451,58 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     } else {
                         // Smudge and Blur live inside the More tools popover. Open it first,
                         // then resolve the requested item from the now-visible live hierarchy.
-                        tapPoint(targets.moreToolsBtn) {
-                            handler.postDelayed({
-                                val menuRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
-                                val menuSnapshot = refreshUiCatalog()
-                                val expectedLabel = if (step.tool == FlipaClipTool.SMUDGE) "smudge" else "blur"
-                                val menuItem = menuSnapshot.controls.firstOrNull {
-                                    it.enabled && (it.clickable || it.actionIds.isNotEmpty()) &&
-                                        it.label.contains(expectedLabel, ignoreCase = true)
-                                }
-                                val resolvedTargets = FlipaClipUiAutoDetector.detectAndMerge(menuRoots, targets).first
-                                val itemPoint = menuItem?.bounds?.let {
-                                    PointF((it.left + it.right) / 2f, (it.top + it.bottom) / 2f)
-                                } ?: if (step.tool == FlipaClipTool.SMUDGE) resolvedTargets.smudgeTool else resolvedTargets.blurTool
-                                tapPoint(itemPoint) {
-                                    handler.postDelayed({
-                                        // FlipaClip normally dismisses More tools after a tool
-                                        // is chosen. If the selected item is still exposed as a
-                                        // visible menu control, close the popover via its toggle.
-                                        val afterSelection = refreshUiCatalog()
-                                        val menuStillVisible = afterSelection.controls.any {
-                                            it.enabled && (it.clickable || it.actionIds.isNotEmpty()) &&
-                                                it.label.contains(expectedLabel, ignoreCase = true)
-                                        }
-                                        if (menuStillVisible) {
-                                            tapPoint(targets.moreToolsBtn) {
-                                                handler.postDelayed({
+                        val expectedLabel = if (step.tool == FlipaClipTool.SMUDGE) "smudge" else "blur"
+                        val beforeOpen = refreshUiCatalog()
+                        val moreToolsToggle = FlipaClipMoreToolsMatcher.findToggle(beforeOpen)
+                        if (moreToolsToggle == null) {
+                            // Do not use a calibrated fallback for an unidentified custom-drawn menu toggle.
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else {
+                            val togglePoint = PointF(moreToolsToggle.bounds.centerX, moreToolsToggle.bounds.centerY)
+                            tapPoint(togglePoint) {
+                                handler.postDelayed({
+                                    val menuSnapshot = refreshUiCatalog()
+                                    val menuItem = FlipaClipMoreToolsMatcher.findToolItem(menuSnapshot, expectedLabel)
+                                    if (menuItem == null) {
+                                        // Missing or ambiguous live menu item: stop without a guessed tap.
+                                        isCancelled = true
+                                        finishDrawing(onFinished)
+                                    } else {
+                                        val itemPoint = PointF(menuItem.bounds.centerX, menuItem.bounds.centerY)
+                                        tapPoint(itemPoint) {
+                                            handler.postDelayed({
+                                                // FlipaClip normally dismisses More Tools after selection.
+                                                val afterSelection = refreshUiCatalog()
+                                                val menuStillVisible =
+                                                    FlipaClipMoreToolsMatcher.findToolItem(afterSelection, expectedLabel) != null
+                                                if (menuStillVisible) {
+                                                    val liveToggle = FlipaClipMoreToolsMatcher.findToggle(afterSelection)
+                                                    if (liveToggle == null) {
+                                                        isCancelled = true
+                                                        finishDrawing(onFinished)
+                                                    } else {
+                                                        val closePoint = PointF(liveToggle.bounds.centerX, liveToggle.bounds.centerY)
+                                                        tapPoint(closePoint) {
+                                                            handler.postDelayed({
+                                                                val afterClose = refreshUiCatalog()
+                                                                if (FlipaClipMoreToolsMatcher.findToolItem(afterClose, expectedLabel) != null) {
+                                                                    isCancelled = true
+                                                                    finishDrawing(onFinished)
+                                                                } else {
+                                                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                                                }
+                                                            }, config.toolSwitchDelayMs)
+                                                        }
+                                                    }
+                                                } else {
                                                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                                                }, config.toolSwitchDelayMs)
-                                            }
-                                        } else {
-                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                                }
+                                            }, config.toolSwitchDelayMs + 120L)
                                         }
-                                    }, config.toolSwitchDelayMs + 120L)
-                                }
-                            }, config.toolSwitchDelayMs + 100L)
+                                    }
+                                }, config.toolSwitchDelayMs + 100L)
+                            }
                         }
                     }
                 }

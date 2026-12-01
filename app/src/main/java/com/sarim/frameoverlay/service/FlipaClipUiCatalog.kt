@@ -209,6 +209,38 @@ object FlipaClipUiCatalog {
     }
 }
 
+
+/**
+ * Resolves More Tools actions only from the live accessibility snapshot.
+ * Ambiguous matches are rejected instead of guessing a screen coordinate.
+ */
+object FlipaClipMoreToolsMatcher {
+    fun findToolItem(snapshot: FlipaClipUiSnapshot, expectedLabel: String): FlipaClipControlDescriptor? {
+        val requested = normalize(expectedLabel)
+        if (requested.length < 3) return null
+        return snapshot.controls.asSequence()
+            .filter { control ->
+                control.enabled && (control.clickable || control.actionIds.isNotEmpty()) &&
+                    normalize(control.label).contains(requested)
+            }
+            .distinctBy { it.bounds }
+            .singleOrNull()
+    }
+
+    fun findToggle(snapshot: FlipaClipUiSnapshot): FlipaClipControlDescriptor? =
+        snapshot.controls.asSequence()
+            .filter { control ->
+                control.enabled && (control.clickable || control.actionIds.isNotEmpty()) &&
+                    (normalize(control.label).contains("moretools") ||
+                        normalize(control.resourceId.orEmpty()).contains("moretools"))
+            }
+            .distinctBy { it.bounds }
+            .singleOrNull()
+
+    private fun normalize(value: String): String =
+        value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+}
+
 /**
  * Finds an explicitly requested option only when it is currently visible, enabled,
  * and actionable in FlipaClip's live accessibility hierarchy.
