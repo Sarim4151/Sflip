@@ -127,6 +127,8 @@ data class FlipaClipDrawConfig(
     val toolSwitchDelayMs: Long = 280L,
     val nextFrameDelayMs: Long = 420L,
     val strokeSpeedScale: Float = 1.0f
+    /** Optional FlipaClip tool-panel choices, keyed by their parent toolbar tool. */
+    val toolOptions: Map<FlipaClipTool, String> = emptyMap()
 )
 
 data class FlipaClipUiTargets(

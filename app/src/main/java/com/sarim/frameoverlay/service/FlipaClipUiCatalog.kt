@@ -208,3 +208,22 @@ object FlipaClipUiCatalog {
         else -> "action-$id"
     }
 }
+
+/**
+ * Finds an explicitly requested option only when it is currently visible, enabled,
+ * and actionable in FlipaClip's live accessibility hierarchy.
+ */
+object FlipaClipToolOptionMatcher {
+    fun findEnabledOption(snapshot: FlipaClipUiSnapshot, requestedLabel: String): FlipaClipControlDescriptor? {
+        val requested = normalize(requestedLabel)
+        if (requested.length < 3) return null
+        return snapshot.controls.firstOrNull { control ->
+            val actual = normalize(control.label)
+            control.enabled && (control.clickable || control.actionIds.isNotEmpty()) &&
+                actual.isNotEmpty() && (actual == requested || actual.contains(requested))
+        }
+    }
+
+    private fun normalize(value: String): String =
+        value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+}

@@ -59,6 +59,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     private sealed interface DrawStep {
         data class SelectTool(val tool: FlipaClipTool) : DrawStep
+        data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
         data object EnsureSecondLayer : DrawStep
         data class SwitchLayer(val layer: StrokeLayer) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
@@ -259,6 +260,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         config: FlipaClipDrawConfig
     ): List<DrawStep> {
         val queue = mutableListOf<DrawStep>()
+        val configuredToolOptions = mutableSetOf<FlipaClipTool>()
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
         if (config.enableTwoLayerMode && frames.isNotEmpty()) {
             queue.add(DrawStep.EnsureSecondLayer)
@@ -292,6 +294,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
                 queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
+                config.toolOptions[FlipaClipTool.BRUSH]?.takeIf { it.isNotBlank() }?.let { option ->
+                    if (configuredToolOptions.add(FlipaClipTool.BRUSH)) queue.add(DrawStep.SelectToolOption(FlipaClipTool.BRUSH, option))
+                }
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
                 frame.backgroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
             }
@@ -299,6 +304,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (drawBgNow && config.enableBucketFill && frame.backgroundFills.isNotEmpty()) {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Fill"))
                 queue.add(DrawStep.SelectTool(FlipaClipTool.BUCKET))
+                config.toolOptions[FlipaClipTool.BUCKET]?.takeIf { it.isNotBlank() }?.let { option ->
+                    if (configuredToolOptions.add(FlipaClipTool.BUCKET)) queue.add(DrawStep.SelectToolOption(FlipaClipTool.BUCKET, option))
+                }
                 frame.backgroundFills.forEach { fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     queue.add(DrawStep.BucketFill(fill))
@@ -446,6 +454,52 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             }, config.toolSwitchDelayMs + 100L)
                         }
                     }
+                }
+            }
+            is DrawStep.SelectToolOption -> {
+                // A double-tap on the parent tool opens its additional options panel.
+                // Resolve the parent from the live hierarchy when possible, then use
+                // the live, enabled option control; never guess an option's position.
+                val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+                val resolvedParent = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets).first
+                val parentPoint = toolPoint(step.parentTool, resolvedParent)
+                tapPoint(parentPoint) {
+                    handler.postDelayed({
+                        tapPoint(parentPoint) {
+                            handler.postDelayed({
+                                val optionSnapshot = refreshUiCatalog()
+                                val option = FlipaClipToolOptionMatcher.findEnabledOption(optionSnapshot, step.optionLabel)
+                                if (option == null) {
+                                    // The option is not reliably exposed: stop rather than
+                                    // tapping an unverified location or drawing through a panel.
+                                    isCancelled = true
+                                    onFinished()
+                                } else {
+                                    tapPoint(PointF(option.bounds.centerX, option.bounds.centerY)) {
+                                        handler.postDelayed({
+                                            // The user specifically requires the SAME parent
+                                            // tool button to close its additional-settings panel.
+                                            tapPoint(parentPoint) {
+                                                handler.postDelayed({
+                                                    val afterClose = refreshUiCatalog()
+                                                    val panelStillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
+                                                        afterClose, step.optionLabel
+                                                    ) != null
+                                                    if (panelStillOpen) {
+                                                        isCancelled = true
+                                                        onFinished()
+                                                    } else {
+                                                        activeTool = step.parentTool
+                                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                                    }
+                                                }, config.toolSwitchDelayMs)
+                                            }
+                                        }, config.toolSwitchDelayMs + 120L)
+                                    }
+                                }
+                            }, config.toolSwitchDelayMs + 120L)
+                        }
+                    }, 130L)
                 }
             }
             is DrawStep.SelectColor -> {
