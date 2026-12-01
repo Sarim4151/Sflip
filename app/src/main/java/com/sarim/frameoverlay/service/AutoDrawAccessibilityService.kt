@@ -289,6 +289,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ): List<DrawStep> {
         val queue = mutableListOf<DrawStep>()
         val configuredToolOptions = mutableSetOf<FlipaClipTool>()
+        fun enqueueToolSelection(tool: FlipaClipTool) {
+            queue.add(DrawStep.SelectTool(tool))
+            config.toolOptions[tool]?.trim()?.takeIf { it.isNotEmpty() }?.let { option ->
+                if (configuredToolOptions.add(tool)) {
+                    queue.add(DrawStep.SelectToolOption(tool, option))
+                }
+            }
+        }
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
         if (config.enableTwoLayerMode && frames.isNotEmpty()) {
             queue.add(DrawStep.EnsureSecondLayer)
@@ -321,20 +329,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (drawBgNow && frame.backgroundStrokes.isNotEmpty()) {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
-                queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
-                config.toolOptions[FlipaClipTool.BRUSH]?.takeIf { it.isNotBlank() }?.let { option ->
-                    if (configuredToolOptions.add(FlipaClipTool.BRUSH)) queue.add(DrawStep.SelectToolOption(FlipaClipTool.BRUSH, option))
-                }
+                enqueueToolSelection(FlipaClipTool.BRUSH)
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
                 frame.backgroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
             }
 
             if (drawBgNow && config.enableBucketFill && frame.backgroundFills.isNotEmpty()) {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Fill"))
-                queue.add(DrawStep.SelectTool(FlipaClipTool.BUCKET))
-                config.toolOptions[FlipaClipTool.BUCKET]?.takeIf { it.isNotBlank() }?.let { option ->
-                    if (configuredToolOptions.add(FlipaClipTool.BUCKET)) queue.add(DrawStep.SelectToolOption(FlipaClipTool.BUCKET, option))
-                }
+                enqueueToolSelection(FlipaClipTool.BUCKET)
                 frame.backgroundFills.forEach { fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     queue.add(DrawStep.BucketFill(fill))
@@ -344,14 +346,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (!skipRedrawEntireFrame && frame.foregroundStrokes.isNotEmpty()) {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.FOREGROUND))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Draw"))
-                queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
+                enqueueToolSelection(FlipaClipTool.BRUSH)
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
                 frame.foregroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
             }
 
             if (!skipRedrawEntireFrame && config.enableBucketFill && frame.foregroundFills.isNotEmpty()) {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Fill"))
-                queue.add(DrawStep.SelectTool(FlipaClipTool.BUCKET))
+                enqueueToolSelection(FlipaClipTool.BUCKET)
                 frame.foregroundFills.forEach { fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     queue.add(DrawStep.BucketFill(fill))
