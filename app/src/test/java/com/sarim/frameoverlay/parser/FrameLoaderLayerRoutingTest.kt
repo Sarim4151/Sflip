@@ -4,7 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class FrameLoaderLayerRoutingTest {
     @Test
     fun parsesExplicitLayerIndicesForStrokesAndFills() {
@@ -36,6 +39,7 @@ class FrameLoaderLayerRoutingTest {
         )
         assertNull(project.frames.single().foregroundStrokes.single().layerIndex)
     }
+
     @Test
     fun invalidExplicitLayerIndexIsPreservedForQualityGateRejection() {
         val project = FrameLoader.parseJson(

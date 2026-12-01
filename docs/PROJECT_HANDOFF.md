@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `bfa094766d4f23000fb944f26879862a172dbc0d` (run #68 succeeded; 1,159 tests across 288 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `bd2b55a89fd1037fafd1e63ad90ee871ce4bb312` (run #69 succeeded; 1,161 tests across 288 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -166,3 +166,11 @@ After each cohesive source commit:
 - This increment still needs CI verification. It is not live-device verified; FlipaClip accessibility may expose layer controls differently than expected.
 
 - Explicit layer-index drawing: stroke/fill `layerIndex` is optional, 1-based and limited to 1..128. The executor groups each frame's artwork by resolved index, switches to each layer and draws/fills there. Missing indices use the legacy array group (background=1, foreground=2). Explicit mode disables automatic copy/paste and advances frames normally.
+
+
+## Explicit layer-routing CI failure and correction (2026-12-02)
+- Commit `2815105352fa3b5b593e97e33efbe0708565afae` (run #70) added optional explicit 1-based layer indices to strokes/fills, JSON parsing, quality-gate validation (1..128), layer grouping and queue routing.
+- Run #70 compiled and reached unit tests, then failed exactly 3 tests in `FrameLoaderLayerRoutingTest`; 1,170 tests total across 290 suites, 3 failures, 0 errors, 0 skipped.
+- Root cause: the new tests directly invoked Android's `org.json.JSONObject` from a plain local JUnit runner; Android's stub implementation throws "Method optString ... not mocked". This is a test runner setup issue. No other test failed.
+- Correction: run `FrameLoaderLayerRoutingTest` with `RobolectricTestRunner`, already present as `testImplementation(libs.robolectric)`. The fix is awaiting CI; no source change is considered verified until the full build/test workflow passes.
+- Important: the explicit multi-layer routing executor is not live-device validated. Its live Studio layer row discovery/selection and actual FlipaClip stroke placement still require a device session. Do not claim end-to-end artwork placement is proven by unit tests.
