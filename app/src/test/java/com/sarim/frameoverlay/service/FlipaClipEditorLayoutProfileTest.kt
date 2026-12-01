@@ -1,8 +1,10 @@
 package com.sarim.frameoverlay.service
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FlipaClipEditorLayoutProfileTest {
@@ -24,9 +26,9 @@ class FlipaClipEditorLayoutProfileTest {
         val classic = FlipaClipEditorLayoutProfile.forMode("Classic")
         assertEquals(FlipaClipEditorMode.STUDIO, studio.mode)
         assertEquals(FlipaClipEditorMode.CLASSIC, classic.mode)
-        assert(studio.profileId != classic.profileId)
-        assert(studio.requiresLiveAccessibilityForActions)
-        assert(classic.requiresLiveAccessibilityForActions)
+        assertFalse(studio.profileId == classic.profileId)
+        assertTrue(studio.requiresLiveAccessibilityForActions)
+        assertTrue(classic.requiresLiveAccessibilityForActions)
     }
 
     @Test fun resolvesUniqueLiveControlForEitherMode() {
@@ -39,13 +41,13 @@ class FlipaClipEditorLayoutProfileTest {
     }
 
     @Test fun refusesUnknownDisabledMissingAndAmbiguousControls() {
-        val snapshot = snapshot(control("Brush"), control("Brush", 80))
+        val ambiguousSnapshot = snapshot(control("Brush"), control("Brush", 80))
         assertNull(FlipaClipEditorLayoutProfile.forMode("Unknown")
-            .resolve(FlipaClipControlRole.BRUSH, snapshot))
+            .resolve(FlipaClipControlRole.BRUSH, ambiguousSnapshot))
         assertNull(FlipaClipEditorLayoutProfile.forMode("Studio")
-            .resolve(FlipaClipControlRole.BRUSH, snapshot))
+            .resolve(FlipaClipControlRole.BRUSH, ambiguousSnapshot))
         assertNull(FlipaClipEditorLayoutProfile.forMode("Classic")
-            .resolve(FlipaClipControlRole.ERASER, snapshot))
+            .resolve(FlipaClipControlRole.ERASER, ambiguousSnapshot))
         val disabled = control("Brush").copy(enabled = false)
         assertNull(FlipaClipEditorLayoutProfile.forMode("Studio")
             .resolve(FlipaClipControlRole.BRUSH, snapshot(disabled)))
