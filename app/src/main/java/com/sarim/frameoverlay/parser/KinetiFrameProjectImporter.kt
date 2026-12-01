@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
 import android.graphics.PointF
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.contracts.StoreResult
@@ -135,16 +136,15 @@ object KinetiFrameProjectImporter {
             } ?: return@forEach
 
             val path = polygonPath(match.points, width, height) ?: return@forEach
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorFor(fill.colorRole)
-                style = Paint.Style.FILL
-            }
-            canvas.drawPath(path, paint)
+            canvas.save()
+            canvas.clipPath(path)
+            canvas.drawColor(colorFor(fill.colorRole), PorterDuff.Mode.SRC)
+            canvas.restore()
         }
     }
 
     /** Ray-casting against the original normalised path; avoids Region's raster edge ambiguity. */
-    private fun containsPoint(points: List<PointF>, point: PointF): Boolean {
+    internal fun containsPoint(points: List<PointF>, point: PointF): Boolean {
         if (points.size < 4) return false
         val x = point.x.coerceIn(0f, 1f)
         val y = point.y.coerceIn(0f, 1f)
@@ -182,7 +182,7 @@ object KinetiFrameProjectImporter {
         }
     }
 
-    private fun polygonPath(points: List<PointF>, width: Int, height: Int): Path? {
+    internal fun polygonPath(points: List<PointF>, width: Int, height: Int): Path? {
         if (points.size < 4) return null
         val first = points.first()
         val last = points.last()

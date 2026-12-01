@@ -8,6 +8,8 @@ import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.StrokeLayer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,12 +29,14 @@ class KinetiFrameProjectImporterTest {
             layer = StrokeLayer.FOREGROUND,
             colorRole = ColorRole.OUTLINE,
         )
+        val fill = FillTarget(PointF(0.5f, 0.5f), StrokeLayer.FOREGROUND, ColorRole.CHARACTER)
         val frame = AnimationFrame(
             foregroundStrokes = listOf(outline),
-            foregroundFills = listOf(
-                FillTarget(PointF(0.5f, 0.5f), StrokeLayer.FOREGROUND, ColorRole.CHARACTER),
-            ),
+            foregroundFills = listOf(fill),
         )
+
+        assertTrue(KinetiFrameProjectImporter.containsPoint(outline.points, fill.point))
+        assertNotNull(KinetiFrameProjectImporter.polygonPath(outline.points, 128, 128))
 
         val bitmap = KinetiFrameProjectImporter.renderFrame(frame, 128, 128)
         try {
