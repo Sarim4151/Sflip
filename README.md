@@ -27,7 +27,7 @@ cd Sflip
 ./gradlew verify :app:assembleDebug
 ~~~
 
-The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs editor and Sflip unit tests, builds the combined debug APK and uploads test reports.
+The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs editor and Sflip unit tests, builds the combined debug APK, enforces an 800 MiB APK ceiling, and uploads test reports. The project handoff and next-step checklist live in [docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md).
 
 ## Source and attribution
 

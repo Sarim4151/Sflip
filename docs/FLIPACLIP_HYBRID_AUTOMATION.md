@@ -18,6 +18,16 @@ Video research note: indexed descriptions and available tutorial material were r
 - Current new-version help says free projects have 3 layers and Plus has no layer limit; older layer-help limits are stale.
 - The layout-switcher label names the destination layout, not the active layout.
 
+## Current-version operational guidance (December 2026)
+- Treat the layout switcher as a destination label: the visible "Studio" action means Classic is currently active; the visible "Classic" action means Studio is currently active. Always verify the resulting layout after switching.
+- Use Classic for layer-management setup and Studio for the full multi-layer timeline workflow. Drawing tools/stage behavior are shared between layouts.
+- Distinguish adding a layer, adding timeline frames, duplicating cels, and stretching a cel's exposure. They are not interchangeable operations.
+- Prefer stretching a cel edge for a held drawing; use groups and group stretching for intentional repeated cycles. Verify resulting duration/frame range.
+- Onion skin, grid and brush stabilizer are user-configurable visual aids; discover their current controls rather than assuming old menu positions.
+- The current app's accessibility tree may not expose every visual/custom-drawn control. An OCR/icon match alone is not permission to tap; require an actionable, uniquely resolved live node or pause for user assistance.
+- Free-plan layer limit documented by the current help is 3; Plus has no layer limit. Do not bypass subscription restrictions. Older help pages may state outdated limits or old merge/delete behavior.
+- The in-app "Take a quick tour" is available from the project More menu and is a useful current-build reference. Video playback/transcript access in external research can be incomplete; never claim to have watched unavailable footage.
+
 ## Planner contract
 The planner creates ordered operations: enter Classic for layer setup; ensure requested semantic layers; verify layer inventory and order; add only missing timeline frames; enter Studio; verify capacity; draw cels; extend and verify exposure holds; then complete. Layer creation, timeline expansion and exposure extension are different operation types. Frame count is rounded up from duration and FPS; it is not capped at 24.
 
