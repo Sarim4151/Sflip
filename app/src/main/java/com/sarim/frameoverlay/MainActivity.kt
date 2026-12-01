@@ -1,6 +1,7 @@
 package com.sarim.frameoverlay
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -105,6 +106,8 @@ private fun MainAppScreen() {
     var hasAccessibility by remember { mutableStateOf(AutoDrawAccessibilityService.instance != null) }
     var overlayActive by remember { mutableStateOf(OverlayService.isRunning) }
     var uiSnapshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestUiSnapshot) }
+    var uiScreenshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestFlipaClipScreenshot) }
+    var screenshotCapturedAt by remember { mutableStateOf(AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs) }
 
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
     var previewIndex by remember { mutableIntStateOf(0) }
@@ -166,6 +169,8 @@ private fun MainAppScreen() {
                 overlayActive = OverlayService.isRunning
                 uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
                     ?: AutoDrawAccessibilityService.latestUiSnapshot
+                uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
+                screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -410,9 +415,13 @@ private fun MainAppScreen() {
                         FlipaClipInventoryCard(
                             snapshot = uiSnapshot,
                             accessibilityEnabled = hasAccessibility,
+                            screenshot = uiScreenshot,
+                            screenshotCapturedAtEpochMs = screenshotCapturedAt,
                             onRefresh = {
                                 uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
                                     ?: AutoDrawAccessibilityService.latestUiSnapshot
+                                uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
+                                screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
                             }
                         )
                         Card(modifier = Modifier.fillMaxWidth()) {

@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import android.graphics.Bitmap
 import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
 
 /** Read-only diagnostics for the live accessibility hierarchy exposed by FlipaClip. */
@@ -19,6 +24,8 @@ import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
 fun FlipaClipInventoryCard(
     snapshot: FlipaClipUiSnapshot?,
     accessibilityEnabled: Boolean,
+    screenshot: Bitmap?,
+    screenshotCapturedAtEpochMs: Long?,
     onRefresh: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -35,6 +42,18 @@ fun FlipaClipInventoryCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(if (accessibilityEnabled) "Accessibility connected" else "Accessibility service is off")
                 Button(onClick = onRefresh, enabled = accessibilityEnabled) { Text("Refresh") }
+            }
+            if (screenshot != null && !screenshot.isRecycled) {
+                Text("Visual fallback capture · \${screenshotCapturedAtEpochMs ?: "time unavailable"}",
+                    style = MaterialTheme.typography.labelSmall)
+                Image(
+                    bitmap = screenshot.asImageBitmap(),
+                    contentDescription = "Temporary FlipaClip screen capture for visual control inspection",
+                    modifier = Modifier.fillMaxWidth().height(220.dp),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text("Visual fallback capture: waiting for a FlipaClip UI event (Android 11+).")
             }
             if (snapshot == null) {
                 Text("No scan captured yet. Enable the service, return here, then refresh.")

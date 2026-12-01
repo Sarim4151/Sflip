@@ -3,11 +3,14 @@ package com.sarim.frameoverlay.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.BackgroundMode
@@ -22,12 +25,24 @@ import com.sarim.frameoverlay.model.StrokeLayer
 class AutoDrawAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val FLIPACLIP_PACKAGE = "com.vblast.flipaclip"
+        private const val SCREENSHOT_MIN_INTERVAL_MS = 1_000L
+        private const val MAX_SCREENSHOT_DIMENSION = 640
         @Volatile
         var instance: AutoDrawAccessibilityService? = null
             private set
 
         @Volatile
         var latestUiSnapshot: FlipaClipUiSnapshot? = null
+            private set
+
+        /** Short-lived, downscaled diagnostic capture; never written to disk. */
+        @Volatile
+        var latestFlipaClipScreenshot: Bitmap? = null
+            private set
+
+        @Volatile
+        var latestScreenshotCapturedAtEpochMs: Long? = null
             private set
     }
 
@@ -44,6 +59,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val catalogRefresh = Runnable { refreshUiCatalog() }
+    private val visualCapture = Runnable { captureFlipaClipDisplay() }
+    private var lastScreenshotRequestAtMs = 0L
     @Volatile private var isCancelled = false
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
@@ -57,8 +74,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         handler.removeCallbacks(catalogRefresh)
+        handler.removeCallbacks(visualCapture)
         instance = null
         latestUiSnapshot = null
+        latestFlipaClipScreenshot?.recycle()
+        latestFlipaClipScreenshot = null
+        latestScreenshotCapturedAtEpochMs = null
         return super.onUnbind(intent)
     }
 
@@ -68,6 +89,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         // so the complete window tree is rescanned after the UI settles.
         handler.removeCallbacks(catalogRefresh)
         handler.postDelayed(catalogRefresh, 90L)
+        // FlipaClip renders many toolbar/timeline controls directly into its canvas.
+        // Capture only its own foreground accessibility events, at a strict rate limit.
+        if (event.packageName?.toString() == FLIPACLIP_PACKAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            handler.removeCallbacks(visualCapture)
+            handler.postDelayed(visualCapture, 320L)
+        }
     }
 
     /** Captures the current live hierarchy; this never clicks or changes a control. */
@@ -76,6 +103,55 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         return FlipaClipUiCatalog.scanRoots(roots).also { latestUiSnapshot = it }
     }
 
+    /**
+     * Captures a temporary, downscaled screenshot after FlipaClip emits a UI event.
+     * This is a visual-inspection fallback only: it does not click, OCR, upload, or save
+     * the screen. The hardware buffer and intermediate bitmaps are released immediately.
+     */
+    private fun captureFlipaClipDisplay() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val now = System.currentTimeMillis()
+        if (now - lastScreenshotRequestAtMs < SCREENSHOT_MIN_INTERVAL_MS) return
+        lastScreenshotRequestAtMs = now
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback() {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val buffer = screenshot.hardwareBuffer
+                    var wrapped: Bitmap? = null
+                    try {
+                        wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                        val source = wrapped ?: return
+                        val scale = minOf(1f, MAX_SCREENSHOT_DIMENSION.toFloat() /
+                            maxOf(source.width, source.height).coerceAtLeast(1))
+                        val scaled = if (scale < 1f) {
+                            Bitmap.createScaledBitmap(source,
+                                (source.width * scale).toInt().coerceAtLeast(1),
+                                (source.height * scale).toInt().coerceAtLeast(1), true)
+                        } else source
+                        val diagnosticCopy = scaled.copy(Bitmap.Config.ARGB_8888, false)
+                        if (scaled !== source) scaled.recycle()
+                        source.recycle()
+                        val previous = latestFlipaClipScreenshot
+                        latestFlipaClipScreenshot = diagnosticCopy
+                        latestScreenshotCapturedAtEpochMs = System.currentTimeMillis()
+                        if (previous != null && previous !== diagnosticCopy && !previous.isRecycled) previous.recycle()
+                    } catch (_: RuntimeException) {
+                        // Screenshot capture is best-effort; secure/unsupported surfaces
+                        // must never interrupt the normal accessibility inventory.
+                    } finally {
+                        wrapped?.let { if (!it.isRecycled) it.recycle() }
+                        buffer.close()
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    // Retain the last successful diagnostic image and keep scanning nodes.
+                }
+            })
+        } catch (_: RuntimeException) {
+            // API/device restrictions are expected on some displays.
+        }
+    }
     /** Re-resolves a discovered control immediately before performing its advertised action. */
     fun performDetectedAction(controlKey: String, actionId: Int): Boolean {
         val snapshot = refreshUiCatalog()
