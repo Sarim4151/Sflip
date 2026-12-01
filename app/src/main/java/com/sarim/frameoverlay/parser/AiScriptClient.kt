@@ -34,7 +34,9 @@ object AiScriptClient {
             }
 
             val cleaned = generatedText.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-            FrameLoader.parseJson(cleaned)
+            FrameLoader.parseJson(cleaned).also { project ->
+                AnimationProjectQualityGate.requireValid(project)
+            }
         }
     }
 
