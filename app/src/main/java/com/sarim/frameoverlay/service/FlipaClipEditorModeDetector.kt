@@ -13,24 +13,31 @@ object FlipaClipEditorModeDetector {
     fun detect(
         snapshot: FlipaClipUiSnapshot?,
         textDetections: List<FlipaClipVisualTextDetection>,
-        screenWidth: Int,
-        screenHeight: Int
+        accessibilityScreenWidth: Int,
+        accessibilityScreenHeight: Int,
+        visualScreenWidth: Int = accessibilityScreenWidth,
+        visualScreenHeight: Int = accessibilityScreenHeight
     ): String {
-        if (screenWidth <= 0 || screenHeight <= 0) return "Unknown"
+        if (accessibilityScreenWidth <= 0 || accessibilityScreenHeight <= 0) return "Unknown"
 
         val accessibilityModes = snapshot?.controls.orEmpty().mapNotNull { control ->
             val mode = normalizeMode(control.label) ?: return@mapNotNull null
             if (!control.enabled || !(control.clickable || control.actionIds.isNotEmpty())) return@mapNotNull null
-            if (!isTopCenter(control.bounds, screenWidth, screenHeight)) return@mapNotNull null
+            if (!isTopCenter(control.bounds, accessibilityScreenWidth, accessibilityScreenHeight)) return@mapNotNull null
             mode
         }.distinct()
 
-        val visualModes = textDetections.mapNotNull { detection ->
-            val mode = normalizeMode(detection.text) ?: return@mapNotNull null
-            if (detection.qualityScore < 0.45f) return@mapNotNull null
-            if (!isTopCenter(detection.bounds, screenWidth, screenHeight)) return@mapNotNull null
-            mode
-        }.distinct()
+        // OCR boxes belong to the downscaled screenshot bitmap, while accessibility
+        // bounds are absolute display pixels. Never compare either against the other's
+        // coordinate space.
+        val visualModes = if (visualScreenWidth > 0 && visualScreenHeight > 0) {
+            textDetections.mapNotNull { detection ->
+                val mode = normalizeMode(detection.text) ?: return@mapNotNull null
+                if (detection.qualityScore < 0.45f) return@mapNotNull null
+                if (!isTopCenter(detection.bounds, visualScreenWidth, visualScreenHeight)) return@mapNotNull null
+                mode
+            }.distinct()
+        } else emptyList()
 
         // Conflicting live candidates are ambiguous; never hide that ambiguity by
         // silently falling back to OCR. OCR may corroborate a live control or serve

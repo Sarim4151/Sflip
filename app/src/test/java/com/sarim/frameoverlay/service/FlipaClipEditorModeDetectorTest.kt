@@ -102,6 +102,36 @@ class FlipaClipEditorModeDetectorTest {
     }
 
     @Test
+    fun accessibilityAndOcrUseTheirOwnCoordinateSpaces() {
+        assertEquals(
+            "Studio",
+            FlipaClipEditorModeDetector.detect(
+                snapshot(control("Studio", IntRect(420, 35, 660, 90))),
+                listOf(text("Studio", IntRect(112, 9, 176, 24))),
+                accessibilityScreenWidth = 1080,
+                accessibilityScreenHeight = 2400,
+                visualScreenWidth = 288,
+                visualScreenHeight = 640
+            )
+        )
+    }
+
+    @Test
+    fun accessibilityCanDetectModeWithoutAScreenshot() {
+        assertEquals(
+            "Classic",
+            FlipaClipEditorModeDetector.detect(
+                snapshot(control("Classic", IntRect(420, 35, 660, 90))),
+                emptyList(),
+                accessibilityScreenWidth = 1080,
+                accessibilityScreenHeight = 2400,
+                visualScreenWidth = 0,
+                visualScreenHeight = 0
+            )
+        )
+    }
+
+    @Test
     fun unknownWhenScreenshotDimensionsAreUnavailable() {
         assertEquals("Unknown", FlipaClipEditorModeDetector.detect(snapshot(), emptyList(), 0, 0))
     }

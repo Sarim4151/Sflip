@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
+import android.view.WindowManager
+import android.util.DisplayMetrics
 import android.view.accessibility.AccessibilityEvent
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.BackgroundMode
@@ -211,11 +213,18 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     }.sortedWith(compareBy<FlipaClipVisualTextDetection> { it.bounds.top }.thenBy { it.bounds.left })
                     latestVisualTextDetections = detections
                     val screenshot = latestFlipaClipScreenshot
+                    val displayMetrics = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    (getSystemService(WINDOW_SERVICE) as? WindowManager)
+                        ?.defaultDisplay
+                        ?.getRealMetrics(displayMetrics)
                     val mode = FlipaClipEditorModeDetector.detect(
                         snapshot = latestUiSnapshot,
                         textDetections = detections,
-                        screenWidth = screenshot?.width ?: 0,
-                        screenHeight = screenshot?.height ?: 0
+                        accessibilityScreenWidth = displayMetrics.widthPixels,
+                        accessibilityScreenHeight = displayMetrics.heightPixels,
+                        visualScreenWidth = screenshot?.width ?: 0,
+                        visualScreenHeight = screenshot?.height ?: 0
                     )
                     latestVisualUiProfile = latestVisualUiProfile?.copy(editorMode = mode)
                 }
