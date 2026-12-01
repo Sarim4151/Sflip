@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `2939392b84c4105234e28a98eb964878d9d013a7` (run #66 succeeded; 1,154 tests across 288 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `cfc4eb5adffed7ba59b6182f4038e9c85ff2a4df` (run #67 succeeded; 1,157 tests across 288 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -50,9 +50,9 @@ The user values genuinely appealing anime-quality artwork, expressive faces/hair
 - `FlipaClipUiCatalog`: live FlipaClip UI inventory with labels, bounds, action IDs and hierarchy paths.
 - `AutoDrawAccessibilityService`: checks package and fresh Studio mode before drawing, rechecks before strokes/fills, cancels on rejected/cancelled gestures, supports safe pause boundaries, More Tools and Brush/Bucket option-panel behavior.
 - Brush/Bucket settings behavior: double-tap the same parent tool to open options, choose a verified option, tap that same parent again to close, verify closure, then draw. This is not the More Tools menu.
-- `FlipaClipHybridWorkflowPlanner`: planning-only workflow separates Classic layer setup, layer inventory, adding timeline frames, Studio transition, timeline capacity, drawing cels and extending/verifying exposure. Duration × FPS is rounded up and overflow-safe. The planner itself does not perform UI side effects.
+- `FlipaClipHybridWorkflowPlanner`: planning-only workflow separates Classic layer setup, layer inventory, adding timeline frames, Studio transition, timeline capacity, drawing cels, explicit cel duplication, and extending/verifying exposure. Duplicate cels require an explicit earlier source on the same layer and matching drawing identity; identical IDs alone do not infer duplication. Duration × FPS is rounded up and overflow-safe. The planner itself does not perform UI side effects; duplicate execution is not yet wired.
 - `FlipaClipUiSnapshotGuard`: shared two-second freshness/origin check for FlipaClip-only, non-truncated snapshots; rejects zero/future timestamps and invalid age parameters.
-- `FlipaClipLayerRowMatcher`, `FlipaClipEditorLayoutProfile`, `FlipaClipMoreToolsMatcher` and `FlipaClipToolOptionMatcher`: the current change applies the shared guard, requires enabled click actions and rejects ambiguous duplicate matches even when bounds coincide. The matcher-wide hardening is covered by new unit tests and awaits CI.
+- `FlipaClipLayerRowMatcher`, `FlipaClipEditorLayoutProfile`, `FlipaClipMoreToolsMatcher` and `FlipaClipToolOptionMatcher`: shared freshness/origin guard, enabled click actions and ambiguity rejection are covered by passing CI tests.
 - Commit `587ac75` replaces fixed-coordinate two-layer setup/selection with a Classic → ensure layer → Studio sequence and live action/state checks. Failed or uncertain steps cancel the drawing queue. This path is a first integration, not yet verified against a real FlipaClip device session; actual current UI may expose custom-drawn controls without accessibility labels. If so, improve perception and user-assisted calibration rather than reverting to blind coordinates.
 - Legacy drawing model remains limited to BACKGROUND/FOREGROUND semantic roles and two-layer generation. It is not yet an arbitrary user-defined layer/cel model. Do not claim arbitrary-layer native generation exists.
 
@@ -92,8 +92,8 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 ## Roadmap and next actions
 
 1. **Verify the current main HEAD and latest CI** before every editing session; this handoff may become stale.
-2. Semantic color executor now opens the picker only through a unique live Color control, requires positive picker evidence, selects a unique named swatch, verifies selected/checked state, and verifies restoration of the original Color/Brush controls. It fails closed when any evidence is unavailable; unit tests do not substitute for live-device validation.
-3. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. Support arbitrary requested layers (within FlipaClip's free/Plus limits), layer order/visibility/lock/name where exposed, dynamic timeline capacity, frame additions, cel holds, duplication/groups and state verification. No fixed coordinates.
+2. Semantic color executor now opens the picker only through a unique live Color control, requires positive picker evidence, selects a unique named swatch, verifies selected/checked state, and verifies restoration of the original Color/Brush controls. Run #67 passed; this remains unit-tested, not live-device validated.
+3. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. The planner now represents explicit cel duplication separately from drawing, adding timeline frames and exposure holds, with validation of source layer/frame/drawing identity. Next implement live verified layer-count setup, then timeline capacity/frame actions and duplicate/exposure operations. Support arbitrary requested layers within FlipaClip's free/Plus limits, preserving order/visibility/lock/name only where exposed. No fixed coordinates.
 5. Preserve active layer and project identity through Classic/Studio transitions; transition only at safe pause boundaries.
 6. Expand FlipaClip drawing quality pipeline: detailed character design, brush/stabilizer/fill/color configuration, layers, frame navigation, onion skin, screenshot-based post-draw verification and retry/repair. Do not claim visual quality without inspecting output.
 7. Evolve native Sflip model from two semantic layers to arbitrary layer metadata/tracks/cels/keyframes/exposure holds, with migrations and persistence tests. Keep old projects compatible.
@@ -140,3 +140,10 @@ After each cohesive source commit:
 - Wired `DrawStep.SelectColor` to a guarded executor sequence: baseline capture, semantic Color click, positive picker-open evidence, unique named swatch click, selected/checked confirmation, and verified restoration. If the picker remains open, it may be closed only through the live semantic Color control and the baseline must be restored.
 - Requires the expected active tool and Studio mode. Any ambiguity, stale/truncated/foreign snapshot, missing label, missing action, unconfirmed selection, or unverified restoration cancels the drawing queue. No coordinate taps or OCR-only actions.
 - CI run #66 for commit `2939392` passed: 1,154 tests across 288 suites, zero failures/errors/skips. This change is awaiting CI. No FlipaClip device session has been run; app-version-specific accessibility behavior remains unverified.
+
+
+## Planner duplicate-cel contract (next implementation increment)
+- `FlipaClipCelSpec.duplicateFromFrameIndex` is optional and explicit. If absent, the planner emits `DrawCel`; if present, it emits `DuplicateCel`.
+- The source must be an earlier cel on the same layer with the same drawing ID. Missing, future, cross-layer, or mismatched sources are invalid; duplicate frame slots on one layer are rejected.
+- `DuplicateCel` is a planning operation only. No executor action or successful FlipaClip duplication is claimed until a fresh semantic control and resulting cel state can be verified.
+- The planner and tests were changed after run #67; that source change is awaiting its own CI run. Do not treat it as verified until CI passes.
