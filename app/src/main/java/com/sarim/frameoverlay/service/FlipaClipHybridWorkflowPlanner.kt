@@ -1,0 +1,60 @@
+package com.sarim.frameoverlay.service
+
+/** Deterministic side-effect-free scene plan; a runner must verify each postcondition. */
+data class FlipaClipLayerSpec(val id: String, val name: String, val role: LayerRole, val initiallyVisible: Boolean = true, val lockedWhileDrawing: Boolean = false)
+enum class LayerRole { BACKGROUND, MIDGROUND, CHARACTER, FOREGROUND, EFFECTS }
+data class FlipaClipCelSpec(val layerId: String, val frameIndex: Int, val drawingId: String, val holdThroughFrame: Int = frameIndex)
+data class FlipaClipSceneSpec(val durationMs: Long, val fps: Int, val layers: List<FlipaClipLayerSpec>, val cels: List<FlipaClipCelSpec>)
+sealed interface FlipaClipWorkflowOperation {
+ data object EnterClassicForLayerSetup : FlipaClipWorkflowOperation
+ data class EnsureLayer(val layer: FlipaClipLayerSpec) : FlipaClipWorkflowOperation
+ data class VerifyLayerInventory(val expectedLayerIdsInStackOrder: List<String>) : FlipaClipWorkflowOperation
+ data class AddTimelineFrames(val additionalFrameCount: Int) : FlipaClipWorkflowOperation
+ data object EnterStudioForAnimation : FlipaClipWorkflowOperation
+ data class VerifyTimelineCapacity(val requiredFrameCount: Int) : FlipaClipWorkflowOperation
+ data class DrawCel(val layerId: String, val frameIndex: Int, val drawingId: String) : FlipaClipWorkflowOperation
+ data class ExtendExposure(val layerId: String, val startFrame: Int, val endFrameInclusive: Int) : FlipaClipWorkflowOperation
+ data class VerifyCelExposure(val layerId: String, val startFrame: Int, val endFrameInclusive: Int) : FlipaClipWorkflowOperation
+ data class CompleteScene(val requiredFrameCount: Int) : FlipaClipWorkflowOperation
+}
+data class FlipaClipWorkflowPlan(val requiredFrameCount: Int, val operations: List<FlipaClipWorkflowOperation>)
+sealed interface FlipaClipPlanResult { data class Success(val plan: FlipaClipWorkflowPlan) : FlipaClipPlanResult; data class Invalid(val reasons: List<String>) : FlipaClipPlanResult }
+object FlipaClipHybridWorkflowPlanner {
+ fun plan(scene: FlipaClipSceneSpec, existingFrameCount: Int): FlipaClipPlanResult {
+  val errors = mutableListOf<String>()
+  if (scene.durationMs <= 0L) errors += "Scene duration must be positive."
+  if (scene.fps !in 1..30) errors += "FlipaClip FPS must be between 1 and 30."
+  if (existingFrameCount < 0) errors += "Existing frame count cannot be negative."
+  if (scene.layers.isEmpty()) errors += "At least one layer is required."
+  val ids = scene.layers.map { it.id }
+  if (ids.any(String::isBlank)) errors += "Layer IDs must not be blank."
+  if (ids.distinct().size != ids.size) errors += "Layer IDs must be unique."
+  if (scene.layers.any { it.name.isBlank() }) errors += "Layer names must not be blank."
+  val required = if (scene.durationMs > 0L && scene.fps in 1..30) (((scene.durationMs * scene.fps + 999L) / 1000L).coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong())).toInt() else 0
+  val known = ids.toSet()
+  scene.cels.forEachIndexed { i, cel ->
+   if (cel.layerId !in known) errors += "Cel $i refers to an unknown layer."
+   if (cel.drawingId.isBlank()) errors += "Cel $i has a blank drawing ID."
+   if (cel.frameIndex !in 0 until required) errors += "Cel $i starts outside the scene."
+   if (cel.holdThroughFrame !in cel.frameIndex until required) errors += "Cel $i has an invalid exposure end."
+  }
+  if (errors.isNotEmpty()) return FlipaClipPlanResult.Invalid(errors.distinct())
+  val ops = mutableListOf<FlipaClipWorkflowOperation>()
+  ops += FlipaClipWorkflowOperation.EnterClassicForLayerSetup
+  scene.layers.forEach { ops += FlipaClipWorkflowOperation.EnsureLayer(it) }
+  ops += FlipaClipWorkflowOperation.VerifyLayerInventory(ids)
+  val missing = (required - existingFrameCount).coerceAtLeast(0)
+  if (missing > 0) ops += FlipaClipWorkflowOperation.AddTimelineFrames(missing)
+  ops += FlipaClipWorkflowOperation.EnterStudioForAnimation
+  ops += FlipaClipWorkflowOperation.VerifyTimelineCapacity(required)
+  scene.cels.sortedWith(compareBy<FlipaClipCelSpec> { it.frameIndex }.thenBy { ids.indexOf(it.layerId) }).forEach { cel ->
+   ops += FlipaClipWorkflowOperation.DrawCel(cel.layerId, cel.frameIndex, cel.drawingId)
+   if (cel.holdThroughFrame > cel.frameIndex) {
+    ops += FlipaClipWorkflowOperation.ExtendExposure(cel.layerId, cel.frameIndex, cel.holdThroughFrame)
+    ops += FlipaClipWorkflowOperation.VerifyCelExposure(cel.layerId, cel.frameIndex, cel.holdThroughFrame)
+   }
+  }
+  ops += FlipaClipWorkflowOperation.CompleteScene(required)
+  return FlipaClipPlanResult.Success(FlipaClipWorkflowPlan(required, ops))
+ }
+}
