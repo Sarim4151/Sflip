@@ -119,6 +119,7 @@ private fun MainAppScreen() {
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
     var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
     var enableAutoColorSwitch by remember { mutableStateOf(FrameLoader.drawConfig.enableAutoColorSwitch) }
+    var enableTwoLayerMode by remember { mutableStateOf(FrameLoader.drawConfig.enableTwoLayerMode) }
     var startFromFrame by remember { mutableFloatStateOf(FrameLoader.drawConfig.startFromFrame.toFloat()) }
     var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
     var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
@@ -138,6 +139,7 @@ private fun MainAppScreen() {
             backgroundMode = bgMode,
             enableBucketFill = enableBucketFill,
             enableAutoColorSwitch = enableAutoColorSwitch,
+            enableTwoLayerMode = enableTwoLayerMode,
             startFromFrame = startFromFrame.roundToInt(),
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
             strokeSpeedScale = speedScale
@@ -388,6 +390,10 @@ private fun MainAppScreen() {
                                     Slider(value = startFromFrame.coerceIn(0f, maxFrame), onValueChange = { startFromFrame = it; syncConfig() }, valueRange = 0f..maxFrame)
                                 }
 
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) { Text("Use 2 Layers (BG=L1, FG=L2)"); Text("Automatically adds Layer 2 and separates BG & FG", style = MaterialTheme.typography.bodySmall) }
+                                    Switch(checked = enableTwoLayerMode, onCheckedChange = { enableTwoLayerMode = it; syncConfig() })
+                                }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) { Text("Auto Paint Bucket Fill"); Text("Fills closed shapes with Bucket tool", style = MaterialTheme.typography.bodySmall) }
                                     Switch(checked = enableBucketFill, onCheckedChange = { enableBucketFill = it; syncConfig() })

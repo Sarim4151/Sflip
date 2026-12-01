@@ -17,6 +17,7 @@ import com.sarim.frameoverlay.model.FlipaClipDrawConfig
 import com.sarim.frameoverlay.model.FlipaClipTool
 import com.sarim.frameoverlay.model.FlipaClipUiTargets
 import com.sarim.frameoverlay.model.NormalizedStroke
+import com.sarim.frameoverlay.model.StrokeLayer
 
 class AutoDrawAccessibilityService : AccessibilityService() {
 
@@ -28,6 +29,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     private sealed interface DrawStep {
         data class SelectTool(val tool: FlipaClipTool) : DrawStep
+        data object EnsureSecondLayer : DrawStep
+        data class SwitchLayer(val layer: StrokeLayer) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
         data class DrawStroke(val stroke: NormalizedStroke) : DrawStep
         data class BucketFill(val fill: FillTarget) : DrawStep
@@ -39,6 +42,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     @Volatile private var isCancelled = false
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
+    private var activeLayer: StrokeLayer? = null
 
     override fun onServiceConnected() { super.onServiceConnected(); instance = this }
     override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
@@ -53,7 +57,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         onProgress: (frameIndex: Int, totalFrames: Int, sceneTitle: String, phase: String) -> Unit,
         onFinished: () -> Unit
     ) {
-        isCancelled = false; activeTool = null; activeColor = null
+        isCancelled = false; activeTool = null; activeColor = null; activeLayer = null
         val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(rootInActiveWindow, targets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
         executeStep(steps, 0, resolvedTargets, config, onProgress, onFinished)
@@ -66,6 +70,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ): List<DrawStep> {
         val queue = mutableListOf<DrawStep>()
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
+        if (config.enableTwoLayerMode && frames.isNotEmpty()) {
+            queue.add(DrawStep.EnsureSecondLayer)
+        }
 
         for (idx in startIdx until frames.size) {
             val frame = frames[idx]
@@ -92,6 +99,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
 
             if (drawBgNow && frame.backgroundStrokes.isNotEmpty()) {
+                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
                 queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
@@ -108,6 +116,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
 
             if (!skipRedrawEntireFrame && frame.foregroundStrokes.isNotEmpty()) {
+                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.FOREGROUND))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Draw"))
                 queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
@@ -133,6 +142,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         (config.backgroundMode == BackgroundMode.SMART_AUTO && nextReusesBg)
                     )
                 if (shouldCopyPaste) {
+                    if (config.enableTwoLayerMode && config.backgroundMode != BackgroundMode.COPY_PASTE_ENTIRE_FRAME) {
+                        queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
+                    }
                     queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Next+Paste"))
                     queue.add(DrawStep.TapPoint(targets.copyButton, 150L))
                     queue.add(DrawStep.TapPoint(targets.nextFramePlus, config.nextFrameDelayMs))
@@ -160,6 +172,39 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             is DrawStep.ReportProgress -> {
                 onProgress(step.frameIndex, step.totalFrames, step.sceneTitle, step.phase)
                 executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+            }
+            is DrawStep.EnsureSecondLayer -> {
+                // Open Layer menu -> tap '+' Add Layer -> close Layer menu
+                tapPoint(targets.layerButton) {
+                    handler.postDelayed({
+                        tapPoint(targets.addLayerPlus) {
+                            handler.postDelayed({
+                                tapPoint(targets.layerButton) {
+                                    handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                                }
+                            }, config.toolSwitchDelayMs + 80L)
+                        }
+                    }, config.toolSwitchDelayMs + 60L)
+                }
+            }
+            is DrawStep.SwitchLayer -> {
+                if (activeLayer == step.layer) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                } else {
+                    activeLayer = step.layer
+                    val layerPt = if (step.layer == StrokeLayer.BACKGROUND) targets.layer1Target else targets.layer2Target
+                    tapPoint(targets.layerButton) {
+                        handler.postDelayed({
+                            tapPoint(layerPt) {
+                                handler.postDelayed({
+                                    tapPoint(targets.layerButton) {
+                                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                                    }
+                                }, config.toolSwitchDelayMs)
+                            }
+                        }, config.toolSwitchDelayMs + 40L)
+                    }
+                }
             }
             is DrawStep.SelectTool -> {
                 if (activeTool == step.tool) {

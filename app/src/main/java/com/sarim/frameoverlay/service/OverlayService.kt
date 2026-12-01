@@ -108,6 +108,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var copyY by mutableFloatStateOf(0f)
     private var pasteX by mutableFloatStateOf(0f)
     private var pasteY by mutableFloatStateOf(0f)
+    private var layerX by mutableFloatStateOf(0f)
+    private var layerY by mutableFloatStateOf(0f)
 
     override fun onCreate() {
         super.onCreate()
@@ -144,6 +146,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         copyY = prefs.getFloat("copyY", baseTargets.copyButton.y)
         pasteX = prefs.getFloat("pasteX", baseTargets.pasteButton.x)
         pasteY = prefs.getFloat("pasteY", baseTargets.pasteButton.y)
+        layerX = prefs.getFloat("layerX", baseTargets.layerButton.x)
+        layerY = prefs.getFloat("layerY", baseTargets.layerButton.y)
     }
 
     private fun saveCalibration() {
@@ -155,6 +159,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             .putFloat("bucketX", bucketX).putFloat("bucketY", bucketY)
             .putFloat("copyX", copyX).putFloat("copyY", copyY)
             .putFloat("pasteX", pasteX).putFloat("pasteY", pasteY)
+            .putFloat("layerX", layerX).putFloat("layerY", layerY)
             .apply()
     }
 
@@ -177,7 +182,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         guideParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
         guideView = ComposeView(this).apply {
@@ -221,7 +226,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             brushTool = PointF(brushX, brushY),
             bucketTool = PointF(bucketX, bucketY),
             copyButton = PointF(copyX, copyY),
-            pasteButton = PointF(pasteX, pasteY)
+            pasteButton = PointF(pasteX, pasteY),
+            layerButton = PointF(layerX, layerY)
         )
         service.drawFrames(
             frames = project.frames, targets = updatedTargets, config = FrameLoader.drawConfig,
@@ -269,7 +275,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 drawRect(Color(0xFF60A5FA), Offset(boxLeft, boxTop), Size(boxWidth, boxHeight), style = Stroke(width = 4f))
             }
             Surface(color = Color(0xCC111827), shape = RoundedCornerShape(12.dp), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp)) {
-                Text("B=Brush · F=Bucket · +=Next · C=Copy · P=Paste (Auto-saved)", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                Text("B=Brush · F=Bucket · L=Layer · +=Next · C=Copy · P=Paste", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
             PinHandle(boxLeft, boxTop, Color(0xFF3B82F6), "") { dx, dy -> boxLeft += dx; boxTop += dy }
             PinHandle(boxLeft + boxWidth, boxTop + boxHeight, Color(0xFF10B981), "") { dx, dy -> boxWidth = (boxWidth + dx).coerceAtLeast(160f); boxHeight = (boxHeight + dy).coerceAtLeast(160f) }
@@ -278,6 +284,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             PinHandle(nextBtnX, nextBtnY, Color(0xFFF59E0B), "+") { dx, dy -> nextBtnX += dx; nextBtnY += dy }
             PinHandle(copyX, copyY, Color(0xFF06B6D4), "C") { dx, dy -> copyX += dx; copyY += dy }
             PinHandle(pasteX, pasteY, Color(0xFF14B8A6), "P") { dx, dy -> pasteX += dx; pasteY += dy }
+            PinHandle(layerX, layerY, Color(0xFF6366F1), "L") { dx, dy -> layerX += dx; layerY += dy }
         }
     }
 
