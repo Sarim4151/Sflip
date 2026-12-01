@@ -384,8 +384,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     }
                 }
                 if (idx + 1 < frames.size) {
-                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "+ Next"))
-                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.NEXT_FRAME, config.nextFrameDelayMs, true))
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Add Frame"))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.ADD_FRAME, config.nextFrameDelayMs, true))
                 }
             }
             return queue
@@ -469,13 +469,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     if (config.enableTwoLayerMode && config.backgroundMode != BackgroundMode.COPY_PASTE_ENTIRE_FRAME) {
                         queue.add(DrawStep.SwitchLayer(1))
                     }
-                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Next+Paste"))
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Add Frame+Paste"))
                     queue.add(DrawStep.ClickRole(FlipaClipControlRole.COPY, 150L, false))
-                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.NEXT_FRAME, config.nextFrameDelayMs, true))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.ADD_FRAME, config.nextFrameDelayMs, true))
                     queue.add(DrawStep.ClickRole(FlipaClipControlRole.PASTE, 180L, true))
                 } else {
-                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "+ Next"))
-                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.NEXT_FRAME, config.nextFrameDelayMs, true))
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Add Frame"))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.ADD_FRAME, config.nextFrameDelayMs, true))
                 }
             }
         }

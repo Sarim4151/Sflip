@@ -204,3 +204,11 @@ After each cohesive source commit:
 - Run #74 failure was inspected from the GitHub job log; root cause was confined to test class braces/scope. This is being corrected before continuing.
 
 - Run #75 caught a malformed test-file splice: duplicated test methods remained outside the class. The test file is now being rebuilt from the known-good class body with each new method included exactly once; no production code change is implicated by these test compilation errors.
+
+
+## FlipaClip Add Frame / Next Frame semantic separation (2026-12-02)
+- Run #76 for commit `fe00c6c35c575e239cf68d830d823e65c91c4720` passed. Parsed the uploaded XML test reports: **1,176 tests across 290 suites, 0 failures, 0 errors, 0 skipped**. Combined build succeeded; APK size was not inspected.
+- Source audit found a semantic collision: `ADD_FRAME`, `NEXT_FRAME`, and `NEW_FRAME` labels were all aliases for `NEXT_FRAME`, while drawing-queue steps used that role to create the next cel/frame.
+- Corrective change: introduced a distinct `ADD_FRAME` role, matched only by exact normalized `Add Frame` / `New Frame` labels. `NEXT_FRAME` now matches only `Next Frame`. All three queue frame-creation actions (including copy → add frame → paste) now request `ADD_FRAME`; navigation remains a separate role and is not used for frame creation.
+- Added a regression test proving each visible label resolves to its own role and never to the other. Updated the FlipaClip automation contract and queue progress labels.
+- This is source-level/unit-test hardening, not live-device validation. The live FlipaClip UI must still confirm its accessibility labels and that the selected frame/timeline signature changes as expected after Add Frame.

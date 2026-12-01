@@ -77,4 +77,15 @@ class FlipaClipEditorLayoutProfileTest {
         val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
         assertNull(profile.resolve(FlipaClipControlRole.BRUSH, snapshot(control("Brush Settings"))))
     }
+    @Test fun addFrameAndNextFrameResolveToDifferentSemanticRoles() {
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val addFrameSnapshot = snapshot(control("Add Frame"))
+        val nextFrameSnapshot = snapshot(control("Next Frame"))
+
+        assertNotNull(profile.resolve(FlipaClipControlRole.ADD_FRAME, addFrameSnapshot))
+        assertNull(profile.resolve(FlipaClipControlRole.NEXT_FRAME, addFrameSnapshot))
+        assertNotNull(profile.resolve(FlipaClipControlRole.NEXT_FRAME, nextFrameSnapshot))
+        assertNull(profile.resolve(FlipaClipControlRole.ADD_FRAME, nextFrameSnapshot))
+    }
+
 }

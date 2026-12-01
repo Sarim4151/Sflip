@@ -12,7 +12,7 @@ enum class FlipaClipEditorMode { STUDIO, CLASSIC, UNKNOWN }
 enum class FlipaClipControlRole {
     BRUSH, ERASER, FILL, LASSO, TEXT, MORE_TOOLS,
     TIMELINE, LAYER_PANEL, COLOR, BRUSH_SIZE,
-    UNDO, REDO, COPY, PASTE, NEXT_FRAME, PLAYBACK,
+    UNDO, REDO, COPY, PASTE, ADD_FRAME, NEXT_FRAME, PLAYBACK,
     ADD_LAYER, LAYER_VISIBILITY, LAYER_RENAME, LAYER_LOCK,
     GUIDE_LAYER, BLEND_MODE, OPACITY, ALPHA_LOCK, CLIPPING_MASK,
     PIXEL_EFFECT, GLOW_EFFECT
@@ -81,6 +81,7 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.REDO,
             FlipaClipControlRole.COPY,
             FlipaClipControlRole.PASTE,
+            FlipaClipControlRole.ADD_FRAME,
             FlipaClipControlRole.NEXT_FRAME,
             FlipaClipControlRole.PLAYBACK
         )
@@ -114,7 +115,8 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.REDO to setOf("redo"),
             FlipaClipControlRole.COPY to setOf("copy"),
             FlipaClipControlRole.PASTE to setOf("paste"),
-            FlipaClipControlRole.NEXT_FRAME to setOf("addframe", "nextframe", "newframe"),
+            FlipaClipControlRole.ADD_FRAME to setOf("addframe", "newframe"),
+            FlipaClipControlRole.NEXT_FRAME to setOf("nextframe"),
             FlipaClipControlRole.PLAYBACK to setOf("play", "pause")
         )
 

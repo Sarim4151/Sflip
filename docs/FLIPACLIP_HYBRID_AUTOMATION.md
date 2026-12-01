@@ -70,3 +70,11 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - The matcher rejects multiple selected rows, duplicate numbered row descriptors, missing target rows, stale/truncated snapshots and foreign-package controls.
 - The executor checks this condition both before accepting an already-selected row and after clicking a new row. It will not draw if the selected-layer state is ambiguous.
 - This is automated unit-test coverage; FlipaClip's live accessibility representation and the resulting canvas layer placement still require real-device validation.
+
+
+## Add Frame versus Next Frame — semantic safety rule
+- The accessibility role `ADD_FRAME` matches only exact normalized labels `Add Frame` and `New Frame`. The role `NEXT_FRAME` matches only `Next Frame`.
+- The drawing queue uses `ADD_FRAME` when it must create a new timeline frame/cel before drawing the next artwork. This includes the copy → add frame → paste workflow.
+- `NEXT_FRAME` remains a separate navigation role for moving to an existing frame when FlipaClip exposes a distinct, uniquely actionable control. It is not used as a substitute for frame creation.
+- Both actions require a fresh Studio snapshot, a unique enabled accessibility action, and a changed timeline signature after the action. If the Add Frame control is absent or ambiguous, automation stops rather than guessing or using coordinates.
+- This distinction is unit-tested; actual labels and frame creation behavior still require validation against the user's live FlipaClip build.
