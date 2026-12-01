@@ -210,8 +210,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         }
                     }.sortedWith(compareBy<FlipaClipVisualTextDetection> { it.bounds.top }.thenBy { it.bounds.left })
                     latestVisualTextDetections = detections
-                    val mode = detections.firstOrNull { it.text.equals("Studio", true) || it.text.equals("Classic", true) }
-                        ?.text?.replaceFirstChar { it.uppercase() } ?: "Unknown"
+                    val screenshot = latestFlipaClipScreenshot
+                    val mode = FlipaClipEditorModeDetector.detect(
+                        snapshot = latestUiSnapshot,
+                        textDetections = detections,
+                        screenWidth = screenshot?.width ?: 0,
+                        screenHeight = screenshot?.height ?: 0
+                    )
                     latestVisualUiProfile = latestVisualUiProfile?.copy(editorMode = mode)
                 }
                 .addOnFailureListener(mainExecutor) {
