@@ -1,5 +1,7 @@
 pluginManagement {
-    includeBuild("KinetiFrame/buildSrc")
+    includeBuild("KinetiFrame/buildSrc") {
+        name = "kinetiframe-build-logic"
+    }
     repositories {
         google()
         mavenCentral()
