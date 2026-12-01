@@ -1,6 +1,7 @@
 package com.sarim.frameoverlay.service
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -8,6 +9,14 @@ class FlipaClipReferenceIconRecognizerTest {
     @Test
     fun suppliedReferenceSetHasEnoughForegroundSamplesForCoreTools() {
         assertTrue(FlipaClipReferenceIconRecognizer.templateSampleCount() >= 200)
+    }
+
+    @Test
+    fun referenceScreenshotGateUsesFloatingPointAspectRatio() {
+        assertTrue(FlipaClipReferenceIconRecognizer.isReferenceScreenshot(288, 640))
+        assertTrue(FlipaClipReferenceIconRecognizer.isReferenceScreenshot(1080, 2400))
+        assertFalse(FlipaClipReferenceIconRecognizer.isReferenceScreenshot(640, 288))
+        assertFalse(FlipaClipReferenceIconRecognizer.isReferenceScreenshot(288, 600))
     }
 
     @Test

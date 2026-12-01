@@ -88,7 +88,7 @@ object FlipaClipReferenceIconRecognizer {
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
 
         val screenScale = width / REFERENCE_WIDTH
-        val matches = if (height > width && kotlin.math.abs(height / width - REFERENCE_HEIGHT / REFERENCE_WIDTH) < 0.12f) {
+        val matches = if (isReferenceScreenshot(width, height)) {
             templates.mapNotNull { template ->
                 val centerX = template.centerX * screenScale
                 val centerY = TOOLBAR_CENTER_Y * screenScale
@@ -256,6 +256,12 @@ object FlipaClipReferenceIconRecognizer {
             }
         }
         return best
+    }
+
+    internal fun isReferenceScreenshot(width: Int, height: Int): Boolean {
+        if (width <= 0 || height <= width) return false
+        val aspect = height.toFloat() / width.toFloat()
+        return kotlin.math.abs(aspect - REFERENCE_HEIGHT / REFERENCE_WIDTH) < 0.12f
     }
 
     internal fun canvasAspectLabel(ratio: Float?): String = when {
