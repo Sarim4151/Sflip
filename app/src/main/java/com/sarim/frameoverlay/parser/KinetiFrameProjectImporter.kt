@@ -1,0 +1,189 @@
+package com.sarim.frameoverlay.parser
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.Region
+import com.donnclab.kinetiframe.KinetiFrameApplication
+import com.donnclab.kinetiframe.core.contracts.StoreResult
+import com.donnclab.kinetiframe.core.document.Layer
+import com.donnclab.kinetiframe.core.document.ProjectDocument
+import com.donnclab.kinetiframe.core.document.ProjectSaveDocument
+import com.donnclab.kinetiframe.core.document.StageDimensions
+import com.donnclab.kinetiframe.studio.render.FrameCacheManager
+import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.model.ColorRole
+import com.sarim.frameoverlay.model.FillTarget
+import com.sarim.frameoverlay.model.NormalizedStroke
+import com.sarim.frameoverlay.model.StrokeLayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Imports Sflip's generated frame sequence as editable raster cels in a native KinetiFrame project.
+ * Vector stroke semantics become raster pixels; frame order, FPS and the original Sflip project
+ * remain untouched in Sflip.
+ */
+object KinetiFrameProjectImporter {
+    private const val MAX_IMPORT_FRAMES = 10_000
+
+    suspend fun importProject(
+        context: Context,
+        project: AnimationProject,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): String = withContext(Dispatchers.IO) {
+        require(project.frames.isNotEmpty()) { "There are no frames to import." }
+        require(project.frames.size <= MAX_IMPORT_FRAMES) {
+            "This import contains ${project.frames.size} frames. Split it into smaller scene projects (maximum $MAX_IMPORT_FRAMES frames per import)."
+        }
+
+        val app = context.applicationContext as? KinetiFrameApplication
+            ?: error("The Animation Studio application container is unavailable.")
+        val container = app.container
+        val safeName = project.name.trim().take(48).ifBlank { "Sflip Animation" }
+        val stage = StageDimensions.LandscapeHd
+        val fps = project.fps.coerceIn(1, 30)
+        val created = container.projectCatalog.create(name = safeName, stage = stage, fps = fps)
+        val manifest = when (created) {
+            is StoreResult.Value -> created.value
+            is StoreResult.Failure -> throw IllegalStateException(created.message, created.cause)
+        }
+
+        try {
+            val projectDirectory = container.projectOpener.projectDirectory(manifest.projectId)
+            val frameCache = FrameCacheManager(
+                cacheDir = File(projectDirectory, "frames"),
+                scope = this,
+            )
+            val width = stage.width
+            val height = stage.height
+
+            project.frames.forEachIndexed { index, frame ->
+                val bitmap = withContext(Dispatchers.Default) {
+                    renderFrame(frame, width, height)
+                }
+                frameCache.putFrame("main", index, bitmap)
+                onProgress(index + 1, project.frames.size)
+            }
+            frameCache.persistAllToDisk(listOf("main"), project.frames.size)
+
+            val mainLayer = Layer(
+                name = "Main Layer",
+                id = "main",
+                populatedFrames = (0 until project.frames.size).toSet(),
+            )
+            val saveDocument = ProjectSaveDocument(
+                project = ProjectDocument(
+                    id = manifest.projectId,
+                    stage = stage,
+                    fps = fps,
+                    layers = listOf(mainLayer),
+                ),
+                frameLayers = (0 until project.frames.size).associateWith { listOf(mainLayer) },
+                totalFrames = project.frames.size,
+            )
+            val saved = container.projectSaver.save(
+                projectId = manifest.projectId,
+                document = saveDocument,
+                draftFrames = null,
+                time = System.currentTimeMillis(),
+                frames = frameCache,
+            )
+            when (saved) {
+                is StoreResult.Value -> manifest.projectId
+                is StoreResult.Failure -> throw IllegalStateException(saved.message, saved.cause)
+            }
+        } catch (error: Throwable) {
+            // Roll back only this newly-created incomplete project; never touch another project.
+            container.projectCatalog.delete(manifest.projectId)
+            throw error
+        }
+    }
+
+    internal fun renderFrame(frame: AnimationFrame, width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+
+        drawFills(canvas, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
+        drawFills(canvas, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
+        drawStrokes(canvas, width, height, frame.backgroundStrokes)
+        drawStrokes(canvas, width, height, frame.foregroundStrokes)
+        return bitmap
+    }
+
+    private fun drawFills(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        strokes: List<NormalizedStroke>,
+        fills: List<FillTarget>,
+        layer: StrokeLayer,
+    ) {
+        val clip = Region(0, 0, width, height)
+        val candidates = strokes.filter { it.layer == layer && it.points.size >= 4 }
+        fills.filter { it.layer == layer }.forEach { fill ->
+            val x = (fill.point.x.coerceIn(0f, 1f) * (width - 1)).toInt()
+            val y = (fill.point.y.coerceIn(0f, 1f) * (height - 1)).toInt()
+            val match = candidates.firstOrNull { stroke ->
+                val path = polygonPath(stroke.points, width, height) ?: return@firstOrNull false
+                Region().apply { setPath(path, clip) }.contains(x, y)
+            } ?: return@forEach
+
+            val path = polygonPath(match.points, width, height) ?: return@forEach
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorFor(fill.colorRole)
+                style = Paint.Style.FILL
+            }
+            canvas.drawPath(path, paint)
+        }
+    }
+
+    private fun drawStrokes(canvas: Canvas, width: Int, height: Int, strokes: List<NormalizedStroke>) {
+        strokes.forEach { stroke ->
+            if (stroke.points.size < 2) return@forEach
+            val path = Path()
+            stroke.points.forEachIndexed { index, point ->
+                val x = point.x.coerceIn(0f, 1f) * width
+                val y = point.y.coerceIn(0f, 1f) * height
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorFor(stroke.colorRole)
+                style = Paint.Style.STROKE
+                strokeWidth = (width * 0.0025f).coerceAtLeast(2.5f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            canvas.drawPath(path, paint)
+        }
+    }
+
+    private fun polygonPath(points: List<PointF>, width: Int, height: Int): Path? {
+        if (points.size < 4) return null
+        val first = points.first()
+        val last = points.last()
+        if (kotlin.math.abs(first.x - last.x) > 0.035f || kotlin.math.abs(first.y - last.y) > 0.035f) return null
+        return Path().apply {
+            points.forEachIndexed { index, point ->
+                val x = point.x.coerceIn(0f, 1f) * width
+                val y = point.y.coerceIn(0f, 1f) * height
+                if (index == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+    }
+
+    private fun colorFor(role: ColorRole): Int = when (role) {
+        ColorRole.OUTLINE -> android.graphics.Color.rgb(31, 34, 43)
+        ColorRole.SKY_BG -> android.graphics.Color.rgb(151, 207, 239)
+        ColorRole.GROUND_PROP -> android.graphics.Color.rgb(117, 169, 116)
+        ColorRole.CHARACTER -> android.graphics.Color.rgb(245, 202, 158)
+        ColorRole.ACCENT -> android.graphics.Color.rgb(242, 145, 83)
+    }
+}

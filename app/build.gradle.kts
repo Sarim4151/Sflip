@@ -30,6 +30,9 @@ android {
 
 dependencies {
     implementation(project(":kinetiframe-app"))
+    implementation(project(":core"))
+    implementation(project(":data"))
+    implementation(project(":studio"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
@@ -45,4 +48,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }
