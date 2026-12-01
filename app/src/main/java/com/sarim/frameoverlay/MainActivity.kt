@@ -175,6 +175,7 @@ private fun MainAppScreen() {
                 uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
                 screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
                 visualTextDetections = AutoDrawAccessibilityService.latestVisualTextDetections
+                visualUiProfile = AutoDrawAccessibilityService.latestVisualUiProfile
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
