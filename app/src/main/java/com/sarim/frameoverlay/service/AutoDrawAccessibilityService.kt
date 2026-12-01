@@ -68,7 +68,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
         data class DrawStroke(val stroke: NormalizedStroke) : DrawStep
         data class BucketFill(val fill: FillTarget) : DrawStep
-        data class TapPoint(val point: PointF, val delayAfterMs: Long) : DrawStep
+        data class ClickRole(val role: FlipaClipControlRole, val delayAfterMs: Long, val requireTimelineChange: Boolean) : DrawStep
         data class ReportProgress(val frameIndex: Int, val totalFrames: Int, val sceneTitle: String, val phase: String) : DrawStep
     }
 
@@ -427,12 +427,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
                     }
                     queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Next+Paste"))
-                    queue.add(DrawStep.TapPoint(targets.copyButton, 150L))
-                    queue.add(DrawStep.TapPoint(targets.nextFramePlus, config.nextFrameDelayMs))
-                    queue.add(DrawStep.TapPoint(targets.pasteButton, 180L))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.COPY, 150L, false))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.NEXT_FRAME, config.nextFrameDelayMs, true))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.PASTE, 180L, true))
                 } else {
                     queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "+ Next"))
-                    queue.add(DrawStep.TapPoint(targets.nextFramePlus, config.nextFrameDelayMs))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.NEXT_FRAME, config.nextFrameDelayMs, true))
                 }
             }
         }
@@ -662,10 +662,26 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
                 }
             }
-            is DrawStep.TapPoint -> {
-                tapPoint(step.point) {
-                    handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, step.delayAfterMs)
-                }
+            is DrawStep.ClickRole -> {
+                val before = refreshUiCatalog()
+                val beforeTimeline = FlipaClipTimelineStateMatcher.signature(before)
+                if (!clickLiveRole("Studio", step.role)) {
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                } else handler.postDelayed({
+                    val after = refreshUiCatalog()
+                    val editorStillStudio = detectCurrentEditorMode() == "Studio"
+                    val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
+                        .resolve(step.role, after) != null
+                    val timelineChanged = FlipaClipTimelineStateMatcher.changed(beforeTimeline, after)
+                    if (!editorStillStudio || !controlStillUnique ||
+                        (step.requireTimelineChange && !timelineChanged)) {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    } else {
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    }
+                }, step.delayAfterMs)
             }
         }
     }

@@ -4,8 +4,8 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `4733f009c66c0bd0784602b8558b7c5786a3ce53` (run #61 passed; 1,145 tests passed, zero failures/errors).  
-**Latest attempted commit:** `21eb11e656c14e8990de8ebcce42dca4b146a262` (run #62 failed compilation because `toolPoint()` was removed while a remaining `SelectToolOption` branch still referenced it. The corrective change replaces that branch with semantic accessibility actions rather than restoring coordinate taps.)
+**Latest fully verified commit:** `bccbf2282f12c1e91b9b047962732e3e67386072` (run #63 passed; 1,145 tests passed, zero failures/errors).  
+**Latest fully verified commit:** `bccbf2282f12c1e91b9b047962732e3e67386072` (run #63 passed; Brush/Bucket option selection and More Tools now use semantic actions. The next unverified work replaces Copy/Paste/Next Frame coordinate targets with semantic timeline controls and transition checks.))
 
 ## Read this first in a new chat
 
@@ -81,6 +81,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 - Run #59 (`46726341817`) for commit `6a8930b449ba97311956bcf607730a1b18a737f2` succeeded; 1,142 tests passed with no failures/errors and the combined APK build completed.
 - Run #60 (`46727157436`) for commit `bfd9e69504658fbffea68aa9a52635f053cbf114` failed compilation due to a duplicate `FlipaClipUiSnapshotGuard`; its partial report was not a complete test run.
 - Commit `4733f009c66c0bd0784602b8558b7c5786a3ce53` removed the duplicate declaration and removed the APK-size gate. Run #61 (`46727832750`) passed the combined build and artifact uploads; full report: 1,145 tests across 287 suites, 1,145 passed, zero failures/errors/skips.
+- Commit `bccbf2282f12c1e91b9b047962732e3e67386072` corrected the `toolPoint()` compilation regression and removed coordinate taps from More Tools and Brush/Bucket options. Run #63 (`46732793639`) passed all steps, combined build, and artifact uploads. Test report: 1,145 tests across 287 suites, zero failures/errors/skips.
 - Commit `21eb11e656c14e8990de8ebcce42dca4b146a262` failed run #62 (`46731351935`) at Kotlin compilation because `toolPoint()` was removed while still referenced by `SelectToolOption`. The test artifact is partial and is not complete verification.
 
 ## Build and test verification policy
@@ -93,7 +94,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 
 1. **First verify the current main HEAD and CI** before any edits; this handoff may be stale.
 2. Fix run #62's remaining `toolPoint()` reference with live semantic controls, then wait for a full successful build and complete test suite.
-3. Continue removing remaining toolbar coordinate actions: More Tools toggle/items and Brush/Bucket options use unique fresh accessibility controls and ACTION_CLICK, then verify menu/panel closure. Palette swatches currently fail closed until semantic controls are available. Copy/paste and next-frame controls remain pending. Only canvas drawing/fill gestures may use canvas coordinates.
+3. Replace Copy/Paste/Next Frame fixed targets with unique live semantic roles. Require fresh Studio mode and verify timeline-state changes for paste/next-frame; fail closed when the accessibility tree provides no evidence. Copy must use the semantic Copy action and verify the editor remains in Studio. Only canvas drawing/fill gestures may use canvas coordinates.
 4. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. Support arbitrary requested layers (within FlipaClip's free/Plus limits), layer order/visibility/lock/name where exposed, dynamic timeline capacity, frame additions, cel holds, duplication/groups and state verification. No fixed coordinates.
 5. Preserve active layer and project identity through Classic/Studio transitions; transition only at safe pause boundaries.
 6. Expand FlipaClip drawing quality pipeline: detailed character design, brush/stabilizer/fill/color configuration, layers, frame navigation, onion skin, screenshot-based post-draw verification and retry/repair. Do not claim visual quality without inspecting output.
