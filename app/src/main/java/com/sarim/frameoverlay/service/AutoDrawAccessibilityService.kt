@@ -281,6 +281,19 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         isDrawingActive = true
         pauseGate.clear()
         activeTool = null; activeColor = null; activeLayer = null
+
+        // A calibrated target set is not safe to use until the top-centre Studio /
+        // Classic selector has been identified without conflicting evidence. The
+        // profile is selected from the detector's latest read-only result; Unknown
+        // deliberately stops instead of guessing which editor layout is active.
+        val editorProfile = FlipaClipEditorLayoutProfile.forMode(
+            latestVisualUiProfile?.editorMode ?: "Unknown"
+        )
+        if (editorProfile.mode == FlipaClipEditorMode.UNKNOWN) {
+            finishDrawing(onFinished)
+            return
+        }
+
         val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
         val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
