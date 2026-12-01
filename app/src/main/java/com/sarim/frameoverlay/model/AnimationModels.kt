@@ -123,9 +123,9 @@ data class FlipaClipDrawConfig(
     val enableAutoColorSwitch: Boolean = false,
     val enableTwoLayerMode: Boolean = true,
     val startFromFrame: Int = 0,
-    val strokeGapMs: Long = 40L,
-    val toolSwitchDelayMs: Long = 135L,
-    val nextFrameDelayMs: Long = 280L,
+    val strokeGapMs: Long = 130L,
+    val toolSwitchDelayMs: Long = 280L,
+    val nextFrameDelayMs: Long = 420L,
     val strokeSpeedScale: Float = 1.0f
 )
 
@@ -148,6 +148,7 @@ data class FlipaClipUiTargets(
     val brushColorBtn: PointF,
     val bucketColorBtn: PointF,
     val brushSizeBtn: PointF,
+    val colorPickerCloseBtn: PointF,
     val colorSlots: Map<ColorRole, PointF>
 ) {
     companion object {
@@ -177,12 +178,14 @@ data class FlipaClipUiTargets(
                 brushColorBtn = PointF(widthPx * 0.91f, heightPx * 0.520f),
                 bucketColorBtn = PointF(widthPx * 0.91f, heightPx * 0.465f),
                 brushSizeBtn = PointF(widthPx * 0.91f, heightPx * 0.465f),
+                colorPickerCloseBtn = PointF(widthPx * 0.068f, heightPx * 0.082f),
+                // Exact Basic swatch row from FlipaClip's fullscreen Color Picker (y = 67.2%)
                 colorSlots = mapOf(
-                    ColorRole.OUTLINE to PointF(widthPx * 0.22f, heightPx * 0.24f),
-                    ColorRole.SKY_BG to PointF(widthPx * 0.38f, heightPx * 0.24f),
-                    ColorRole.GROUND_PROP to PointF(widthPx * 0.54f, heightPx * 0.24f),
-                    ColorRole.CHARACTER to PointF(widthPx * 0.70f, heightPx * 0.24f),
-                    ColorRole.ACCENT to PointF(widthPx * 0.84f, heightPx * 0.24f)
+                    ColorRole.OUTLINE to PointF(widthPx * 0.08f, heightPx * 0.585f),   // Dark end of brightness bar
+                    ColorRole.SKY_BG to PointF(widthPx * 0.098f, heightPx * 0.672f),   // Swatch 1 (Sky Blue)
+                    ColorRole.GROUND_PROP to PointF(widthPx * 0.216f, heightPx * 0.672f), // Swatch 2 (Mint/Green)
+                    ColorRole.CHARACTER to PointF(widthPx * 0.334f, heightPx * 0.672f),   // Swatch 3 (Cream/Skin)
+                    ColorRole.ACCENT to PointF(widthPx * 0.570f, heightPx * 0.672f)       // Swatch 5 (Orange Accent)
                 )
             )
         }

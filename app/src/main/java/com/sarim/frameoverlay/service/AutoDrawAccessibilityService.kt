@@ -221,19 +221,19 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 if (colorPt == null || activeColor == step.role) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else {
-                    // Tap FlipaClip's right-panel Color button for Brush or Bucket
+                    // Open FlipaClip fullscreen Color Picker -> tap swatch -> tap top-left 'X' to close
                     val rightColorBtn = if (step.tool == FlipaClipTool.BUCKET) targets.bucketColorBtn else targets.brushColorBtn
                     activeColor = step.role
                     tapPoint(rightColorBtn) {
                         handler.postDelayed({
                             tapPoint(colorPt) {
                                 handler.postDelayed({
-                                    tapPoint(rightColorBtn) {
-                                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                                    tapPoint(targets.colorPickerCloseBtn) {
+                                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, 380L)
                                     }
-                                }, config.toolSwitchDelayMs)
+                                }, 240L)
                             }
-                        }, config.toolSwitchDelayMs)
+                        }, 400L)
                     }
                 }
             }
@@ -249,8 +249,18 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         val pt = mapPoint(stroke.points[i], targets.canvasRect)
                         lineTo(pt.x, pt.y)
                     }
+                    // Seal closed polygons with a small overlap so FlipaClip's brush smoother leaves zero gap for Paint Bucket
+                    val firstPt = stroke.points.first()
+                    val lastPt = stroke.points.last()
+                    if (stroke.points.size >= 4 && kotlin.math.hypot((firstPt.x - lastPt.x).toDouble(), (firstPt.y - lastPt.y).toDouble()) < 0.02) {
+                        val second = mapPoint(stroke.points[1], targets.canvasRect)
+                        val sealX = start.x + (second.x - start.x) * 0.25f
+                        val sealY = start.y + (second.y - start.y) * 0.25f
+                        lineTo(sealX, sealY)
+                    }
                 }
-                val duration = (stroke.durationMs / config.strokeSpeedScale.coerceIn(0.4f, 2.5f)).toLong().coerceIn(80L, 650L)
+                val baseDur = (stroke.durationMs * 1.45f).toLong()
+                val duration = (baseDur / config.strokeSpeedScale.coerceIn(0.4f, 2.5f)).toLong().coerceIn(220L, 900L)
                 val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
                 dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {

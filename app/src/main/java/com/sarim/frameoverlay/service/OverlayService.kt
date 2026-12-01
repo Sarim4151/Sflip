@@ -197,7 +197,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 28; y = 180 }
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 120; y = 48 }
         panelView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@OverlayService); setViewTreeSavedStateRegistryOwner(this@OverlayService)
             setContent { FloatingControlBar() }
@@ -231,7 +231,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         )
         service.drawFrames(
             frames = project.frames, targets = updatedTargets, config = FrameLoader.drawConfig,
-            onProgress = { idx, total, sceneTitle, phase -> currentFrame = idx + 1; totalFrames = total; statusTag = "$sceneTitle · $phase" },
+            onProgress = { idx, total, sceneTitle, phase -> currentFrame = idx + 1; totalFrames = total; statusTag = phase },
             onFinished = { isDrawing = false; statusTag = "Done" }
         )
     }
