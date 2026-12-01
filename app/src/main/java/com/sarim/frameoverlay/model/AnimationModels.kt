@@ -93,13 +93,17 @@ data class NormalizedStroke(
     val points: List<PointF>,
     val durationMs: Long = 200L,
     val layer: StrokeLayer = StrokeLayer.FOREGROUND,
-    val colorRole: ColorRole = ColorRole.OUTLINE
+    val colorRole: ColorRole = ColorRole.OUTLINE,
+    /** Optional explicit 1-based FlipaClip layer index; null preserves legacy group routing. */
+    val layerIndex: Int? = null
 )
 
 data class FillTarget(
     val point: PointF,
     val layer: StrokeLayer = StrokeLayer.FOREGROUND,
-    val colorRole: ColorRole = ColorRole.CHARACTER
+    val colorRole: ColorRole = ColorRole.CHARACTER,
+    /** Optional explicit 1-based FlipaClip layer index; null preserves legacy group routing. */
+    val layerIndex: Int? = null
 )
 
 data class AnimationFrame(

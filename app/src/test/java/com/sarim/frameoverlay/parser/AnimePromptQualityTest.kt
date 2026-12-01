@@ -19,6 +19,8 @@ class AnimePromptQualityTest {
         assertTrue(prompt.contains("clean organic contours"))
         assertTrue(prompt.contains("small set of consistent mouth shapes"))
         assertTrue(prompt.contains("about 18 frames per scene"))
+        assertTrue(prompt.contains("explicit 1-based layerIndex"))
+        assertTrue(prompt.contains("1=Background, 2=Midground/props, 3=Character"))
     }
 
     @Test

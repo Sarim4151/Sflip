@@ -43,6 +43,41 @@ class AnimationProjectQualityGateTest {
     }
 
     @Test
+    fun rejectsOutOfRangeExplicitLayerIndicesForStrokesAndFills() {
+        val badStroke = NormalizedStroke(
+            listOf(PointF(0.1f, 0.1f), PointF(0.9f, 0.9f)),
+            layerIndex = 129
+        )
+        assertTrue(AnimationProjectQualityGate.validate(project(stroke = badStroke)).any {
+            it.contains("layerIndex outside 1..128")
+        })
+        val invalidFillProject = AnimationProject(
+            name = "Bad fill layer",
+            fps = 24,
+            frames = listOf(AnimationFrame(foregroundFills = listOf(
+                com.sarim.frameoverlay.model.FillTarget(PointF(0.5f, 0.5f), layerIndex = 0)
+            )))
+        )
+        assertTrue(AnimationProjectQualityGate.validate(invalidFillProject).any {
+            it.contains("fill 0 has a layerIndex outside 1..128")
+        })
+    }
+
+    @Test
+    fun acceptsExplicitPremiumLayerIndicesAcrossMultipleLayers() {
+        val stroke = project().frames.single().foregroundStrokes.single()
+        val multi = AnimationProject(
+            name = "Layered",
+            fps = 24,
+            frames = listOf(AnimationFrame(
+                backgroundStrokes = listOf(stroke.copy(layerIndex = 1)),
+                foregroundStrokes = listOf(stroke.copy(layerIndex = 5))
+            ))
+        )
+        assertTrue(AnimationProjectQualityGate.validate(multi).isEmpty())
+    }
+
+    @Test
     fun requireValidFailsFastForMalformedProjectMetadata() {
         val error = runCatching {
             AnimationProjectQualityGate.requireValid(project(fps = 0))

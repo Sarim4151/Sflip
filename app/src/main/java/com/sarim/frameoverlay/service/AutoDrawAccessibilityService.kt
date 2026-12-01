@@ -25,7 +25,6 @@ import com.sarim.frameoverlay.model.FlipaClipDrawConfig
 import com.sarim.frameoverlay.model.FlipaClipTool
 import com.sarim.frameoverlay.model.FlipaClipUiTargets
 import com.sarim.frameoverlay.model.NormalizedStroke
-import com.sarim.frameoverlay.model.StrokeLayer
 
 class AutoDrawAccessibilityService : AccessibilityService() {
 
@@ -64,7 +63,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
         data class SwitchEditorMode(val destination: String) : DrawStep
         data class EnsureLayerCount(val requiredCount: Int) : DrawStep
-        data class SwitchLayer(val layer: StrokeLayer) : DrawStep
+        data class SwitchLayer(val layerIndex: Int) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
         data class DrawStroke(val stroke: NormalizedStroke) : DrawStep
         data class BucketFill(val fill: FillTarget) : DrawStep
@@ -82,7 +81,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private val pauseGate = DrawingPauseGate()
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
-    private var activeLayer: StrokeLayer? = null
+    private var activeLayer: Int? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -347,6 +346,50 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
         }
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
+
+        // Explicit layerIndex projects use the numbered FlipaClip layer stack directly.
+        // Legacy projects keep their existing backgroundMode copy/paste behavior.
+        val hasExplicitLayerRouting = FlipaClipLayerRouting.hasExplicitLayerRouting(frames)
+        if (hasExplicitLayerRouting) {
+            val requiredLayerCount = FlipaClipLayerRouting.requiredLayerCount(frames)
+            if (requiredLayerCount !in 1..128) return emptyList()
+            if (requiredLayerCount > 1) {
+                queue.add(DrawStep.SwitchEditorMode("Classic"))
+                queue.add(DrawStep.EnsureLayerCount(requiredLayerCount))
+                queue.add(DrawStep.SwitchEditorMode("Studio"))
+            }
+            for (idx in startIdx until frames.size) {
+                val frame = frames[idx]
+                for (layerIndex in 1..requiredLayerCount) {
+                    val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+                    val strokes = content.strokes
+                    val fills = content.fills
+                    if (strokes.isEmpty() && fills.isEmpty()) continue
+                    queue.add(DrawStep.SwitchLayer(layerIndex))
+                    if (strokes.isNotEmpty()) {
+                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Draw"))
+                        enqueueToolSelection(FlipaClipTool.BRUSH)
+                        strokes.forEach { stroke ->
+                            if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                            queue.add(DrawStep.DrawStroke(stroke))
+                        }
+                    }
+                    if (config.enableBucketFill && fills.isNotEmpty()) {
+                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Fill"))
+                        enqueueToolSelection(FlipaClipTool.BUCKET)
+                        fills.forEach { fill ->
+                            if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
+                            queue.add(DrawStep.BucketFill(fill))
+                        }
+                    }
+                }
+                if (idx + 1 < frames.size) {
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "+ Next"))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.NEXT_FRAME, config.nextFrameDelayMs, true))
+                }
+            }
+            return queue
+        }
         if (config.enableTwoLayerMode && frames.isNotEmpty()) {
             // Layer setup is a separate Classic-mode operation. Return to Studio only
             // after the second layer is visible in the live layer inventory.
@@ -380,7 +423,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
 
             if (drawBgNow && frame.backgroundStrokes.isNotEmpty()) {
-                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
+                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(1))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
                 enqueueToolSelection(FlipaClipTool.BRUSH)
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
@@ -397,7 +440,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
 
             if (!skipRedrawEntireFrame && frame.foregroundStrokes.isNotEmpty()) {
-                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(StrokeLayer.FOREGROUND))
+                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(2))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Draw"))
                 enqueueToolSelection(FlipaClipTool.BRUSH)
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
@@ -424,7 +467,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     )
                 if (shouldCopyPaste) {
                     if (config.enableTwoLayerMode && config.backgroundMode != BackgroundMode.COPY_PASTE_ENTIRE_FRAME) {
-                        queue.add(DrawStep.SwitchLayer(StrokeLayer.BACKGROUND))
+                        queue.add(DrawStep.SwitchLayer(1))
                     }
                     queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Next+Paste"))
                     queue.add(DrawStep.ClickRole(FlipaClipControlRole.COPY, 150L, false))
@@ -480,10 +523,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.SwitchLayer -> {
-                val layerIndex = if (step.layer == StrokeLayer.BACKGROUND) 1 else 2
+                val layerIndex = step.layerIndex
                 selectStudioLayerLive(layerIndex) { selected ->
                     if (selected) {
-                        activeLayer = step.layer
+                        activeLayer = step.layerIndex
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     } else {
                         isCancelled = true

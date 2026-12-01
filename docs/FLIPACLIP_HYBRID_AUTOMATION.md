@@ -57,3 +57,9 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - `SelectColor` now attempts a semantic sequence instead of unconditionally cancelling: capture a fresh Studio baseline with unique Color and Brush controls; activate the Color control; require positive open-picker evidence; select one unique enabled semantic swatch; verify its selected/checked state; then verify the editor controls return to their baseline identities.
 - If the picker remains positively identified after swatch selection, the executor may close it only through the live semantic Color control and must verify baseline restoration. If the picker state, swatch, selection state, or restoration cannot be proven, the drawing queue is cancelled. There are no color-picker coordinates, OCR-authorized taps, or assumptions about hexadecimal input.
 - This path is unit-tested but not live-device validated. Accessibility labels and selection semantics may differ by FlipaClip version; failure remains safe and visible rather than drawing with an unknown color.
+
+
+### Explicit layer-index drawing format
+- AI/JSON stroke and fill objects may include `layerIndex` (1-based). Stable recommended roles: 1 Background, 2 Midground/props, 3 Character, 4 Foreground overlap, 5 Effects.
+- Values 1..128 are accepted; absent indices preserve legacy background/foreground mapping to layers 1/2. Explicit routing creates the required contiguous layer stack and switches before drawing each layer's assigned content.
+- For explicit routing, timeline advancement is plain Next Frame; automatic background copy/paste is intentionally disabled because it could duplicate or flatten content across layer roles. Explicit cel duplication and exposure extension remain separate planned operations.

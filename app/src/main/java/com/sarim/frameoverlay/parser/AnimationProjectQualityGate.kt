@@ -15,6 +15,7 @@ object AnimationProjectQualityGate {
     private const val MAX_POINTS_PER_STROKE = 512
     private const val MAX_TOTAL_POINTS = 1_000_000
     private const val MAX_DURATION_MS = 10_000L
+    private const val MAX_LAYER_INDEX = 128
 
     fun validate(project: AnimationProject): List<String> {
         val issues = mutableListOf<String>()
@@ -41,8 +42,14 @@ object AnimationProjectQualityGate {
             strokes.forEachIndexed { strokeIndex, stroke ->
                 totalPoints += stroke.points.size
                 validateStroke(frameIndex, strokeIndex, stroke, issues)
+                if (stroke.layerIndex != null && stroke.layerIndex !in 1..MAX_LAYER_INDEX) {
+                    issues += "Frame $frameIndex stroke $strokeIndex has a layerIndex outside 1..$MAX_LAYER_INDEX"
+                }
             }
             fills.forEachIndexed { fillIndex, fill ->
+                if (fill.layerIndex != null && fill.layerIndex !in 1..MAX_LAYER_INDEX) {
+                    issues += "Frame $frameIndex fill $fillIndex has a layerIndex outside 1..$MAX_LAYER_INDEX"
+                }
                 if (!isValidNormalizedPoint(fill.point.x, fill.point.y)) {
                     issues += "Frame $frameIndex fill $fillIndex has coordinates outside 0..1 or non-finite values"
                 }

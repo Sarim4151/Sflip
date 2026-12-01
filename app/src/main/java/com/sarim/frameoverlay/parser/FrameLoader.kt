@@ -183,6 +183,7 @@ object FrameLoader {
                 val duration = strokeObj.optLong("durationMs", 200L)
                 val roleName = strokeObj.optString("colorRole", "OUTLINE")
                 val role = runCatching { ColorRole.valueOf(roleName.uppercase()) }.getOrDefault(ColorRole.OUTLINE)
+                val layerIndex = if (strokeObj.has("layerIndex")) strokeObj.optInt("layerIndex", Int.MIN_VALUE) else null
                 val ptsJson = strokeObj.optJSONArray("points") ?: continue
                 val pts = buildList {
                     for (p in 0 until ptsJson.length()) {
@@ -190,7 +191,7 @@ object FrameLoader {
                         add(PointF(ptObj.getDouble("x").toFloat(), ptObj.getDouble("y").toFloat()))
                     }
                 }
-                if (pts.size >= 2) add(NormalizedStroke(pts, duration, layer, role))
+                if (pts.size >= 2) add(NormalizedStroke(pts, duration, layer, role, layerIndex))
             }
         }
     }
@@ -204,7 +205,8 @@ object FrameLoader {
                 val y = obj.getDouble("y").toFloat()
                 val roleName = obj.optString("colorRole", if (layer == StrokeLayer.BACKGROUND) "SKY_BG" else "CHARACTER")
                 val role = runCatching { ColorRole.valueOf(roleName.uppercase()) }.getOrDefault(ColorRole.CHARACTER)
-                add(FillTarget(PointF(x, y), layer, role))
+                val layerIndex = if (obj.has("layerIndex")) obj.optInt("layerIndex", Int.MIN_VALUE) else null
+                add(FillTarget(PointF(x, y), layer, role, layerIndex))
             }
         }
     }
