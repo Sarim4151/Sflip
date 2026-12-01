@@ -11,12 +11,12 @@ android {
     defaultConfig { minSdk = 29 }
     sourceSets {
         getByName("main") {
-            kotlin.directories += file("../KinetiFrame/app/src/main/java")
+            kotlin.directories += "../KinetiFrame/app/src/main/java"
             res.setSrcDirs(listOf("../KinetiFrame/app/src/main/res"))
             assets.setSrcDirs(listOf("../KinetiFrame/app/src/main/assets"))
         }
         getByName("test") {
-            kotlin.directories += file("../KinetiFrame/app/src/test/java")
+            kotlin.directories += "../KinetiFrame/app/src/test/java"
         }
     }
     testOptions { unitTests.isReturnDefaultValues = true }
