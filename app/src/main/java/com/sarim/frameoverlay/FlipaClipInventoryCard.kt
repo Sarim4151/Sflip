@@ -44,7 +44,7 @@ fun FlipaClipInventoryCard(
                 Button(onClick = onRefresh, enabled = accessibilityEnabled) { Text("Refresh") }
             }
             if (screenshot != null && !screenshot.isRecycled) {
-                Text("Visual fallback capture · \${screenshotCapturedAtEpochMs ?: "time unavailable"}",
+                Text("Visual fallback capture · ${screenshotCapturedAtEpochMs ?: "time unavailable"}",
                     style = MaterialTheme.typography.labelSmall)
                 Image(
                     bitmap = screenshot.asImageBitmap(),

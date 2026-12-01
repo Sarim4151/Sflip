@@ -114,7 +114,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (now - lastScreenshotRequestAtMs < SCREENSHOT_MIN_INTERVAL_MS) return
         lastScreenshotRequestAtMs = now
         try {
-            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback() {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
                     val buffer = screenshot.hardwareBuffer
                     var wrapped: Bitmap? = null
