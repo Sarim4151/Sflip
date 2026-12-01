@@ -1,0 +1,255 @@
+package com.sarim.frameoverlay.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.model.BackgroundMode
+import com.sarim.frameoverlay.model.ColorRole
+import com.sarim.frameoverlay.model.FillTarget
+import com.sarim.frameoverlay.model.FlipaClipDrawConfig
+import com.sarim.frameoverlay.model.FlipaClipTool
+import com.sarim.frameoverlay.model.FlipaClipUiTargets
+import com.sarim.frameoverlay.model.NormalizedStroke
+
+class AutoDrawAccessibilityService : AccessibilityService() {
+
+    companion object {
+        @Volatile
+        var instance: AutoDrawAccessibilityService? = null
+            private set
+    }
+
+    private sealed interface DrawStep {
+        data class SelectTool(val tool: FlipaClipTool) : DrawStep
+        data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
+        data class DrawStroke(val stroke: NormalizedStroke) : DrawStep
+        data class BucketFill(val fill: FillTarget) : DrawStep
+        data class TapPoint(val point: PointF, val delayAfterMs: Long) : DrawStep
+        data class ReportProgress(val frameIndex: Int, val totalFrames: Int, val sceneTitle: String, val phase: String) : DrawStep
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var isCancelled = false
+    private var activeTool: FlipaClipTool? = null
+    private var activeColor: ColorRole? = null
+
+    override fun onServiceConnected() { super.onServiceConnected(); instance = this }
+    override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() { isCancelled = true }
+    fun cancelDrawing() { isCancelled = true }
+
+    fun drawFrames(
+        frames: List<AnimationFrame>,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig,
+        onProgress: (frameIndex: Int, totalFrames: Int, sceneTitle: String, phase: String) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        isCancelled = false; activeTool = null; activeColor = null
+        val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(rootInActiveWindow, targets)
+        val steps = buildExecutionQueue(frames, resolvedTargets, config)
+        executeStep(steps, 0, resolvedTargets, config, onProgress, onFinished)
+    }
+
+    private fun buildExecutionQueue(
+        frames: List<AnimationFrame>,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig
+    ): List<DrawStep> {
+        val queue = mutableListOf<DrawStep>()
+        val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
+
+        for (idx in startIdx until frames.size) {
+            val frame = frames[idx]
+            val isFirstOfScene = idx == startIdx || frames[idx - 1].sceneIndex != frame.sceneIndex
+
+            // In COPY_PASTE_ENTIRE_FRAME mode, draw BG + FG on Frame 1 of each scene,
+            // then Copy -> + -> Paste the entire frame for subsequent frames in that scene!
+            val prevFrame = if (!isFirstOfScene) frames[idx - 1] else null
+            val sameBgAsPrev = prevFrame != null && prevFrame.backgroundStrokes == frame.backgroundStrokes
+            val sameWholeFrameAsPrev = sameBgAsPrev && prevFrame != null && prevFrame.foregroundStrokes == frame.foregroundStrokes
+
+            val skipRedrawEntireFrame = when (config.backgroundMode) {
+                BackgroundMode.COPY_PASTE_ENTIRE_FRAME -> !isFirstOfScene
+                BackgroundMode.SMART_AUTO -> sameWholeFrameAsPrev
+                else -> false
+            }
+
+            val drawBgNow = !skipRedrawEntireFrame && when (config.backgroundMode) {
+                BackgroundMode.SMART_AUTO -> !sameBgAsPrev
+                BackgroundMode.EVERY_FRAME -> true
+                BackgroundMode.FIRST_FRAME_ONLY,
+                BackgroundMode.COPY_PASTE_LAYER,
+                BackgroundMode.COPY_PASTE_ENTIRE_FRAME -> isFirstOfScene
+            }
+
+            if (drawBgNow && frame.backgroundStrokes.isNotEmpty()) {
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
+                queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
+                if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
+                frame.backgroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
+            }
+
+            if (drawBgNow && config.enableBucketFill && frame.backgroundFills.isNotEmpty()) {
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Fill"))
+                queue.add(DrawStep.SelectTool(FlipaClipTool.BUCKET))
+                frame.backgroundFills.forEach { fill ->
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
+                    queue.add(DrawStep.BucketFill(fill))
+                }
+            }
+
+            if (!skipRedrawEntireFrame && frame.foregroundStrokes.isNotEmpty()) {
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Draw"))
+                queue.add(DrawStep.SelectTool(FlipaClipTool.BRUSH))
+                if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
+                frame.foregroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
+            }
+
+            if (!skipRedrawEntireFrame && config.enableBucketFill && frame.foregroundFills.isNotEmpty()) {
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Fill"))
+                queue.add(DrawStep.SelectTool(FlipaClipTool.BUCKET))
+                frame.foregroundFills.forEach { fill ->
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
+                    queue.add(DrawStep.BucketFill(fill))
+                }
+            }
+
+            if (idx + 1 < frames.size) {
+                val nextSameScene = frames[idx + 1].sceneIndex == frame.sceneIndex
+                val nextFrame = frames[idx + 1]
+                val nextReusesBg = nextSameScene && nextFrame.backgroundStrokes == frame.backgroundStrokes
+                val shouldCopyPaste = nextSameScene && (
+                    config.backgroundMode == BackgroundMode.COPY_PASTE_LAYER ||
+                        config.backgroundMode == BackgroundMode.COPY_PASTE_ENTIRE_FRAME ||
+                        (config.backgroundMode == BackgroundMode.SMART_AUTO && nextReusesBg)
+                    )
+                if (shouldCopyPaste) {
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Next+Paste"))
+                    queue.add(DrawStep.TapPoint(targets.copyButton, 150L))
+                    queue.add(DrawStep.TapPoint(targets.nextFramePlus, config.nextFrameDelayMs))
+                    queue.add(DrawStep.TapPoint(targets.pasteButton, 180L))
+                } else {
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "+ Next"))
+                    queue.add(DrawStep.TapPoint(targets.nextFramePlus, config.nextFrameDelayMs))
+                }
+            }
+        }
+        return queue
+    }
+
+    private fun executeStep(
+        steps: List<DrawStep>,
+        index: Int,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig,
+        onProgress: (Int, Int, String, String) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        if (isCancelled || index >= steps.size) { onFinished(); return }
+
+        when (val step = steps[index]) {
+            is DrawStep.ReportProgress -> {
+                onProgress(step.frameIndex, step.totalFrames, step.sceneTitle, step.phase)
+                executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+            }
+            is DrawStep.SelectTool -> {
+                if (activeTool == step.tool) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                } else {
+                    activeTool = step.tool
+                    tapPoint(toolPoint(step.tool, targets)) {
+                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                    }
+                }
+            }
+            is DrawStep.SelectColor -> {
+                val colorPt = targets.colorSlots[step.role]
+                if (colorPt == null || activeColor == step.role) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                } else {
+                    // Tap FlipaClip's right-panel Color button for Brush or Bucket
+                    val rightColorBtn = if (step.tool == FlipaClipTool.BUCKET) targets.bucketColorBtn else targets.brushColorBtn
+                    activeColor = step.role
+                    tapPoint(rightColorBtn) {
+                        handler.postDelayed({
+                            tapPoint(colorPt) {
+                                handler.postDelayed({
+                                    tapPoint(rightColorBtn) {
+                                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                                    }
+                                }, config.toolSwitchDelayMs)
+                            }
+                        }, config.toolSwitchDelayMs)
+                    }
+                }
+            }
+            is DrawStep.DrawStroke -> {
+                val stroke = step.stroke
+                if (stroke.points.size < 2) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished); return
+                }
+                val path = Path().apply {
+                    val start = mapPoint(stroke.points.first(), targets.canvasRect)
+                    moveTo(start.x, start.y)
+                    for (i in 1 until stroke.points.size) {
+                        val pt = mapPoint(stroke.points[i], targets.canvasRect)
+                        lineTo(pt.x, pt.y)
+                    }
+                }
+                val duration = (stroke.durationMs / config.strokeSpeedScale.coerceIn(0.4f, 2.5f)).toLong().coerceIn(80L, 650L)
+                val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) { onFinished() }
+                }, null)
+            }
+            is DrawStep.BucketFill -> {
+                tapPoint(mapPoint(step.fill.point, targets.canvasRect)) {
+                    handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
+                }
+            }
+            is DrawStep.TapPoint -> {
+                tapPoint(step.point) {
+                    handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, step.delayAfterMs)
+                }
+            }
+        }
+    }
+
+    private fun toolPoint(tool: FlipaClipTool, targets: FlipaClipUiTargets): PointF = when (tool) {
+        FlipaClipTool.BRUSH -> targets.brushTool
+        FlipaClipTool.ERASER -> targets.eraserTool
+        FlipaClipTool.BUCKET -> targets.bucketTool
+        FlipaClipTool.MORE_TOOLS -> targets.moreToolsBtn
+        FlipaClipTool.SMUDGE -> targets.smudgeTool
+        FlipaClipTool.BLUR -> targets.blurTool
+        FlipaClipTool.LAYER_PANEL -> targets.layerButton
+        FlipaClipTool.LASSO -> PointF((targets.eraserTool.x + targets.bucketTool.x) / 2f, targets.brushTool.y)
+        FlipaClipTool.TEXT -> PointF((targets.bucketTool.x + targets.moreToolsBtn.x) / 2f, targets.brushTool.y)
+    }
+
+    private fun tapPoint(point: PointF, onDone: () -> Unit) {
+        val path = Path().apply { moveTo(point.x, point.y) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 55L)).build()
+        dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = onDone()
+            override fun onCancelled(gestureDescription: GestureDescription?) = onDone()
+        }, null)
+    }
+
+    private fun mapPoint(norm: PointF, rect: RectF): PointF = PointF(
+        rect.left + norm.x.coerceIn(0f, 1f) * rect.width(),
+        rect.top + norm.y.coerceIn(0f, 1f) * rect.height()
+    )
+}

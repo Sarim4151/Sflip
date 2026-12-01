@@ -1,0 +1,183 @@
+package com.sarim.frameoverlay.model
+
+import android.graphics.PointF
+import android.graphics.RectF
+
+enum class StrokeLayer {
+    BACKGROUND,
+    FOREGROUND
+}
+
+enum class BackgroundMode {
+    SMART_AUTO,              // Automatically uses Copy -> + -> Paste when BG or whole frame is reused
+    COPY_PASTE_ENTIRE_FRAME, // Draws Frame 1 (BG + Premade), then Copy -> + -> Paste for holds/reuses
+    COPY_PASTE_LAYER,        // Draws BG on Frame 1 of scene, then Copy -> + -> Paste before FG
+    FIRST_FRAME_ONLY,        // Draws BG only on Frame 1 of scene
+    EVERY_FRAME              // Re-draws BG on every frame
+}
+
+enum class CameraEffect {
+    STATIC,
+    PAN_RIGHT,
+    PAN_LEFT,
+    ZOOM_IN
+}
+
+enum class FlipaClipTool {
+    BRUSH,
+    ERASER,
+    LASSO,
+    BUCKET,
+    TEXT,
+    MORE_TOOLS,
+    SMUDGE,
+    BLUR,
+    LAYER_PANEL
+}
+
+enum class ColorRole {
+    OUTLINE,
+    SKY_BG,
+    GROUND_PROP,
+    CHARACTER,
+    ACCENT
+}
+
+enum class HairStyle {
+    SPIKY_BANGS,
+    BOB_CUT,
+    LONG_FLOWING,
+    PONYTAIL,
+    SIDE_PART
+}
+
+enum class OutfitStyle {
+    TUNIC_CAPE,
+    SCHOOL_UNIFORM,
+    HOODIE,
+    ARMOR
+}
+
+enum class EyeStyle {
+    STANDARD,
+    SHARP,
+    LARGE
+}
+
+enum class AiModelProvider(val displayName: String, val defaultModel: String) {
+    GEMINI("Gemini", "gemini-2.5-flash"),
+    OPENAI("OpenAI", "gpt-4o-mini"),
+    OPENROUTER("OpenRouter", "google/gemini-2.5-flash"),
+    LOCAL_OLLAMA("Local PC (Ollama)", "qwen2.5:14b")
+}
+
+data class CharacterSheet(
+    val id: String,
+    val isFemale: Boolean = false,
+    val hairStyle: HairStyle = HairStyle.SPIKY_BANGS,
+    val outfitStyle: OutfitStyle = OutfitStyle.TUNIC_CAPE,
+    val eyeStyle: EyeStyle = EyeStyle.STANDARD,
+    val hasCape: Boolean = false,
+    val headScale: Float = 1.0f,
+    val torsoWidthScale: Float = 1.0f
+)
+
+data class PremadeVectorAsset(
+    val id: String,
+    val name: String,
+    val strokes: List<NormalizedStroke>,
+    val fills: List<FillTarget> = emptyList()
+)
+
+data class NormalizedStroke(
+    val points: List<PointF>,
+    val durationMs: Long = 200L,
+    val layer: StrokeLayer = StrokeLayer.FOREGROUND,
+    val colorRole: ColorRole = ColorRole.OUTLINE
+)
+
+data class FillTarget(
+    val point: PointF,
+    val layer: StrokeLayer = StrokeLayer.FOREGROUND,
+    val colorRole: ColorRole = ColorRole.CHARACTER
+)
+
+data class AnimationFrame(
+    val sceneIndex: Int = 0,
+    val sceneTitle: String = "Scene 1",
+    val backgroundStrokes: List<NormalizedStroke> = emptyList(),
+    val backgroundFills: List<FillTarget> = emptyList(),
+    val foregroundStrokes: List<NormalizedStroke> = emptyList(),
+    val foregroundFills: List<FillTarget> = emptyList()
+)
+
+data class AnimationProject(
+    val name: String,
+    val fps: Int = 24,
+    val frames: List<AnimationFrame>
+)
+
+data class FlipaClipDrawConfig(
+    val backgroundMode: BackgroundMode = BackgroundMode.SMART_AUTO,
+    val enableBucketFill: Boolean = true,
+    val enableAutoColorSwitch: Boolean = false,
+    val startFromFrame: Int = 0,
+    val strokeGapMs: Long = 40L,
+    val toolSwitchDelayMs: Long = 135L,
+    val nextFrameDelayMs: Long = 280L,
+    val strokeSpeedScale: Float = 1.0f
+)
+
+data class FlipaClipUiTargets(
+    val canvasRect: RectF,
+    val nextFramePlus: PointF,
+    val brushTool: PointF,
+    val eraserTool: PointF,
+    val bucketTool: PointF,
+    val moreToolsBtn: PointF,
+    val smudgeTool: PointF,
+    val blurTool: PointF,
+    val layerButton: PointF,
+    val copyButton: PointF,
+    val pasteButton: PointF,
+    val undoButton: PointF,
+    val brushColorBtn: PointF,
+    val bucketColorBtn: PointF,
+    val brushSizeBtn: PointF,
+    val colorSlots: Map<ColorRole, PointF>
+) {
+    companion object {
+        fun defaultForScreen(widthPx: Float, heightPx: Float): FlipaClipUiTargets {
+            val canvas = RectF(
+                widthPx * 0.02f,
+                heightPx * 0.383f,
+                widthPx * 0.98f,
+                heightPx * 0.625f
+            )
+            return FlipaClipUiTargets(
+                canvasRect = canvas,
+                nextFramePlus = PointF(widthPx * 0.72f, heightPx * 0.872f),
+                brushTool = PointF(widthPx * 0.24f, heightPx * 0.135f),
+                eraserTool = PointF(widthPx * 0.36f, heightPx * 0.135f),
+                bucketTool = PointF(widthPx * 0.59f, heightPx * 0.135f),
+                moreToolsBtn = PointF(widthPx * 0.83f, heightPx * 0.135f),
+                smudgeTool = PointF(widthPx * 0.43f, heightPx * 0.230f),
+                blurTool = PointF(widthPx * 0.57f, heightPx * 0.230f),
+                layerButton = PointF(widthPx * 0.12f, heightPx * 0.872f),
+                copyButton = PointF(widthPx * 0.36f, heightPx * 0.940f),
+                pasteButton = PointF(widthPx * 0.495f, heightPx * 0.940f),
+                undoButton = PointF(widthPx * 0.085f, heightPx * 0.940f),
+                brushColorBtn = PointF(widthPx * 0.91f, heightPx * 0.520f),
+                bucketColorBtn = PointF(widthPx * 0.91f, heightPx * 0.465f),
+                brushSizeBtn = PointF(widthPx * 0.91f, heightPx * 0.465f),
+                colorSlots = mapOf(
+                    ColorRole.OUTLINE to PointF(widthPx * 0.22f, heightPx * 0.24f),
+                    ColorRole.SKY_BG to PointF(widthPx * 0.38f, heightPx * 0.24f),
+                    ColorRole.GROUND_PROP to PointF(widthPx * 0.54f, heightPx * 0.24f),
+                    ColorRole.CHARACTER to PointF(widthPx * 0.70f, heightPx * 0.24f),
+                    ColorRole.ACCENT to PointF(widthPx * 0.84f, heightPx * 0.24f)
+                )
+            )
+        }
+    }
+}

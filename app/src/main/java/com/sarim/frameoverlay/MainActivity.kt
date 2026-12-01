@@ -1,0 +1,489 @@
+package com.sarim.frameoverlay
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.sarim.frameoverlay.model.AiModelProvider
+import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.model.BackgroundMode
+import com.sarim.frameoverlay.model.CharacterSheet
+import com.sarim.frameoverlay.model.ColorRole
+import com.sarim.frameoverlay.model.EyeStyle
+import com.sarim.frameoverlay.model.FlipaClipDrawConfig
+import com.sarim.frameoverlay.model.HairStyle
+import com.sarim.frameoverlay.model.OutfitStyle
+import com.sarim.frameoverlay.parser.AiScriptClient
+import com.sarim.frameoverlay.parser.AssetBank
+import com.sarim.frameoverlay.parser.FrameLoader
+import com.sarim.frameoverlay.parser.ImageToStrokesConverter
+import com.sarim.frameoverlay.parser.ObjectCatalog
+import com.sarim.frameoverlay.parser.ScriptSceneGenerator
+import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
+import com.sarim.frameoverlay.service.OverlayService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AssetBank.init(this)
+        setContent {
+            MaterialTheme {
+                MainAppScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainAppScreen() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var hasAccessibility by remember { mutableStateOf(AutoDrawAccessibilityService.instance != null) }
+    var overlayActive by remember { mutableStateOf(OverlayService.isRunning) }
+
+    var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
+    var previewIndex by remember { mutableIntStateOf(0) }
+    var isPreviewPlaying by remember { mutableStateOf(false) }
+
+    var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
+    var fps by remember { mutableIntStateOf(24) }
+    var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
+
+    var selectedProvider by remember { mutableStateOf(AiModelProvider.GEMINI) }
+    var apiKeyOrUrl by remember { mutableStateOf("") }
+    var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
+    var isGeneratingAi by remember { mutableStateOf(false) }
+
+    var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
+    var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
+    var enableAutoColorSwitch by remember { mutableStateOf(FrameLoader.drawConfig.enableAutoColorSwitch) }
+    var startFromFrame by remember { mutableFloatStateOf(FrameLoader.drawConfig.startFromFrame.toFloat()) }
+    var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
+    var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
+
+    // Premade Asset Bank UI state
+    var savedChars by remember { mutableStateOf(AssetBank.getAllCharacters()) }
+    var savedStamps by remember { mutableStateOf(AssetBank.getAllStamps()) }
+    var newCharName by remember { mutableStateOf("") }
+    var newCharFemale by remember { mutableStateOf(false) }
+    var newCharHair by remember { mutableStateOf(HairStyle.SPIKY_BANGS) }
+    var newCharOutfit by remember { mutableStateOf(OutfitStyle.HOODIE) }
+    var newCharCape by remember { mutableStateOf(false) }
+    var stampNameInput by remember { mutableStateOf("my_stamp") }
+
+    fun syncConfig() {
+        FrameLoader.drawConfig = FlipaClipDrawConfig(
+            backgroundMode = bgMode,
+            enableBucketFill = enableBucketFill,
+            enableAutoColorSwitch = enableAutoColorSwitch,
+            startFromFrame = startFromFrame.roundToInt(),
+            nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
+            strokeSpeedScale = speedScale
+        )
+    }
+
+    LaunchedEffect(isPreviewPlaying, activeProject) {
+        while (isPreviewPlaying && activeProject.frames.isNotEmpty()) {
+            delay((1000L / activeProject.fps.coerceIn(1, 30)).coerceAtLeast(33L))
+            previewIndex = (previewIndex + 1) % activeProject.frames.size
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasOverlayPerm = Settings.canDrawOverlays(context)
+                hasAccessibility = AutoDrawAccessibilityService.instance != null
+                overlayActive = OverlayService.isRunning
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            FrameLoader.loadFromUri(context, uri).onSuccess { proj ->
+                activeProject = proj; previewIndex = 0; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                Toast.makeText(context, "Loaded ${proj.name} (${proj.frames.size}f)", Toast.LENGTH_SHORT).show()
+            }.onFailure { err -> Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val imageTracePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            ImageToStrokesConverter.convertUriToProject(context, uri, "Traced Image").onSuccess { proj ->
+                activeProject = proj; previewIndex = 0; startFromFrame = 0f
+                savedStamps = AssetBank.getAllStamps(); syncConfig()
+                Toast.makeText(context, "Traced image & auto-saved to Asset Bank!", Toast.LENGTH_SHORT).show()
+            }.onFailure { err -> Toast.makeText(context, err.message ?: "Image trace failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val stampPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            FrameLoader.importAsPremadeStamp(context, uri, stampNameInput).onSuccess { asset ->
+                savedStamps = AssetBank.getAllStamps()
+                Toast.makeText(context, "Saved premade stamp '${asset.id}'", Toast.LENGTH_SHORT).show()
+            }.onFailure { err -> Toast.makeText(context, err.message ?: "Import failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    Scaffold { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Studio") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip") })
+            }
+
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        LivePreviewCard(
+                            project = activeProject, frameIndex = previewIndex, isPlaying = isPreviewPlaying,
+                            onTogglePlay = { isPreviewPlaying = !isPreviewPlaying },
+                            onSeek = { isPreviewPlaying = false; previewIndex = it }
+                        )
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { filePicker.launch(arrayOf("application/json", "image/svg+xml", "text/plain", "*/*")) }
+                            ) { Text("Import JSON/SVG/QD") }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { imageTracePicker.launch(arrayOf("image/*")) }
+                            ) { Text("Trace Anime Image") }
+                        }
+
+                        OutlinedTextField(
+                            value = scriptText, onValueChange = { scriptText = it },
+                            label = { Text("Scene Script (use saved characters & 50+ objects)") },
+                            minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("FPS:")
+                            listOf(12, 24).forEach { targetFps ->
+                                FilterChip(selected = fps == targetFps, onClick = { fps = targetFps }, label = { Text("${targetFps}fps") })
+                            }
+                        }
+
+                        Text("Default scene duration: ${"%.1f".format(defaultDurationSec)}s (${(defaultDurationSec * fps).roundToInt()} frames)")
+                        Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val proj = ScriptSceneGenerator.generateFromScript(scriptText, fps, defaultDurationSec)
+                                    FrameLoader.setProject(proj); activeProject = proj; previewIndex = 0; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                                    Toast.makeText(context, "Generated ${proj.frames.size} frames @ ${fps}fps", Toast.LENGTH_SHORT).show()
+                                }
+                            ) { Text("Generate Offline") }
+
+                            OutlinedButton(
+                                enabled = !isGeneratingAi && apiKeyOrUrl.isNotBlank(),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    isGeneratingAi = true
+                                    scope.launch {
+                                        ScriptSceneGenerator.generateFromScript(scriptText, fps, defaultDurationSec)
+                                        val result = AiScriptClient.generateWithModel(selectedProvider, apiKeyOrUrl, modelName, scriptText, (defaultDurationSec * fps).roundToInt())
+                                        isGeneratingAi = false
+                                        result.onSuccess { proj ->
+                                            FrameLoader.setProject(proj); activeProject = proj; previewIndex = 0
+                                            Toast.makeText(context, "AI generated ${proj.frames.size} frames", Toast.LENGTH_SHORT).show()
+                                        }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
+                                    }
+                                }
+                            ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate w/ AI") }
+                        }
+
+                        Text("AI Model Backend", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            AiModelProvider.entries.forEach { provider ->
+                                FilterChip(
+                                    selected = selectedProvider == provider,
+                                    onClick = { selectedProvider = provider; modelName = provider.defaultModel },
+                                    label = { Text(provider.displayName) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = apiKeyOrUrl, onValueChange = { apiKeyOrUrl = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (selectedProvider == AiModelProvider.LOCAL_OLLAMA) "PC Ollama URL" else "${selectedProvider.displayName} API Key") }
+                        )
+                        OutlinedTextField(value = modelName, onValueChange = { modelName = it }, label = { Text("Model Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+
+                    1 -> {
+                        Text("Premade Character & Object Bank", style = MaterialTheme.typography.titleLarge)
+                        Text("Saved characters stay locked in memory so you can reuse them by name in any script or copy them across frames.", style = MaterialTheme.typography.bodySmall)
+
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Saved Premade Characters (${savedChars.size})", style = MaterialTheme.typography.titleMedium)
+                                savedChars.forEach { c ->
+                                    Text("• ${c.id} (${if (c.isFemale) "F" else "M"}, ${c.hairStyle}, ${c.outfitStyle}${if (c.hasCape) ", Cape" else ""})", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Create & Save Premade Character", style = MaterialTheme.typography.titleMedium)
+                                OutlinedTextField(value = newCharName, onValueChange = { newCharName = it }, label = { Text("Character Name (e.g. ryu)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(selected = !newCharFemale, onClick = { newCharFemale = false }, label = { Text("Male") })
+                                    FilterChip(selected = newCharFemale, onClick = { newCharFemale = true }, label = { Text("Female") })
+                                    FilterChip(selected = newCharCape, onClick = { newCharCape = !newCharCape }, label = { Text("Cape") })
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    HairStyle.entries.forEach { h ->
+                                        FilterChip(selected = newCharHair == h, onClick = { newCharHair = h }, label = { Text(h.name) })
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    OutfitStyle.entries.forEach { o ->
+                                        FilterChip(selected = newCharOutfit == o, onClick = { newCharOutfit = o }, label = { Text(o.name) })
+                                    }
+                                }
+                                Button(
+                                    enabled = newCharName.isNotBlank(),
+                                    onClick = {
+                                        val sheet = CharacterSheet(
+                                            id = newCharName.trim().lowercase(), isFemale = newCharFemale,
+                                            hairStyle = newCharHair, outfitStyle = newCharOutfit,
+                                            eyeStyle = if (newCharFemale) EyeStyle.LARGE else EyeStyle.STANDARD, hasCape = newCharCape
+                                        )
+                                        AssetBank.saveCharacter(context, sheet)
+                                        savedChars = AssetBank.getAllCharacters()
+                                        newCharName = ""
+                                        Toast.makeText(context, "Saved premade character '${sheet.id}'", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) { Text("Save Character to Bank") }
+                            }
+                        }
+
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Custom Premade Vector Stamps (${savedStamps.size})", style = MaterialTheme.typography.titleMedium)
+                                savedStamps.forEach { s -> Text("• ${s.name} (keyword: '${s.id}', ${s.strokes.size} strokes)", style = MaterialTheme.typography.bodySmall) }
+                                OutlinedTextField(value = stampNameInput, onValueChange = { stampNameInput = it }, label = { Text("Stamp Keyword Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedButton(onClick = { stampPicker.launch(arrayOf("image/svg+xml", "application/json", "*/*")) }) {
+                                    Text("Import SVG / JSON as Reusable Stamp")
+                                }
+                            }
+                        }
+
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Trained Built-In Object Catalog", style = MaterialTheme.typography.titleMedium)
+                                Text(ObjectCatalog.supportedKeywords.joinToString(", ") + ", atom, dna, solar, cell, rocket, car, bird", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("1. Android Permissions", style = MaterialTheme.typography.titleMedium)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Overlay: ${if (hasOverlayPerm) "Granted" else "Missing"}")
+                                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }) { Text("Grant") }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Accessibility: ${if (hasAccessibility) "Enabled" else "Off"}")
+                                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Enable") }
+                                }
+                            }
+                        }
+
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("2. Frame Copy/Paste & Reuse Mode", style = MaterialTheme.typography.titleMedium)
+                                Text("Copy Whole Frame copies your premade character + BG entirely into the next frame via Copy -> + -> Paste.", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    listOf(
+                                        BackgroundMode.SMART_AUTO to "Smart Auto",
+                                        BackgroundMode.COPY_PASTE_LAYER to "Copy BG",
+                                        BackgroundMode.COPY_PASTE_ENTIRE_FRAME to "Copy Whole Frame",
+                                        BackgroundMode.FIRST_FRAME_ONLY to "Frame 1 Only",
+                                        BackgroundMode.EVERY_FRAME to "Redraw All"
+                                    ).forEach { (mode, label) ->
+                                        FilterChip(selected = bgMode == mode, onClick = { bgMode = mode; syncConfig() }, label = { Text(label) })
+                                    }
+                                }
+
+                                val maxFrame = (activeProject.frames.size - 1).coerceAtLeast(0).toFloat()
+                                Text("Resume / Start from Frame: ${startFromFrame.roundToInt() + 1} / ${activeProject.frames.size}")
+                                if (maxFrame > 0f) {
+                                    Slider(value = startFromFrame.coerceIn(0f, maxFrame), onValueChange = { startFromFrame = it; syncConfig() }, valueRange = 0f..maxFrame)
+                                }
+
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) { Text("Auto Paint Bucket Fill"); Text("Fills closed shapes with Bucket tool", style = MaterialTheme.typography.bodySmall) }
+                                    Switch(checked = enableBucketFill, onCheckedChange = { enableBucketFill = it; syncConfig() })
+                                }
+
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) { Text("Auto Switch Color Swatches"); Text("Switches Sky/Ground/Hero swatches", style = MaterialTheme.typography.bodySmall) }
+                                    Switch(checked = enableAutoColorSwitch, onCheckedChange = { enableAutoColorSwitch = it; syncConfig() })
+                                }
+
+                                Text("Delay after '+' Next Frame tap: ${nextFrameDelayMs.roundToInt()} ms")
+                                Slider(value = nextFrameDelayMs, onValueChange = { nextFrameDelayMs = it; syncConfig() }, valueRange = 150f..700f)
+
+                                Text("Drawing speed multiplier: ${"%.1f".format(speedScale)}x")
+                                Slider(value = speedScale, onValueChange = { speedScale = it; syncConfig() }, valueRange = 0.5f..2.0f)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                enabled = hasOverlayPerm,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                onClick = {
+                    val intent = Intent(context, OverlayService::class.java)
+                    if (overlayActive) { context.stopService(intent); overlayActive = false }
+                    else { context.startForegroundService(intent); overlayActive = true }
+                }
+            ) { Text(if (overlayActive) "Stop FlipaClip Overlay" else "Launch FlipaClip Overlay") }
+        }
+    }
+}
+
+@Composable
+private fun LivePreviewCard(
+    project: AnimationProject,
+    frameIndex: Int,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+    onSeek: (Int) -> Unit
+) {
+    val safeIdx = frameIndex.coerceIn(0, (project.frames.size - 1).coerceAtLeast(0))
+    val frame = project.frames.getOrNull(safeIdx)
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(project.name, style = MaterialTheme.typography.titleSmall)
+                    Text("${frame?.sceneTitle ?: ""} · Frame ${safeIdx + 1}/${project.frames.size} (${project.fps}fps)", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = onTogglePlay) { Text(if (isPlaying) "Pause" else "Preview") }
+            }
+
+            Canvas(
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    .background(Color.White, RoundedCornerShape(8.dp))
+                    .border(1.dp, Color(0xFFD1D5DB), RoundedCornerShape(8.dp))
+            ) {
+                if (frame != null) {
+                    frame.backgroundStrokes.forEach { stroke ->
+                        if (stroke.points.size >= 2) {
+                            val path = Path().apply {
+                                moveTo(stroke.points[0].x * size.width, stroke.points[0].y * size.height)
+                                for (i in 1 until stroke.points.size) lineTo(stroke.points[i].x * size.width, stroke.points[i].y * size.height)
+                            }
+                            drawPath(path, color = Color(0xFF64748B), style = Stroke(width = 2.5f))
+                        }
+                    }
+                    frame.foregroundStrokes.forEach { stroke ->
+                        if (stroke.points.size >= 2) {
+                            val path = Path().apply {
+                                moveTo(stroke.points[0].x * size.width, stroke.points[0].y * size.height)
+                                for (i in 1 until stroke.points.size) lineTo(stroke.points[i].x * size.width, stroke.points[i].y * size.height)
+                            }
+                            drawPath(path, color = Color(0xFF111827), style = Stroke(width = 3.5f))
+                        }
+                    }
+                    (frame.backgroundFills + frame.foregroundFills).forEach { fill ->
+                        val dotColor = when (fill.colorRole) {
+                            ColorRole.SKY_BG -> Color(0xFF38BDF8)
+                            ColorRole.GROUND_PROP -> Color(0xFF22C55E)
+                            ColorRole.CHARACTER -> Color(0xFFF59E0B)
+                            ColorRole.ACCENT -> Color(0xFFEC4899)
+                            ColorRole.OUTLINE -> Color(0xFF374151)
+                        }
+                        drawCircle(dotColor, radius = 5f, center = Offset(fill.point.x * size.width, fill.point.y * size.height))
+                    }
+                }
+            }
+
+            if (project.frames.size > 1) {
+                Slider(value = safeIdx.toFloat(), onValueChange = { onSeek(it.roundToInt()) }, valueRange = 0f..(project.frames.size - 1).toFloat())
+            }
+        }
+    }
+}
