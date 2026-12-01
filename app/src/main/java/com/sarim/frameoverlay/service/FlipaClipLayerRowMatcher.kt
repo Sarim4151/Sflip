@@ -25,6 +25,19 @@ object FlipaClipLayerRowMatcher {
             .singleOrNull()
     }
 
+    /** True only when every numbered layer from 1 through count is uniquely visible. */
+    fun hasContiguousLayers(
+        snapshot: FlipaClipUiSnapshot,
+        count: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Boolean {
+        if (count < 0 || !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) {
+            return false
+        }
+        return (1..count).all { findLayer(snapshot, it, nowEpochMs, maxSnapshotAgeMs) != null }
+    }
+
     fun isSelected(control: FlipaClipControlDescriptor): Boolean =
         control.selected || control.checked
 

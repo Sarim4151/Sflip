@@ -85,6 +85,26 @@ class FlipaClipLayerRowMatcherTest {
         assertNull(FlipaClipLayerRowMatcher.findLayer(snapshot(row("Layer 2", 2)), 0))
     }
 
+    @Test fun verifiesArbitraryContiguousLayerInventories() {
+        val layers = (1..8).map { row("Layer $it", it) }
+        assertTrue(FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot(*layers.toTypedArray()), 8))
+        assertTrue(FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot(*layers.toTypedArray()), 1))
+        assertFalse(FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot(*layers.take(2).toTypedArray()), 3))
+        assertFalse(FlipaClipLayerRowMatcher.hasContiguousLayers(
+            snapshot(row("Layer 1", 1), row("Layer 3", 3)), 3
+        ))
+    }
+
+    @Test fun rejectsAmbiguousLayerInventoryEvenWhenOtherRowsAreValid() {
+        val inventory = snapshot(
+            row("Layer 1", 1),
+            row("Layer 2", 2),
+            row("Layer 2", 3).copy(key = "duplicate-layer-two"),
+            row("Layer 3", 4)
+        )
+        assertFalse(FlipaClipLayerRowMatcher.hasContiguousLayers(inventory, 3))
+    }
+
     @Test fun selectedIncludesAccessibilitySelectedOrCheckedState() {
         assertTrue(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2, selected = true)))
         assertFalse(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2)))

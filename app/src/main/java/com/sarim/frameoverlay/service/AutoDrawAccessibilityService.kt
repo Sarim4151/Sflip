@@ -63,7 +63,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class SelectTool(val tool: FlipaClipTool) : DrawStep
         data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
         data class SwitchEditorMode(val destination: String) : DrawStep
-        data object EnsureSecondLayer : DrawStep
+        data class EnsureLayerCount(val requiredCount: Int) : DrawStep
         data class SwitchLayer(val layer: StrokeLayer) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
         data class DrawStroke(val stroke: NormalizedStroke) : DrawStep
@@ -351,7 +351,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             // Layer setup is a separate Classic-mode operation. Return to Studio only
             // after the second layer is visible in the live layer inventory.
             queue.add(DrawStep.SwitchEditorMode("Classic"))
-            queue.add(DrawStep.EnsureSecondLayer)
+            queue.add(DrawStep.EnsureLayerCount(2))
             queue.add(DrawStep.SwitchEditorMode("Studio"))
         }
 
@@ -468,8 +468,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-            is DrawStep.EnsureSecondLayer -> {
-                ensureSecondLayerLive { ensured ->
+            is DrawStep.EnsureLayerCount -> {
+                ensureLayerCountLive(step.requiredCount) { ensured ->
                     if (ensured) {
                         activeLayer = null
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
@@ -741,52 +741,90 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         handler.postDelayed({ onResult(detectCurrentEditorMode() == destination) }, 1_250L)
     }
 
-    private fun ensureSecondLayerLive(onResult: (Boolean) -> Unit) {
-        if (detectCurrentEditorMode() != "Classic") { onResult(false); return }
-        fun inspectPanel() {
+    /**
+     * Creates the requested numbered layer inventory in Classic mode.
+     * Premium permits unlimited layers; every addition is still verified from a
+     * fresh, contiguous accessibility inventory before the next action.
+     */
+    private fun ensureLayerCountLive(requiredCount: Int, onResult: (Boolean) -> Unit) {
+        if (requiredCount < 1 || detectCurrentEditorMode() != "Classic") {
+            onResult(false)
+            return
+        }
+
+        val profile = FlipaClipEditorLayoutProfile.forMode("Classic")
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+
+        fun closePanelAndVerify() {
+            if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
+                onResult(false)
+                return
+            }
+            handler.postDelayed({
+                val closed = refreshUiCatalog()
+                val panelDismissed = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
+                    profile.resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
+                    detectCurrentEditorMode() == "Classic"
+                onResult(panelDismissed)
+            }, configSafeDelay())
+        }
+
+        fun ensureIndex(index: Int) {
             val snapshot = refreshUiCatalog()
-            if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
-            val profile = FlipaClipEditorLayoutProfile.forMode("Classic")
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
+                onResult(false)
+                return
+            }
+            if (FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot, index)) {
+                if (index >= requiredCount) closePanelAndVerify() else ensureIndex(index + 1)
+                return
+            }
+
+            // A gap in the numbered inventory is ambiguous; never create a layer
+            // on top of an incomplete or partially visible inventory.
+            if (!FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot, index - 1)) {
+                onResult(false)
+                return
+            }
             val addLayer = profile.resolve(FlipaClipControlRole.ADD_LAYER, snapshot)?.descriptor
-            if (addLayer == null) {
-                if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) { onResult(false); return }
-                handler.postDelayed({ inspectPanel() }, configSafeDelay())
+            if (addLayer == null || click !in addLayer.actionIds ||
+                !performDetectedAction(addLayer.key, click)
+            ) {
+                onResult(false)
                 return
-            }
-            val second = FlipaClipLayerRowMatcher.findLayer(snapshot, 2)
-            if (second != null) {
-                val closed = clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)
-                if (!closed) { onResult(false); return }
-                handler.postDelayed({
-                    val afterClose = refreshUiCatalog()
-                    val panelClosed = FlipaClipEditorLayoutProfile.forMode("Classic")
-                        .resolve(FlipaClipControlRole.ADD_LAYER, afterClose) == null
-                    onResult(panelClosed && detectCurrentEditorMode() == "Classic")
-                }, configSafeDelay())
-                return
-            }
-            val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
-            if (click !in addLayer.actionIds || !performDetectedAction(addLayer.key, click)) {
-                onResult(false); return
             }
             handler.postDelayed({
                 val afterAdd = refreshUiCatalog()
-                val created = afterAdd.packageName == FLIPACLIP_PACKAGE && !afterAdd.truncated &&
-                    FlipaClipLayerRowMatcher.findLayer(afterAdd, 2) != null
-                if (!created || !clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
-                    onResult(false); return@postDelayed
+                val created = FlipaClipUiSnapshotGuard.isFreshFlipaClip(afterAdd) &&
+                    FlipaClipLayerRowMatcher.hasContiguousLayers(afterAdd, index)
+                if (!created) {
+                    onResult(false)
+                } else if (index >= requiredCount) {
+                    closePanelAndVerify()
+                } else {
+                    ensureIndex(index + 1)
                 }
-                handler.postDelayed({
-                    val closed = refreshUiCatalog()
-                    onResult(
-                        FlipaClipEditorLayoutProfile.forMode("Classic")
-                            .resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
-                            detectCurrentEditorMode() == "Classic"
-                    )
-                }, configSafeDelay())
             }, configSafeDelay())
         }
-        inspectPanel()
+
+        fun openPanelIfNeeded() {
+            val snapshot = refreshUiCatalog()
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
+                onResult(false)
+                return
+            }
+            if (profile.resolve(FlipaClipControlRole.ADD_LAYER, snapshot) != null) {
+                ensureIndex(1)
+            } else {
+                if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
+                    onResult(false)
+                    return
+                }
+                handler.postDelayed({ ensureIndex(1) }, configSafeDelay())
+            }
+        }
+
+        openPanelIfNeeded()
     }
 
     /**

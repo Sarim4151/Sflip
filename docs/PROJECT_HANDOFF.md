@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `cfc4eb5adffed7ba59b6182f4038e9c85ff2a4df` (run #67 succeeded; 1,157 tests across 288 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `bfa094766d4f23000fb944f26879862a172dbc0d` (run #68 succeeded; 1,159 tests across 288 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -27,7 +27,7 @@ The user values genuinely appealing anime-quality artwork, expressive faces/hair
 - Free/open-source reuse preferred; inspect license and record attribution before integrating.
 - No paid dependency required for core workflows; optional providers may be used when the user supplies access.
 - Internet downloads are permitted for references/assets, with source/provenance/license metadata and clear substitution reporting.
-- Do not bypass paywalls or subscription limits in FlipaClip.
+- The user confirms an active FlipaClip Premium subscription. Do not impose the free-plan three-layer cap on this account; support requested layer counts and verify each created layer. Never bypass restrictions for accounts without the entitlement.
 - Never blind-tap fixed coordinates for FlipaClip controls. Discover controls live, require unique actionable semantics, re-scan after changes and verify resulting state. If a custom-drawn control cannot be resolved safely, pause.
 - Destructive actions need confirmation; preserve project identity and active layer identity. Use checkpoints, atomic saves, recovery and resumable work.
 - Design for 6 GB phone RAM: bounded caches, memory-aware export, avoid unnecessary on-device image generation, background work and proxy assets where needed.
@@ -48,7 +48,7 @@ The user values genuinely appealing anime-quality artwork, expressive faces/hair
 - `FlipaClipEditorModeDetector`: read-only layout detection from accessibility/OCR evidence; conflicts/uncertainty should produce Unknown.
 - `FlipaClipEditorLayoutProfile`: mode-specific semantic roles; resolve only unique enabled actionable accessibility controls.
 - `FlipaClipUiCatalog`: live FlipaClip UI inventory with labels, bounds, action IDs and hierarchy paths.
-- `AutoDrawAccessibilityService`: checks package and fresh Studio mode before drawing, rechecks before strokes/fills, cancels on rejected/cancelled gestures, supports safe pause boundaries, More Tools and Brush/Bucket option-panel behavior.
+- `AutoDrawAccessibilityService`: checks package and fresh Studio mode before drawing, rechecks before strokes/fills, cancels on rejected/cancelled gestures, supports safe pause boundaries, More Tools and Brush/Bucket option-panel behavior. Classic layer setup accepts a requested count, creates missing numbered layers sequentially, verifies contiguous inventory after each addition and verifies panel closure. The existing drawing queue still maps only Background/Foreground to layers 1/2; arbitrary semantic layer-to-stroke routing remains a follow-up.
 - Brush/Bucket settings behavior: double-tap the same parent tool to open options, choose a verified option, tap that same parent again to close, verify closure, then draw. This is not the More Tools menu.
 - `FlipaClipHybridWorkflowPlanner`: planning-only workflow separates Classic layer setup, layer inventory, adding timeline frames, Studio transition, timeline capacity, drawing cels, explicit cel duplication, and extending/verifying exposure. Duplicate cels require an explicit earlier source on the same layer and matching drawing identity; identical IDs alone do not infer duplication. Duration × FPS is rounded up and overflow-safe. The planner itself does not perform UI side effects; duplicate execution is not yet wired.
 - `FlipaClipUiSnapshotGuard`: shared two-second freshness/origin check for FlipaClip-only, non-truncated snapshots; rejects zero/future timestamps and invalid age parameters.
@@ -147,3 +147,11 @@ After each cohesive source commit:
 - The source must be an earlier cel on the same layer with the same drawing ID. Missing, future, cross-layer, or mismatched sources are invalid; duplicate frame slots on one layer are rejected.
 - `DuplicateCel` is a planning operation only. No executor action or successful FlipaClip duplication is claimed until a fresh semantic control and resulting cel state can be verified.
 - The planner and tests were changed after run #67; that source change is awaiting its own CI run. Do not treat it as verified until CI passes.
+
+
+## FlipaClip Premium entitlement and layer setup update (2026-12-02)
+- User confirmed an active FlipaClip Premium subscription. Treat the account as entitled to unlimited layers; do not impose the free-plan three-layer cap.
+- Run #68 for commit `bfa094766d4f23000fb944f26879862a172dbc0d` passed the combined build and complete tests: 1,159 tests, 288 suites, zero failures/errors/skips.
+- Next source increment generalizes live Classic setup from a hard-coded second layer to `EnsureLayerCount(requiredCount)`. It opens the layer panel semantically, verifies numbered layers 1..N, creates missing layers one at a time through the unique live Add Layer action, rechecks the contiguous inventory after every creation, then closes and verifies the panel. Ambiguous, gapped, stale, truncated or non-actionable inventories fail closed.
+- This setup does not yet route arbitrary semantic layers to independent drawing content. The current drawing queue still maps Background/Foreground to layers 1/2. Multi-role layer routing, reordering/rename/visibility and planner-to-executor integration remain follow-up work.
+- The next commit's layer-count executor and matcher tests must pass CI before being treated as verified. No live-device FlipaClip session has been run.
