@@ -3,16 +3,19 @@ package com.sarim.frameoverlay.service
 /**
  * Mode-scoped semantic adapter for FlipaClip controls.
  *
- * Profiles deliberately resolve only live accessibility descriptors. OCR/icon
- * detections can inform the UI inventory but are never returned as actionable
- * controls. No screen coordinates are embedded here.
+ * Studio is the drawing workspace. Classic is the layer-setup workspace.
+ * Profiles resolve only unique, enabled, actionable live accessibility descriptors.
+ * OCR/icon detections may inform inventory, but never authorize an action.
  */
 enum class FlipaClipEditorMode { STUDIO, CLASSIC, UNKNOWN }
 
 enum class FlipaClipControlRole {
     BRUSH, ERASER, FILL, LASSO, TEXT, MORE_TOOLS,
     TIMELINE, LAYER_PANEL, COLOR, BRUSH_SIZE,
-    UNDO, REDO, COPY, PASTE, NEXT_FRAME, PLAYBACK
+    UNDO, REDO, COPY, PASTE, NEXT_FRAME, PLAYBACK,
+    ADD_LAYER, LAYER_VISIBILITY, LAYER_RENAME, LAYER_LOCK,
+    GUIDE_LAYER, BLEND_MODE, OPACITY, ALPHA_LOCK, CLIPPING_MASK,
+    PIXEL_EFFECT, GLOW_EFFECT
 }
 
 data class FlipaClipResolvedControl(
@@ -27,8 +30,8 @@ data class FlipaClipEditorLayoutProfile(
     val requiresLiveAccessibilityForActions: Boolean = true
 ) {
     /**
-     * Resolve a role only when exactly one enabled, actionable live node matches.
-     * A duplicate/ambiguous match is a hard miss; callers must not fall back to taps.
+     * A role resolves only when exactly one enabled, actionable live node matches.
+     * Duplicate or missing controls are hard misses; callers must not fall back to taps.
      */
     fun resolve(
         role: FlipaClipControlRole,
@@ -36,6 +39,7 @@ data class FlipaClipEditorLayoutProfile(
     ): FlipaClipResolvedControl? {
         if (mode == FlipaClipEditorMode.UNKNOWN || role !in supportedRoles) return null
         val aliases = aliasesFor(role)
+        if (aliases.isEmpty()) return null
         val matches = snapshot.controls.filter { control ->
             control.enabled &&
                 (control.clickable || control.actionIds.isNotEmpty()) &&
@@ -46,12 +50,50 @@ data class FlipaClipEditorLayoutProfile(
     }
 
     private fun aliasesFor(role: FlipaClipControlRole): Set<String> =
-        COMMON_ALIASES[role].orEmpty()
+        when (mode) {
+            FlipaClipEditorMode.CLASSIC -> COMMON_ALIASES[role].orEmpty() +
+                CLASSIC_LAYER_ALIASES[role].orEmpty()
+            FlipaClipEditorMode.STUDIO -> COMMON_ALIASES[role].orEmpty()
+            FlipaClipEditorMode.UNKNOWN -> emptySet()
+        }
 
     private fun normalize(value: String): String =
         value.lowercase().filter(Char::isLetterOrDigit)
 
     companion object {
+        private val DRAWING_ROLES = setOf(
+            FlipaClipControlRole.BRUSH,
+            FlipaClipControlRole.ERASER,
+            FlipaClipControlRole.FILL,
+            FlipaClipControlRole.LASSO,
+            FlipaClipControlRole.TEXT,
+            FlipaClipControlRole.MORE_TOOLS,
+            FlipaClipControlRole.TIMELINE,
+            FlipaClipControlRole.LAYER_PANEL,
+            FlipaClipControlRole.COLOR,
+            FlipaClipControlRole.BRUSH_SIZE,
+            FlipaClipControlRole.UNDO,
+            FlipaClipControlRole.REDO,
+            FlipaClipControlRole.COPY,
+            FlipaClipControlRole.PASTE,
+            FlipaClipControlRole.NEXT_FRAME,
+            FlipaClipControlRole.PLAYBACK
+        )
+
+        private val CLASSIC_LAYER_ROLES = setOf(
+            FlipaClipControlRole.ADD_LAYER,
+            FlipaClipControlRole.LAYER_VISIBILITY,
+            FlipaClipControlRole.LAYER_RENAME,
+            FlipaClipControlRole.LAYER_LOCK,
+            FlipaClipControlRole.GUIDE_LAYER,
+            FlipaClipControlRole.BLEND_MODE,
+            FlipaClipControlRole.OPACITY,
+            FlipaClipControlRole.ALPHA_LOCK,
+            FlipaClipControlRole.CLIPPING_MASK,
+            FlipaClipControlRole.PIXEL_EFFECT,
+            FlipaClipControlRole.GLOW_EFFECT
+        )
+
         private val COMMON_ALIASES = mapOf(
             FlipaClipControlRole.BRUSH to setOf("brush"),
             FlipaClipControlRole.ERASER to setOf("eraser"),
@@ -71,17 +113,37 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.PLAYBACK to setOf("play", "pause")
         )
 
+        // These labels are grounded in the supplied Classic layer/settings screenshots.
+        // Keep matching exact after normalization; never infer a control from nearby text.
+        private val CLASSIC_LAYER_ALIASES = mapOf(
+            FlipaClipControlRole.ADD_LAYER to setOf("addlayer", "newlayer"),
+            FlipaClipControlRole.LAYER_VISIBILITY to setOf("visibility", "showlayer", "hidelayer"),
+            FlipaClipControlRole.LAYER_RENAME to setOf("rename"),
+            FlipaClipControlRole.LAYER_LOCK to setOf("lock"),
+            FlipaClipControlRole.GUIDE_LAYER to setOf("guidelayer"),
+            FlipaClipControlRole.BLEND_MODE to setOf("blendmode"),
+            FlipaClipControlRole.OPACITY to setOf("opacity"),
+            FlipaClipControlRole.ALPHA_LOCK to setOf("alphalock"),
+            FlipaClipControlRole.CLIPPING_MASK to setOf("clippingmask"),
+            FlipaClipControlRole.PIXEL_EFFECT to setOf("pixeleffect"),
+            FlipaClipControlRole.GLOW_EFFECT to setOf("gloweffect")
+        )
+
         fun forMode(mode: String): FlipaClipEditorLayoutProfile = when (mode) {
             "Studio" -> FlipaClipEditorLayoutProfile(
-                FlipaClipEditorMode.STUDIO, "flipaclip-studio-live-v1",
-                COMMON_ALIASES.keys
+                FlipaClipEditorMode.STUDIO,
+                "flipaclip-studio-drawing-live-v2",
+                DRAWING_ROLES
             )
             "Classic" -> FlipaClipEditorLayoutProfile(
-                FlipaClipEditorMode.CLASSIC, "flipaclip-classic-live-v1",
-                COMMON_ALIASES.keys
+                FlipaClipEditorMode.CLASSIC,
+                "flipaclip-classic-layering-live-v2",
+                DRAWING_ROLES + CLASSIC_LAYER_ROLES
             )
             else -> FlipaClipEditorLayoutProfile(
-                FlipaClipEditorMode.UNKNOWN, "flipaclip-unknown-safe-v1", emptySet()
+                FlipaClipEditorMode.UNKNOWN,
+                "flipaclip-unknown-safe-v1",
+                emptySet()
             )
         }
     }
