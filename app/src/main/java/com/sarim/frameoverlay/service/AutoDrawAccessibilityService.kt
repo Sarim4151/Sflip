@@ -120,7 +120,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     /** Captures the current live hierarchy; this never clicks or changes a control. */
     fun refreshUiCatalog(): FlipaClipUiSnapshot {
-        val roots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
         return FlipaClipUiCatalog.scanRoots(roots).also { latestUiSnapshot = it }
     }
 
@@ -242,6 +244,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     /** Re-resolves a discovered control immediately before performing its advertised action. */
     fun performDetectedAction(controlKey: String, actionId: Int): Boolean {
         val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
         val descriptor = snapshot.controls.firstOrNull { it.key == controlKey } ?: return false
         if (!descriptor.enabled || actionId !in descriptor.actionIds) return false
         val path = descriptor.hierarchyPath.split("/")
@@ -251,6 +254,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         for (part in path.drop(1)) {
             node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
         }
+        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser ||
+            !node.isEnabled || node.actionList.none { it.id == actionId }) return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
+            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom) return false
         return node.performAction(actionId)
     }
     override fun onInterrupt() { cancelDrawing() }
@@ -295,10 +304,20 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         // Classic selector has been identified without conflicting evidence. The
         // profile is selected from the detector's latest read-only result; Unknown
         // deliberately stops instead of guessing which editor layout is active.
-        val editorProfile = FlipaClipEditorLayoutProfile.forMode(
-            latestVisualUiProfile?.editorMode ?: "Unknown"
+        val currentSnapshot = refreshUiCatalog()
+        val now = System.currentTimeMillis()
+        val shotAt = latestScreenshotCapturedAtEpochMs
+        val shotFresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        val currentMode = FlipaClipEditorModeDetector.detect(
+            currentSnapshot, if (shotFresh) latestVisualTextDetections else emptyList(),
+            metrics.widthPixels, metrics.heightPixels,
+            if (shotFresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
+            if (shotFresh) latestFlipaClipScreenshot?.height ?: 0 else 0
         )
-        if (editorProfile.mode == FlipaClipEditorMode.UNKNOWN) {
+        if (currentSnapshot.packageName != FLIPACLIP_PACKAGE || currentSnapshot.truncated || currentMode != "Studio") {
             finishDrawing(onFinished)
             return
         }
@@ -602,6 +621,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.DrawStroke -> {
+                if (!isFreshStudioSession()) { finishDrawing(onFinished); return }
                 val stroke = step.stroke
                 if (stroke.points.size < 2) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished); return
@@ -626,14 +646,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 val baseDur = (stroke.durationMs * 1.45f).toLong()
                 val duration = (baseDur / config.strokeSpeedScale.coerceIn(0.4f, 2.5f)).toLong().coerceIn(220L, 900L)
                 val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
-                dispatchGesture(gesture, object : GestureResultCallback() {
+                val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
                     }
                     override fun onCancelled(gestureDescription: GestureDescription?) { finishDrawing(onFinished) }
                 }, null)
+                if (!accepted) finishDrawing(onFinished)
             }
             is DrawStep.BucketFill -> {
+                if (!isFreshStudioSession()) { finishDrawing(onFinished); return }
                 tapPoint(mapPoint(step.fill.point, targets.canvasRect)) {
                     handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
                 }
@@ -644,6 +666,23 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private fun isFreshStudioSession(): Boolean {
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
+        val now = System.currentTimeMillis()
+        val shotAt = latestScreenshotCapturedAtEpochMs
+        val fresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        return FlipaClipEditorModeDetector.detect(
+            snapshot, if (fresh) latestVisualTextDetections else emptyList(),
+            metrics.widthPixels, metrics.heightPixels,
+            if (fresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
+            if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
+        ) == "Studio"
     }
 
     private fun toolPoint(tool: FlipaClipTool, targets: FlipaClipUiTargets): PointF = when (tool) {
@@ -661,10 +700,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private fun tapPoint(point: PointF, onDone: () -> Unit) {
         val path = Path().apply { moveTo(point.x, point.y) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 55L)).build()
-        dispatchGesture(gesture, object : GestureResultCallback() {
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) = onDone()
-            override fun onCancelled(gestureDescription: GestureDescription?) = onDone()
+            override fun onCancelled(gestureDescription: GestureDescription?) = finishDrawing { /* cancelled: stop queue */ }
         }, null)
+        if (!accepted) finishDrawing { /* rejected: stop queue */ }
     }
 
     private fun mapPoint(norm: PointF, rect: RectF): PointF = PointF(

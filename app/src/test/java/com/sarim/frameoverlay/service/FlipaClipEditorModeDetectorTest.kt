@@ -22,19 +22,19 @@ class FlipaClipEditorModeDetectorTest {
         FlipaClipVisualTextDetection(value, bounds, "UNKNOWN", 0.9f, null, null)
 
     @Test
-    fun detectsStudioFromTopCenterModeSelector() {
+    fun detectsStudioWhenClassicIsTheSwitcherDestination() {
         val result = FlipaClipEditorModeDetector.detect(
-            snapshot(control("Studio", IntRect(420, 35, 660, 90))),
+            snapshot(control("Classic", IntRect(420, 35, 660, 90))),
             emptyList(), 1080, 2400
         )
         assertEquals("Studio", result)
     }
 
     @Test
-    fun detectsClassicFromTopCenterOcrWhenSelectorIsCustomDrawn() {
+    fun detectsClassicWhenStudioIsTheSwitcherDestinationAndCustomDrawn() {
         val result = FlipaClipEditorModeDetector.detect(
             snapshot(),
-            listOf(text("Classic", IntRect(430, 40, 650, 92))),
+            listOf(text("Studio", IntRect(430, 40, 650, 92))),
             1080, 2400
         )
         assertEquals("Classic", result)
@@ -53,7 +53,7 @@ class FlipaClipEditorModeDetectorTest {
         assertEquals(
             "Unknown",
             FlipaClipEditorModeDetector.detect(
-                snapshot(control("Studio", IntRect(420, 35, 660, 90), enabled = false)),
+                snapshot(control("Classic", IntRect(420, 35, 660, 90), enabled = false)),
                 emptyList(), 1080, 2400
             )
         )
@@ -94,8 +94,8 @@ class FlipaClipEditorModeDetectorTest {
         assertEquals(
             "Unknown",
             FlipaClipEditorModeDetector.detect(
-                snapshot(control("Studio", IntRect(420, 35, 660, 90))),
-                listOf(text("Classic", IntRect(420, 35, 660, 90))),
+                snapshot(control("Classic", IntRect(420, 35, 660, 90))),
+                listOf(text("Studio", IntRect(420, 35, 660, 90))),
                 1080, 2400
             )
         )
@@ -106,8 +106,8 @@ class FlipaClipEditorModeDetectorTest {
         assertEquals(
             "Studio",
             FlipaClipEditorModeDetector.detect(
-                snapshot(control("Studio", IntRect(420, 35, 660, 90))),
-                listOf(text("Studio", IntRect(112, 9, 176, 24))),
+                snapshot(control("Classic", IntRect(420, 35, 660, 90))),
+                listOf(text("Classic", IntRect(112, 9, 176, 24))),
                 accessibilityScreenWidth = 1080,
                 accessibilityScreenHeight = 2400,
                 visualScreenWidth = 288,
@@ -121,7 +121,7 @@ class FlipaClipEditorModeDetectorTest {
         assertEquals(
             "Classic",
             FlipaClipEditorModeDetector.detect(
-                snapshot(control("Classic", IntRect(420, 35, 660, 90))),
+                snapshot(control("Studio", IntRect(420, 35, 660, 90))),
                 emptyList(),
                 accessibilityScreenWidth = 1080,
                 accessibilityScreenHeight = 2400,

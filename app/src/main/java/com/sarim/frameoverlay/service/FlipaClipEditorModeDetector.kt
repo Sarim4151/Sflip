@@ -1,9 +1,9 @@
 package com.sarim.frameoverlay.service
 
 /**
- * Detects the active FlipaClip editor mode from the mode selector at the top centre.
- * A matching word elsewhere (for example in a layer name or project title) is not
- * sufficient evidence. This is read-only and never changes the selected mode.
+ * Detects the active layout from FlipaClip's top-centre layout switcher. The button
+ * names the destination layout: "Studio" is displayed in Classic, and "Classic"
+ * is displayed in Studio. A matching word elsewhere is not sufficient evidence.
  */
 object FlipaClipEditorModeDetector {
     private const val MIN_CENTER_X = 0.34f
@@ -24,7 +24,7 @@ object FlipaClipEditorModeDetector {
             val mode = normalizeMode(control.label) ?: return@mapNotNull null
             if (!control.enabled || !(control.clickable || control.actionIds.isNotEmpty())) return@mapNotNull null
             if (!isTopCenter(control.bounds, accessibilityScreenWidth, accessibilityScreenHeight)) return@mapNotNull null
-            mode
+            oppositeMode(mode)
         }.distinct()
 
         // OCR boxes belong to the downscaled screenshot bitmap, while accessibility
@@ -35,7 +35,7 @@ object FlipaClipEditorModeDetector {
                 val mode = normalizeMode(detection.text) ?: return@mapNotNull null
                 if (detection.qualityScore < 0.45f) return@mapNotNull null
                 if (!isTopCenter(detection.bounds, visualScreenWidth, visualScreenHeight)) return@mapNotNull null
-                mode
+                oppositeMode(mode)
             }.distinct()
         } else emptyList()
 
@@ -51,6 +51,9 @@ object FlipaClipEditorModeDetector {
         }
         return accessibilityMode ?: visualMode ?: "Unknown"
     }
+
+    private fun oppositeMode(destinationMode: String): String =
+        if (destinationMode == "Studio") "Classic" else "Studio"
 
     private fun normalizeMode(value: String): String? = when (
         value.trim().lowercase().filter(Char::isLetterOrDigit)
