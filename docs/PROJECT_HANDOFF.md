@@ -198,5 +198,7 @@ After each cohesive source commit:
 - FlipaClip remains the immediate priority; other feature work is paused while its automation is completed.
 - Strengthened Studio layer selection: a drawing step is accepted only when the requested numbered layer is the sole selected numbered row in the fresh FlipaClip accessibility inventory. Duplicate rows, multiple selected layers, missing targets, stale/truncated snapshots and foreign controls fail closed.
 - Added matcher tests for the unique-selected-layer contract and wired it into both the pre-click and post-click selection checks.
-- This increment is awaiting CI. It is not live-phone validated; screenshots/accessibility behavior and actual layer placement still require a FlipaClip device session.
+- First CI attempt (Run #74) exposed a test-source placement error: the two new test methods had been appended outside the test class. Production code compiled; `compileDebugUnitTestKotlin` failed on unresolved test helpers. Corrected by moving both methods inside the class. Not live-phone validated; screenshots/accessibility behavior and actual layer placement still require a FlipaClip device session.
 - Next FlipaClip work: connect planner operations to a safe executor; distinguish and verify adding timeline frames, duplicating cels and extending exposures; improve frame navigation and post-draw visual verification. No motion-graphics scope is being added.
+
+- Run #74 failure was inspected from the GitHub job log; root cause was confined to test class braces/scope. This is being corrected before continuing.
