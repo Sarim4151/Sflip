@@ -33,7 +33,7 @@ class FlipaClipUiCatalogTest {
             clickable = false, focusable = false, actionIds = emptyList(), actionLabels = emptyList()
         )
         val snapshot = FlipaClipUiSnapshot(
-            capturedAtEpochMs = 1L, packageName = "com.vblast.flipaclip",
+            capturedAtEpochMs = System.currentTimeMillis(), packageName = "com.vblast.flipaclip",
             controls = listOf(interactive, unknown), visitedNodeCount = 2, truncated = false
         )
 
@@ -55,7 +55,7 @@ class FlipaClipUiCatalogTest {
             actionLabels = listOf("click")
         )
         fun snapshot(control: FlipaClipControlDescriptor) = FlipaClipUiSnapshot(
-            capturedAtEpochMs = 1L, packageName = "com.vblast.flipaclip",
+            capturedAtEpochMs = System.currentTimeMillis(), packageName = "com.vblast.flipaclip",
             controls = listOf(control), visitedNodeCount = 1, truncated = false
         )
 
@@ -77,7 +77,7 @@ class FlipaClipUiCatalogTest {
             password = false, multiline = false, actionIds = listOf(AccessibilityActionClick),
             actionLabels = listOf("click")
         )
-        val snapshot = FlipaClipUiSnapshot(1L, "com.vblast.flipaclip", listOf(control), 1, false)
+        val snapshot = FlipaClipUiSnapshot(System.currentTimeMillis(), "com.vblast.flipaclip", listOf(control), 1, false)
 
         assertEquals(control, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "soft pencil"))
         assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "marker"))
@@ -86,7 +86,7 @@ class FlipaClipUiCatalogTest {
     @Test
     fun moreToolsMatcherRequiresUniqueEnabledLiveToolItem() {
         val smudge = control("smudge", "Smudge", true, true)
-        val snapshot = FlipaClipUiSnapshot(1L, "com.vblast.flipaclip", listOf(smudge), 1, false)
+        val snapshot = FlipaClipUiSnapshot(System.currentTimeMillis(), "com.vblast.flipaclip", listOf(smudge), 1, false)
         assertEquals(smudge, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge"))
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "blur"))
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(
@@ -108,13 +108,37 @@ class FlipaClipUiCatalogTest {
             resourceId = "com.vblast.flipaclip:id/more_tools"
         )
         val snapshot = FlipaClipUiSnapshot(
-            1L, "com.vblast.flipaclip", listOf(smudgeA, smudgeB, toggle), 3, false
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(smudgeA, smudgeB, toggle), 3, false
         )
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge"))
         assertEquals(toggle, FlipaClipMoreToolsMatcher.findToggle(snapshot))
         assertEquals(null, FlipaClipMoreToolsMatcher.findToggle(
             snapshot.copy(controls = listOf(toggle.copy(enabled = false)))
         ))
+    }
+
+
+    @Test
+    fun allActionMatchersRejectStaleTruncatedAndForeignPackageSnapshots() {
+        val now = 10_000L
+        val valid = control("smudge", "Smudge", true, true)
+        val stale = FlipaClipUiSnapshot(now - 2_001L, "com.vblast.flipaclip", listOf(valid), 1, false)
+        val truncated = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", listOf(valid), 1, true)
+        val foreign = FlipaClipUiSnapshot(now, "other.package", listOf(valid), 1, false)
+
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(stale, "smudge", now))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToggle(truncated, now))
+        assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(foreign, "smudge", now))
+    }
+
+    @Test
+    fun actionMatchersRejectDuplicateNodesEvenWhenBoundsAreIdentical() {
+        val now = System.currentTimeMillis()
+        val first = control("smudge-a", "Smudge", true, true)
+        val duplicate = control("smudge-b", "Smudge Tool", true, true).copy(bounds = first.bounds)
+        val snapshot = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", listOf(first, duplicate), 2, false)
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge", now))
+        assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "smudge", now))
     }
 
     private fun control(

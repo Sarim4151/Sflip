@@ -18,8 +18,12 @@ class FlipaClipEditorLayoutProfileTest {
         password = false, multiline = false, actionIds = listOf(16), actionLabels = listOf("click")
     )
 
-    private fun snapshot(vararg controls: FlipaClipControlDescriptor) =
-        FlipaClipUiSnapshot(1L, "com.vblast.flipaclip", controls.toList(), controls.size, false)
+    private fun snapshot(
+        vararg controls: FlipaClipControlDescriptor,
+        capturedAtEpochMs: Long = System.currentTimeMillis(),
+        packageName: String = "com.vblast.flipaclip",
+        truncated: Boolean = false
+    ) = FlipaClipUiSnapshot(capturedAtEpochMs, packageName, controls.toList(), controls.size, truncated)
 
     @Test fun createsDistinctProfilesWithoutInventingCoordinates() {
         val studio = FlipaClipEditorLayoutProfile.forMode("Studio")
@@ -51,6 +55,22 @@ class FlipaClipEditorLayoutProfileTest {
         val disabled = control("Brush").copy(enabled = false)
         assertNull(FlipaClipEditorLayoutProfile.forMode("Studio")
             .resolve(FlipaClipControlRole.BRUSH, snapshot(disabled)))
+    }
+
+
+    @Test fun rejectsStaleTruncatedForeignAndDuplicateSameBoundsSnapshots() {
+        val now = 10_000L
+        val brush = control("Brush")
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        assertNull(profile.resolve(FlipaClipControlRole.BRUSH,
+            snapshot(brush, capturedAtEpochMs = now - 2_001L), nowEpochMs = now))
+        assertNull(profile.resolve(FlipaClipControlRole.BRUSH,
+            snapshot(brush, capturedAtEpochMs = now, truncated = true), nowEpochMs = now))
+        assertNull(profile.resolve(FlipaClipControlRole.BRUSH,
+            snapshot(brush, capturedAtEpochMs = now, packageName = "other.package"), nowEpochMs = now))
+        val duplicate = brush.copy(key = "duplicate-brush")
+        assertNull(profile.resolve(FlipaClipControlRole.BRUSH,
+            snapshot(brush, duplicate, capturedAtEpochMs = now), nowEpochMs = now))
     }
 
     @Test fun rejectsPartialLabelMatchesRatherThanGuessing() {

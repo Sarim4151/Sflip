@@ -35,16 +35,21 @@ data class FlipaClipEditorLayoutProfile(
      */
     fun resolve(
         role: FlipaClipControlRole,
-        snapshot: FlipaClipUiSnapshot
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
     ): FlipaClipResolvedControl? {
         if (mode == FlipaClipEditorMode.UNKNOWN || role !in supportedRoles) return null
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
         val aliases = aliasesFor(role)
         if (aliases.isEmpty()) return null
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
         val matches = snapshot.controls.filter { control ->
-            control.enabled &&
-                (control.clickable || control.actionIds.isNotEmpty()) &&
+            control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                control.enabled && click in control.actionIds &&
                 normalize(control.label) in aliases
-        }.distinctBy { it.bounds }
+        }
+        // Never collapse duplicate nodes by bounds; ambiguity must remain visible.
         val descriptor = matches.singleOrNull() ?: return null
         return FlipaClipResolvedControl(role, descriptor)
     }

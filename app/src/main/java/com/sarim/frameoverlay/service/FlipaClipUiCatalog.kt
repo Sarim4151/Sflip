@@ -63,6 +63,27 @@ data class FlipaClipUiSnapshot(
     val unknownControlCount: Int get() = controls.count { it.kind == FlipaClipControlKind.UNKNOWN }
 }
 
+/**
+ * Validates the age and origin of a FlipaClip accessibility observation.
+ * UI descriptors are short-lived observations; never reuse them after the screen may have changed.
+ */
+object FlipaClipUiSnapshotGuard {
+    const val MAX_AGE_MS = 2_000L
+    const val FLIPACLIP_PACKAGE = "com.vblast.flipaclip"
+
+    fun isFreshFlipaClip(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = MAX_AGE_MS
+    ): Boolean {
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
+        if (nowEpochMs <= 0L || maxAgeMs < 0L) return false
+        val capturedAt = snapshot.capturedAtEpochMs
+        return capturedAt > 0L && capturedAt <= nowEpochMs &&
+            nowEpochMs - capturedAt <= maxAgeMs
+    }
+}
+
 /** Traverses visible controls, menus and nested option panels without executing actions. */
 object FlipaClipUiCatalog {
     private const val MAX_NODES = 12_000
@@ -215,27 +236,41 @@ object FlipaClipUiCatalog {
  * Ambiguous matches are rejected instead of guessing a screen coordinate.
  */
 object FlipaClipMoreToolsMatcher {
-    fun findToolItem(snapshot: FlipaClipUiSnapshot, expectedLabel: String): FlipaClipControlDescriptor? {
+    fun findToolItem(
+        snapshot: FlipaClipUiSnapshot,
+        expectedLabel: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
         val requested = normalize(expectedLabel)
         if (requested.length < 3) return null
+        val click = AccessibilityNodeInfo.ACTION_CLICK
         return snapshot.controls.asSequence()
             .filter { control ->
-                control.enabled && (control.clickable || control.actionIds.isNotEmpty()) &&
+                control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    control.enabled && click in control.actionIds &&
                     normalize(control.label).contains(requested)
             }
-            .distinctBy { it.bounds }
             .singleOrNull()
     }
 
-    fun findToggle(snapshot: FlipaClipUiSnapshot): FlipaClipControlDescriptor? =
-        snapshot.controls.asSequence()
+    fun findToggle(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
+        val click = AccessibilityNodeInfo.ACTION_CLICK
+        return snapshot.controls.asSequence()
             .filter { control ->
-                control.enabled && (control.clickable || control.actionIds.isNotEmpty()) &&
+                control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    control.enabled && click in control.actionIds &&
                     (normalize(control.label).contains("moretools") ||
                         normalize(control.resourceId.orEmpty()).contains("moretools"))
             }
-            .distinctBy { it.bounds }
             .singleOrNull()
+    }
 
     private fun normalize(value: String): String =
         value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
@@ -246,14 +281,22 @@ object FlipaClipMoreToolsMatcher {
  * and actionable in FlipaClip's live accessibility hierarchy.
  */
 object FlipaClipToolOptionMatcher {
-    fun findEnabledOption(snapshot: FlipaClipUiSnapshot, requestedLabel: String): FlipaClipControlDescriptor? {
+    fun findEnabledOption(
+        snapshot: FlipaClipUiSnapshot,
+        requestedLabel: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
         val requested = normalize(requestedLabel)
         if (requested.length < 3) return null
-        return snapshot.controls.firstOrNull { control ->
+        val click = AccessibilityNodeInfo.ACTION_CLICK
+        return snapshot.controls.asSequence().filter { control ->
             val actual = normalize(control.label)
-            control.enabled && (control.clickable || control.actionIds.isNotEmpty()) &&
+            control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                control.enabled && click in control.actionIds &&
                 actual.isNotEmpty() && (actual == requested || actual.contains(requested))
-        }
+        }.singleOrNull()
     }
 
     private fun normalize(value: String): String =

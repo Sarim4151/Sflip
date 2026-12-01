@@ -4,8 +4,8 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified baseline commit:** `6705904501b8686d72fa6f4222f6f6072ee74b2b`  
-**CI:** workflow run #58 (`46725764870`) passed all steps. The test report contains 1,142 tests, 0 failures, 0 errors and 0 skipped. The raw APK is 149,807,202 bytes (142.87 MiB), independently confirmed inside the uploaded APK artifact; the 800 MiB size gate passed. The APK and test-report artifacts are present.
+**Latest fully verified baseline commit:** `6a8930b449ba97311956bcf607730a1b18a737f2`  
+**CI:** workflow run #59 (`46726341817`) passed all steps. The test report contains 1,142 tests, 0 failures, 0 errors and 0 skipped. The raw APK is 149,807,202 bytes (142.87 MiB), independently confirmed inside the uploaded APK artifact; the 800 MiB size gate passed. The APK and test-report artifacts are present. The next source change centralizes the two-second freshness and ambiguity checks across all FlipaClip action matchers and awaits CI.
 
 ## Read this first in a new chat
 
@@ -52,7 +52,8 @@ The user values genuinely appealing anime-quality artwork, expressive faces/hair
 - `AutoDrawAccessibilityService`: checks package and fresh Studio mode before drawing, rechecks before strokes/fills, cancels on rejected/cancelled gestures, supports safe pause boundaries, More Tools and Brush/Bucket option-panel behavior.
 - Brush/Bucket settings behavior: double-tap the same parent tool to open options, choose a verified option, tap that same parent again to close, verify closure, then draw. This is not the More Tools menu.
 - `FlipaClipHybridWorkflowPlanner`: planning-only workflow separates Classic layer setup, layer inventory, adding timeline frames, Studio transition, timeline capacity, drawing cels and extending/verifying exposure. Duration × FPS is rounded up and overflow-safe. The planner itself does not perform UI side effects.
-- `FlipaClipLayerRowMatcher`: resolves exact numbered layer labels only from a FlipaClip snapshot no older than 2 seconds; rejects zero/future timestamps, stale/truncated snapshots, wrong package, disabled/non-actionable rows, duplicate matches (even when bounds coincide) and missing rows. Selection is only accepted when accessibility selected/checked state is exposed. This hardening passed run #58 and its regression tests.
+- `FlipaClipUiSnapshotGuard`: shared two-second freshness/origin check for FlipaClip-only, non-truncated snapshots; rejects zero/future timestamps and invalid age parameters.
+- `FlipaClipLayerRowMatcher`, `FlipaClipEditorLayoutProfile`, `FlipaClipMoreToolsMatcher` and `FlipaClipToolOptionMatcher`: the current change applies the shared guard, requires enabled click actions and rejects ambiguous duplicate matches even when bounds coincide. The matcher-wide hardening is covered by new unit tests and awaits CI.
 - Commit `587ac75` replaces fixed-coordinate two-layer setup/selection with a Classic → ensure layer → Studio sequence and live action/state checks. Failed or uncertain steps cancel the drawing queue. This path is a first integration, not yet verified against a real FlipaClip device session; actual current UI may expose custom-drawn controls without accessibility labels. If so, improve perception and user-assisted calibration rather than reverting to blind coordinates.
 - Legacy drawing model remains limited to BACKGROUND/FOREGROUND semantic roles and two-layer generation. It is not yet an arbitrary user-defined layer/cel model. Do not claim arbitrary-layer native generation exists.
 
@@ -78,6 +79,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 - Commit `587ac75` replaced fixed-coordinate FlipaClip layer taps with live verified controls. Run #56 (`46723903851`) succeeded: checkout, JDK, SDK, Gradle, `verify`, APK assembly and both artifact uploads all passed. CI log confirms `BUILD SUCCESSFUL`. Artifact archive size 57,955,388 bytes; do not mistake archive size for raw APK size.
 - Run #57 (`46724781990`) for commit `1308b29075997be5bbd5fb729aa674493b909c85` succeeded. All job steps passed, including the 800 MiB gate and both artifact uploads. The report ZIP contains 1,139 tests across the included test suites: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB).
 - Run #58 (`46725764870`) for commit `6705904501b8686d72fa6f4222f6f6072ee74b2b` succeeded. All steps passed, including tests/build, the 800 MiB gate and both artifact uploads. The report ZIP contains 1,142 tests: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB). The layer matcher now enforces a 2-second snapshot age and fails closed on duplicate matches.
+- Run #59 (`46726341817`) for commit `6a8930b449ba97311956bcf607730a1b18a737f2` succeeded. This documentation checkpoint also passed the complete build, 1,142-test suite, 800 MiB APK gate and both artifact uploads; raw APK size was 149,807,202 bytes (142.87 MiB).
 
 ## APK size policy
 
