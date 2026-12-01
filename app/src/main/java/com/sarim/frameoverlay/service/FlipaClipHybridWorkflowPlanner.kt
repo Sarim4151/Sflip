@@ -20,6 +20,15 @@ sealed interface FlipaClipWorkflowOperation {
 data class FlipaClipWorkflowPlan(val requiredFrameCount: Int, val operations: List<FlipaClipWorkflowOperation>)
 sealed interface FlipaClipPlanResult { data class Success(val plan: FlipaClipWorkflowPlan) : FlipaClipPlanResult; data class Invalid(val reasons: List<String>) : FlipaClipPlanResult }
 object FlipaClipHybridWorkflowPlanner {
+ private fun frameCount(durationMs: Long, fps: Int): Int {
+  if (durationMs <= 0L || fps !in 1..30) return 0
+  // Split seconds and remainder to avoid overflowing durationMs * fps.
+  val wholeSeconds = durationMs / 1000L
+  val remainingMs = durationMs % 1000L
+  val wholeFrames = wholeSeconds * fps.toLong()
+  val partialFrames = (remainingMs * fps.toLong() + 999L) / 1000L
+  return (wholeFrames + partialFrames).coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+ }
  fun plan(scene: FlipaClipSceneSpec, existingFrameCount: Int): FlipaClipPlanResult {
   val errors = mutableListOf<String>()
   if (scene.durationMs <= 0L) errors += "Scene duration must be positive."
@@ -30,7 +39,7 @@ object FlipaClipHybridWorkflowPlanner {
   if (ids.any(String::isBlank)) errors += "Layer IDs must not be blank."
   if (ids.distinct().size != ids.size) errors += "Layer IDs must be unique."
   if (scene.layers.any { it.name.isBlank() }) errors += "Layer names must not be blank."
-  val required = if (scene.durationMs > 0L && scene.fps in 1..30) (((scene.durationMs * scene.fps + 999L) / 1000L).coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong())).toInt() else 0
+  val required = frameCount(scene.durationMs, scene.fps)
   val known = ids.toSet()
   scene.cels.forEachIndexed { i, cel ->
    if (cel.layerId !in known) errors += "Cel $i refers to an unknown layer."
