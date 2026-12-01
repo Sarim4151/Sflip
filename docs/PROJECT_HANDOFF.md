@@ -202,3 +202,5 @@ After each cohesive source commit:
 - Next FlipaClip work: connect planner operations to a safe executor; distinguish and verify adding timeline frames, duplicating cels and extending exposures; improve frame navigation and post-draw visual verification. No motion-graphics scope is being added.
 
 - Run #74 failure was inspected from the GitHub job log; root cause was confined to test class braces/scope. This is being corrected before continuing.
+
+- Run #75 caught a malformed test-file splice: duplicated test methods remained outside the class. The test file is now being rebuilt from the known-good class body with each new method included exactly once; no production code change is implicated by these test compilation errors.
