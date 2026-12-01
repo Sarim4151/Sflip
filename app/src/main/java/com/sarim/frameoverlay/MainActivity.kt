@@ -79,6 +79,7 @@ import com.sarim.frameoverlay.parser.ScriptSceneGenerator
 import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
 import com.sarim.frameoverlay.service.OverlayService
 import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
+import com.sarim.frameoverlay.service.FlipaClipVisualTextDetection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -108,6 +109,7 @@ private fun MainAppScreen() {
     var uiSnapshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestUiSnapshot) }
     var uiScreenshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestFlipaClipScreenshot) }
     var screenshotCapturedAt by remember { mutableStateOf(AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs) }
+    var visualTextDetections by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualTextDetections) }
 
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
     var previewIndex by remember { mutableIntStateOf(0) }
@@ -171,6 +173,7 @@ private fun MainAppScreen() {
                     ?: AutoDrawAccessibilityService.latestUiSnapshot
                 uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
                 screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
+                visualTextDetections = AutoDrawAccessibilityService.latestVisualTextDetections
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -417,11 +420,13 @@ private fun MainAppScreen() {
                             accessibilityEnabled = hasAccessibility,
                             screenshot = uiScreenshot,
                             screenshotCapturedAtEpochMs = screenshotCapturedAt,
+                            visualTextDetections = visualTextDetections,
                             onRefresh = {
                                 uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
                                     ?: AutoDrawAccessibilityService.latestUiSnapshot
                                 uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
                                 screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
+                                visualTextDetections = AutoDrawAccessibilityService.latestVisualTextDetections
                             }
                         )
                         Card(modifier = Modifier.fillMaxWidth()) {

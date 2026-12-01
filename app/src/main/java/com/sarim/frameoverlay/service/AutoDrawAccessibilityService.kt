@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Bitmap
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
@@ -44,6 +47,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         @Volatile
         var latestScreenshotCapturedAtEpochMs: Long? = null
             private set
+
+        @Volatile
+        var latestVisualTextDetections: List<FlipaClipVisualTextDetection> = emptyList()
+            private set
     }
 
     private sealed interface DrawStep {
@@ -61,6 +68,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private val catalogRefresh = Runnable { refreshUiCatalog() }
     private val visualCapture = Runnable { captureFlipaClipDisplay() }
     private var lastScreenshotRequestAtMs = 0L
+    private var textRecognizer: com.google.mlkit.vision.text.TextRecognizer? = null
     @Volatile private var isCancelled = false
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
@@ -80,6 +88,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         latestFlipaClipScreenshot?.recycle()
         latestFlipaClipScreenshot = null
         latestScreenshotCapturedAtEpochMs = null
+        latestVisualTextDetections = emptyList()
+        textRecognizer?.close()
+        textRecognizer = null
         return super.onUnbind(intent)
     }
 
@@ -134,6 +145,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         val previous = latestFlipaClipScreenshot
                         latestFlipaClipScreenshot = diagnosticCopy
                         latestScreenshotCapturedAtEpochMs = System.currentTimeMillis()
+                        analyzeScreenshotText(diagnosticCopy)
                         if (previous != null && previous !== diagnosticCopy && !previous.isRecycled) previous.recycle()
                     } catch (_: RuntimeException) {
                         // Screenshot capture is best-effort; secure/unsupported surfaces
@@ -152,6 +164,49 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             // API/device restrictions are expected on some displays.
         }
     }
+    /**
+     * Runs bundled, on-device OCR on a private bitmap copy. Results remain read-only:
+     * OCR text is shown with screenshot-pixel bounds and a heuristic quality score,
+     * never converted into taps or automatic control actions.
+     */
+    private fun analyzeScreenshotText(bitmap: Bitmap) {
+        val analysisBitmap = try {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } catch (_: RuntimeException) {
+            return
+        } ?: return
+        val recognizer = textRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            .also { textRecognizer = it }
+        try {
+            recognizer.process(InputImage.fromBitmap(analysisBitmap, 0))
+                .addOnSuccessListener(mainExecutor) { result ->
+                    val detections = result.textBlocks.flatMap { block ->
+                        block.lines.mapNotNull { line ->
+                            val text = line.text.trim().take(100)
+                            val box = line.boundingBox ?: return@mapNotNull null
+                            if (text.isBlank() || box.width() <= 0 || box.height() <= 0) return@mapNotNull null
+                            val bounds = IntRect(box.left, box.top, box.right, box.bottom)
+                            FlipaClipVisualTextDetection(
+                                text = text,
+                                bounds = bounds,
+                                category = FlipaClipVisualTextHeuristics.category(text),
+                                qualityScore = FlipaClipVisualTextHeuristics.qualityScore(text, bounds)
+                            )
+                        }
+                    }.sortedWith(compareBy<FlipaClipVisualTextDetection> { it.bounds.top }.thenBy { it.bounds.left })
+                    latestVisualTextDetections = detections
+                }
+                .addOnFailureListener(mainExecutor) {
+                    // Keep the last successful OCR result; accessibility scanning continues.
+                }
+                .addOnCompleteListener {
+                    if (!analysisBitmap.isRecycled) analysisBitmap.recycle()
+                }
+        } catch (_: RuntimeException) {
+            if (!analysisBitmap.isRecycled) analysisBitmap.recycle()
+        }
+    }
+
     /** Re-resolves a discovered control immediately before performing its advertised action. */
     fun performDetectedAction(controlKey: String, actionId: Int): Boolean {
         val snapshot = refreshUiCatalog()

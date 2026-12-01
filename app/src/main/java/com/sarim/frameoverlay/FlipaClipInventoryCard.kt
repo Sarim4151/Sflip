@@ -18,14 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import android.graphics.Bitmap
 import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
+import com.sarim.frameoverlay.service.FlipaClipVisualTextDetection
 
-/** Read-only diagnostics for the live accessibility hierarchy exposed by FlipaClip. */
+/** Read-only diagnostics for accessibility nodes and OCR evidence from FlipaClip. */
 @Composable
 fun FlipaClipInventoryCard(
     snapshot: FlipaClipUiSnapshot?,
     accessibilityEnabled: Boolean,
     screenshot: Bitmap?,
     screenshotCapturedAtEpochMs: Long?,
+    visualTextDetections: List<FlipaClipVisualTextDetection>,
     onRefresh: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -35,8 +37,7 @@ fun FlipaClipInventoryCard(
         ) {
             Text("3. Live FlipaClip Control Inventory", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Lists controls and visible containers FlipaClip exposes to Android accessibility. " +
-                    "Unlabelled entries are retained; custom-drawn canvas icons may still be absent.",
+                "Accessibility inventory plus on-device OCR of visible screenshot text. OCR entries are evidence only; they are not clickable controls.",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -55,6 +56,23 @@ fun FlipaClipInventoryCard(
             } else {
                 Text("Visual fallback capture: waiting for a FlipaClip UI event (Android 11+).")
             }
+            Text("OCR text detections: ${visualTextDetections.size}", style = MaterialTheme.typography.titleSmall)
+            if (visualTextDetections.isEmpty()) {
+                Text("No readable UI text detected yet. Icon-only canvas controls are not recognized by OCR.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                visualTextDetections.take(40).forEachIndexed { index, detection ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("${index + 1}. ${detection.text} · ${detection.category}", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Screenshot px ${detection.bounds.left},${detection.bounds.top}–${detection.bounds.right},${detection.bounds.bottom} · heuristic score ${(detection.qualityScore * 100).toInt()}% · read-only",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                if (visualTextDetections.size > 40) {
+                    Text("Showing first 40 of ${visualTextDetections.size} OCR detections.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             if (snapshot == null) {
                 Text("No scan captured yet. Enable the service, return here, then refresh.")
             } else {
@@ -64,8 +82,7 @@ fun FlipaClipInventoryCard(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Window package: ${snapshot.packageName ?: "unknown"} · " +
-                        "Captured: ${snapshot.capturedAtEpochMs}",
+                    "Window package: ${snapshot.packageName ?: "unknown"} · Captured: ${snapshot.capturedAtEpochMs}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (snapshot.truncated) {
@@ -73,14 +90,8 @@ fun FlipaClipInventoryCard(
                 }
                 snapshot.controls.take(80).forEachIndexed { index, control ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "${index + 1}. ${control.label} · ${control.kind}",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            "${control.className ?: "no class"} · ${control.resourceId ?: "no resource id"}",
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        Text("${index + 1}. ${control.label} · ${control.kind}", style = MaterialTheme.typography.bodyMedium)
+                        Text("${control.className ?: "no class"} · ${control.resourceId ?: "no resource id"}", style = MaterialTheme.typography.labelSmall)
                         Text(
                             "Bounds ${control.bounds.left},${control.bounds.top}–${control.bounds.right},${control.bounds.bottom} · " +
                                 "enabled=${control.enabled}, visible, click=${control.clickable}, selected=${control.selected}, focused=${control.focused}",
