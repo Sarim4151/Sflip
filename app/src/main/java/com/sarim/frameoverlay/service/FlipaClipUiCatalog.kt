@@ -266,6 +266,42 @@ object FlipaClipColorPickerStateMatcher {
 }
 
 /**
+ * Confirms the color picker has returned to the same actionable editor controls
+ * observed before opening it. Missing picker labels alone are never treated as
+ * proof of closure.
+ */
+object FlipaClipColorPickerTransitionMatcher {
+    fun hasReturnedToBaseline(
+        baseline: FlipaClipUiSnapshot,
+        current: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline, nowEpochMs) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(current, nowEpochMs) ||
+            FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(current, nowEpochMs) ||
+            FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(baseline, nowEpochMs)
+        ) return false
+
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val baselineColor = profile.resolve(FlipaClipControlRole.COLOR, baseline, nowEpochMs)?.descriptor
+            ?: return false
+        val currentColor = profile.resolve(FlipaClipControlRole.COLOR, current, nowEpochMs)?.descriptor
+            ?: return false
+        val baselineBrush = profile.resolve(FlipaClipControlRole.BRUSH, baseline, nowEpochMs)?.descriptor
+            ?: return false
+        val currentBrush = profile.resolve(FlipaClipControlRole.BRUSH, current, nowEpochMs)?.descriptor
+            ?: return false
+
+        fun sameControl(before: FlipaClipControlDescriptor, after: FlipaClipControlDescriptor): Boolean =
+            before.key == after.key && before.bounds == after.bounds &&
+                before.actionIds == after.actionIds && before.enabled && after.enabled
+
+        return sameControl(baselineColor, currentColor) &&
+            sameControl(baselineBrush, currentBrush)
+    }
+}
+
+/**
  * Resolves palette swatches by explicit semantic names only.
  *
  * Screenshot color similarity and OCR may help an operator inspect candidates, but

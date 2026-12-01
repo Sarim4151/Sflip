@@ -187,6 +187,74 @@ class FlipaClipUiCatalogTest {
     }
 
     @Test
+    fun colorPickerTransitionRequiresEditorControlsToReturnToBaseline() {
+        val now = System.currentTimeMillis()
+        val color = control("color", "Color", true, true)
+        val brush = control("brush", "Brush", true, true)
+        val baseline = FlipaClipUiSnapshot(
+            now, "com.vblast.flipaclip", listOf(color, brush), 2, false
+        )
+        val returned = baseline.copy(capturedAtEpochMs = now + 1L)
+        assertTrue(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, returned, now + 1L
+        ))
+
+        val stillOpen = returned.copy(controls = listOf(
+            color, brush, control("wheel", "Color Wheel", true, true),
+            control("presets", "Presets", true, true)
+        ))
+        assertFalse(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, stillOpen, now + 1L
+        ))
+    }
+
+    @Test
+    fun colorPickerTransitionRejectsChangedOrMissingEditorControls() {
+        val now = System.currentTimeMillis()
+        val baseline = FlipaClipUiSnapshot(
+            now, "com.vblast.flipaclip",
+            listOf(control("color", "Color", true, true), control("brush", "Brush", true, true)),
+            2, false
+        )
+        val changedColor = baseline.copy(
+            capturedAtEpochMs = now + 1L,
+            controls = listOf(control("color-new", "Color", true, true), control("brush", "Brush", true, true))
+        )
+        val missingBrush = baseline.copy(
+            capturedAtEpochMs = now + 1L,
+            controls = listOf(control("color", "Color", true, true))
+        )
+        assertFalse(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, changedColor, now + 1L
+        ))
+        assertFalse(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, missingBrush, now + 1L
+        ))
+    }
+
+    @Test
+    fun colorPickerTransitionRejectsStaleTruncatedAndForeignSnapshots() {
+        val now = 50_000L
+        val controls = listOf(
+            control("color", "Color", true, true),
+            control("brush", "Brush", true, true)
+        )
+        val baseline = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", controls, 2, false)
+        val stale = baseline.copy(capturedAtEpochMs = now - 2_001L)
+        val truncated = baseline.copy(capturedAtEpochMs = now, truncated = true)
+        val foreign = baseline.copy(capturedAtEpochMs = now, packageName = "other.package")
+        assertFalse(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, stale, now
+        ))
+        assertFalse(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, truncated, now
+        ))
+        assertFalse(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+            baseline, foreign, now
+        ))
+    }
+
+    @Test
     fun paletteMatcherResolvesOnlyUniqueFreshEnabledSemanticSwatches() {
         val black = control("palette-black", "Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
         val snapshot = FlipaClipUiSnapshot(

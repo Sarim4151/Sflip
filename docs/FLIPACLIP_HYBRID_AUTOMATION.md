@@ -51,3 +51,9 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - The current automation only recognizes a picker as open when a fresh, non-truncated FlipaClip accessibility snapshot contains two distinct controls: one primary marker (Color Picker, Color Wheel or Eye Dropper) and a second supporting marker (Presets, Color Wheel or Eye Dropper).
 - This is positive-only evidence. Missing labels do not prove the picker is closed. No assumption is made that a hex input exists in every app version. OCR/icon recognition may nominate candidates for inspection but cannot authorize actions.
 - Source: https://flipaclip.userecho.com/knowledge-bases/3/articles/341-color-picker and https://support.flipaclip.com/article/81-flipaclip-brush-settings
+
+
+## Verified color-selection executor
+- `SelectColor` now attempts a semantic sequence instead of unconditionally cancelling: capture a fresh Studio baseline with unique Color and Brush controls; activate the Color control; require positive open-picker evidence; select one unique enabled semantic swatch; verify its selected/checked state; then verify the editor controls return to their baseline identities.
+- If the picker remains positively identified after swatch selection, the executor may close it only through the live semantic Color control and must verify baseline restoration. If the picker state, swatch, selection state, or restoration cannot be proven, the drawing queue is cancelled. There are no color-picker coordinates, OCR-authorized taps, or assumptions about hexadecimal input.
+- This path is unit-tested but not live-device validated. Accessibility labels and selection semantics may differ by FlipaClip version; failure remains safe and visible rather than drawing with an unknown color.

@@ -613,13 +613,21 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }, 130L)
             }
             is DrawStep.SelectColor -> {
-                // Custom-drawn palette swatches are not safe to select by calibrated points.
-                // Pause until the palette exposes a unique, actionable semantic control.
                 if (activeColor == step.role) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                } else {
+                } else if (activeTool != step.tool) {
                     isCancelled = true
                     finishDrawing(onFinished)
+                } else {
+                    selectColorLive(step.role, config.toolSwitchDelayMs) { selected ->
+                        if (selected) {
+                            activeColor = step.role
+                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                        } else {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        }
+                    }
                 }
             }
             is DrawStep.DrawStroke -> {
@@ -779,6 +787,62 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }, configSafeDelay())
         }
         inspectPanel()
+    }
+
+    /**
+     * Changes color only through a verified accessibility sequence:
+     * open picker -> observe picker -> select unique named swatch -> verify selection
+     * -> observe automatic dismissal or close via the semantic Color control ->
+     * verify the original Color and Brush controls have returned.
+     */
+    private fun selectColorLive(role: ColorRole, delayMs: Long, onResult: (Boolean) -> Unit) {
+        if (detectCurrentEditorMode() != "Studio") { onResult(false); return }
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val baseline = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline) ||
+            FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(baseline)
+        ) { onResult(false); return }
+        val baselineColor = profile.resolve(FlipaClipControlRole.COLOR, baseline)?.descriptor
+        val baselineBrush = profile.resolve(FlipaClipControlRole.BRUSH, baseline)?.descriptor
+        if (baselineColor == null || baselineBrush == null) { onResult(false); return }
+
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in baselineColor.actionIds || !performDetectedAction(baselineColor.key, click)) {
+            onResult(false); return
+        }
+        handler.postDelayed({
+            val opened = refreshUiCatalog()
+            if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(opened)) {
+                onResult(false); return@postDelayed
+            }
+            val swatch = FlipaClipPaletteColorMatcher.findSwatch(opened, role)
+            if (swatch == null || !performDetectedAction(swatch.key, click)) {
+                onResult(false); return@postDelayed
+            }
+            handler.postDelayed({
+                val afterSelection = refreshUiCatalog()
+                if (!FlipaClipPaletteColorMatcher.isSelected(afterSelection, role)) {
+                    onResult(false); return@postDelayed
+                }
+                if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(afterSelection)) {
+                    onResult(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+                        baseline, afterSelection
+                    ))
+                    return@postDelayed
+                }
+
+                val closeControl = profile.resolve(FlipaClipControlRole.COLOR, afterSelection)?.descriptor
+                if (closeControl == null || click !in closeControl.actionIds ||
+                    !performDetectedAction(closeControl.key, click)
+                ) { onResult(false); return@postDelayed }
+                handler.postDelayed({
+                    val closed = refreshUiCatalog()
+                    onResult(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+                        baseline, closed
+                    ))
+                }, delayMs.coerceAtLeast(120L))
+            }, 180L)
+        }, delayMs.coerceAtLeast(180L))
     }
 
     private fun selectStudioLayerLive(layerIndex: Int, onResult: (Boolean) -> Unit) {

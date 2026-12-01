@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `a16fd9a81169e66cbc5500f3126943be50718dcf` (run #65 succeeded; 1,151 tests across 288 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `2939392b84c4105234e28a98eb964878d9d013a7` (run #66 succeeded; 1,154 tests across 288 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -92,7 +92,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 ## Roadmap and next actions
 
 1. **Verify the current main HEAD and latest CI** before every editing session; this handoff may become stale.
-2. Palette matcher groundwork: semantic swatch discovery rejects ambiguous, stale, disabled, foreign, or non-actionable candidates. `FlipaClipColorPickerStateMatcher` positively identifies an open picker only from two distinct semantic accessibility controls. It does not infer closed state from missing labels. Next, connect this state evidence to a guarded color-box open action and user-assisted calibration when custom controls are not exposed.
+2. Semantic color executor now opens the picker only through a unique live Color control, requires positive picker evidence, selects a unique named swatch, verifies selected/checked state, and verifies restoration of the original Color/Brush controls. It fails closed when any evidence is unavailable; unit tests do not substitute for live-device validation.
 3. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. Support arbitrary requested layers (within FlipaClip's free/Plus limits), layer order/visibility/lock/name where exposed, dynamic timeline capacity, frame additions, cel holds, duplication/groups and state verification. No fixed coordinates.
 5. Preserve active layer and project identity through Classic/Studio transitions; transition only at safe pause boundaries.
 6. Expand FlipaClip drawing quality pipeline: detailed character design, brush/stabilizer/fill/color configuration, layers, frame navigation, onion skin, screenshot-based post-draw verification and retry/repair. Do not claim visual quality without inspecting output.
@@ -133,3 +133,10 @@ After each cohesive source commit:
 - Added tests for wheel+presets, wheel+eyedropper, a lone toolbar Color button, a lone Presets label, combined single-control labels, stale/truncated snapshots and foreign packages.
 - Official picker docs describe a color wheel, eyedropper, presets and custom presets. No universal hexadecimal text input is assumed.
 - No live-device FlipaClip accessibility snapshot has yet been captured; this remains unit-tested discovery groundwork.
+
+
+## Semantic color executor update
+- Added `FlipaClipColorPickerTransitionMatcher`: the picker is considered dismissed only when the fresh FlipaClip snapshot no longer has positive picker-open evidence and the original unique actionable Color and Brush control identities have returned unchanged. Missing picker labels alone never prove closure.
+- Wired `DrawStep.SelectColor` to a guarded executor sequence: baseline capture, semantic Color click, positive picker-open evidence, unique named swatch click, selected/checked confirmation, and verified restoration. If the picker remains open, it may be closed only through the live semantic Color control and the baseline must be restored.
+- Requires the expected active tool and Studio mode. Any ambiguity, stale/truncated/foreign snapshot, missing label, missing action, unconfirmed selection, or unverified restoration cancels the drawing queue. No coordinate taps or OCR-only actions.
+- CI run #66 for commit `2939392` passed: 1,154 tests across 288 suites, zero failures/errors/skips. This change is awaiting CI. No FlipaClip device session has been run; app-version-specific accessibility behavior remains unverified.
