@@ -401,8 +401,50 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else {
                     activeTool = step.tool
-                    tapPoint(toolPoint(step.tool, targets)) {
-                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                    val isMoreToolsSelection = step.tool == FlipaClipTool.SMUDGE || step.tool == FlipaClipTool.BLUR
+                    if (!isMoreToolsSelection) {
+                        tapPoint(toolPoint(step.tool, targets)) {
+                            handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.toolSwitchDelayMs)
+                        }
+                    } else {
+                        // Smudge and Blur live inside the More tools popover. Open it first,
+                        // then resolve the requested item from the now-visible live hierarchy.
+                        tapPoint(targets.moreToolsBtn) {
+                            handler.postDelayed({
+                                val menuRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+                                val menuSnapshot = refreshUiCatalog()
+                                val expectedLabel = if (step.tool == FlipaClipTool.SMUDGE) "smudge" else "blur"
+                                val menuItem = menuSnapshot.controls.firstOrNull {
+                                    it.enabled && (it.clickable || it.actionIds.isNotEmpty()) &&
+                                        it.label.contains(expectedLabel, ignoreCase = true)
+                                }
+                                val resolvedTargets = FlipaClipUiAutoDetector.detectAndMerge(menuRoots, targets).first
+                                val itemPoint = menuItem?.bounds?.let {
+                                    PointF((it.left + it.right) / 2f, (it.top + it.bottom) / 2f)
+                                } ?: if (step.tool == FlipaClipTool.SMUDGE) resolvedTargets.smudgeTool else resolvedTargets.blurTool
+                                tapPoint(itemPoint) {
+                                    handler.postDelayed({
+                                        // FlipaClip normally dismisses More tools after a tool
+                                        // is chosen. If the selected item is still exposed as a
+                                        // visible menu control, close the popover via its toggle.
+                                        val afterSelection = refreshUiCatalog()
+                                        val menuStillVisible = afterSelection.controls.any {
+                                            it.enabled && (it.clickable || it.actionIds.isNotEmpty()) &&
+                                                it.label.contains(expectedLabel, ignoreCase = true)
+                                        }
+                                        if (menuStillVisible) {
+                                            tapPoint(targets.moreToolsBtn) {
+                                                handler.postDelayed({
+                                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                                }, config.toolSwitchDelayMs)
+                                            }
+                                        } else {
+                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                        }
+                                    }, config.toolSwitchDelayMs + 120L)
+                                }
+                            }, config.toolSwitchDelayMs + 100L)
+                        }
                     }
                 }
             }
