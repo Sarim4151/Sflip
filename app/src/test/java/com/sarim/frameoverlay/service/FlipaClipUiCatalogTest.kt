@@ -142,6 +142,51 @@ class FlipaClipUiCatalogTest {
     }
 
     @Test
+    fun colorPickerRequiresTwoDistinctSemanticControls() {
+        val wheel = control("wheel", "Color Wheel", true, true)
+        val presets = control("presets", "Presets", true, true)
+        val open = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(wheel, presets), 2, false
+        )
+        assertTrue(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(open))
+
+        val loneColorButton = open.copy(controls = listOf(control("color", "Color", true, true)))
+        assertFalse(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(loneColorButton))
+        val lonePresets = open.copy(controls = listOf(presets))
+        assertFalse(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(lonePresets))
+    }
+
+    @Test
+    fun colorPickerEvidenceCanUseWheelAndEyedropperButNotOneCombinedControl() {
+        val wheel = control("wheel", "Color Wheel", true, true)
+        val dropper = control("dropper", "Eye Dropper", true, true)
+        val open = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(wheel, dropper), 2, false
+        )
+        assertTrue(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(open))
+
+        val combined = open.copy(controls = listOf(
+            control("combined", "Color Wheel Presets", true, true)
+        ))
+        assertFalse(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(combined))
+    }
+
+    @Test
+    fun colorPickerEvidenceRejectsStaleTruncatedAndForeignSnapshots() {
+        val now = 30_000L
+        val controls = listOf(
+            control("wheel", "Color Wheel", true, true),
+            control("presets", "Presets", true, true)
+        )
+        val stale = FlipaClipUiSnapshot(now - 2_001L, "com.vblast.flipaclip", controls, 2, false)
+        val truncated = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", controls, 2, true)
+        val foreign = FlipaClipUiSnapshot(now, "other.package", controls, 2, false)
+        assertFalse(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(stale, now))
+        assertFalse(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(truncated, now))
+        assertFalse(FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(foreign, now))
+    }
+
+    @Test
     fun paletteMatcherResolvesOnlyUniqueFreshEnabledSemanticSwatches() {
         val black = control("palette-black", "Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
         val snapshot = FlipaClipUiSnapshot(

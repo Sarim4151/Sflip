@@ -232,6 +232,40 @@ object FlipaClipUiCatalog {
 
 
 /**
+ * Positive-only evidence that FlipaClip's color picker is open.
+ *
+ * The official picker exposes a wheel plus secondary controls such as presets or
+ * the eyedropper. Require two distinct accessibility controls so a lone toolbar
+ * color button or a generic "Presets" label cannot be mistaken for the picker.
+ * Absence of these labels is NOT proof that the picker is closed.
+ */
+object FlipaClipColorPickerStateMatcher {
+    fun hasOpenPickerEvidence(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return false
+        val labeled = snapshot.controls.mapNotNull { control ->
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE) return@mapNotNull null
+            control.key to normalize("${control.label} ${control.resourceId.orEmpty()}")
+        }
+        val primary = labeled.filter { (_, value) ->
+            value.contains("colorpicker") || value.contains("colorwheel") || value.contains("eyedropper")
+        }
+        val secondary = labeled.filter { (_, value) ->
+            value.contains("presets") || value.contains("eyedropper") || value.contains("colorwheel")
+        }
+        return primary.any { first ->
+            secondary.any { second -> first.first != second.first }
+        }
+    }
+
+    private fun normalize(value: String): String =
+        value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+}
+
+/**
  * Resolves palette swatches by explicit semantic names only.
  *
  * Screenshot color similarity and OCR may help an operator inspect candidates, but

@@ -43,3 +43,11 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - A palette swatch is eligible for selection only when its exact semantic label uniquely resolves to a fresh (≤2 s), non-truncated FlipaClip accessibility node that is enabled and advertises ACTION_CLICK.
 - Ambiguous aliases, duplicate swatches, stale snapshots, foreign nodes, and focus-only evidence are rejected. A selected color is confirmed only by accessibility selected/checked state; focus alone is not proof.
 - Screenshot color similarity and OCR can suggest candidates for diagnostics or user calibration, but cannot authorize tapping a custom-drawn swatch. Until the current app exposes a verifiable open/select/close sequence, automatic color switching remains fail-closed rather than using the old calibrated swatch coordinates.
+
+
+## Documented color picker flow
+- Official FlipaClip help describes the picker as a color wheel with an eyedropper and preset colors; custom presets are added from the picker and can be cloned/edited.
+- Brush color is opened from the color-box control. Brush settings also expose the color box; do not confuse this with the separate Brush/Bucket options panel.
+- The current automation only recognizes a picker as open when a fresh, non-truncated FlipaClip accessibility snapshot contains two distinct controls: one primary marker (Color Picker, Color Wheel or Eye Dropper) and a second supporting marker (Presets, Color Wheel or Eye Dropper).
+- This is positive-only evidence. Missing labels do not prove the picker is closed. No assumption is made that a hex input exists in every app version. OCR/icon recognition may nominate candidates for inspection but cannot authorize actions.
+- Source: https://flipaclip.userecho.com/knowledge-bases/3/articles/341-color-picker and https://support.flipaclip.com/article/81-flipaclip-brush-settings
