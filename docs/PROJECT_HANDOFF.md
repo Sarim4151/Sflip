@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `bd2b55a89fd1037fafd1e63ad90ee871ce4bb312` (run #69 succeeded; 1,161 tests across 288 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `4918799aa69ea37dd5387765c4e6fbb272a077e3` (run #71 succeeded; 1,170 tests across 290 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -174,3 +174,11 @@ After each cohesive source commit:
 - Root cause: the new tests directly invoked Android's `org.json.JSONObject` from a plain local JUnit runner; Android's stub implementation throws "Method optString ... not mocked". This is a test runner setup issue. No other test failed.
 - Correction: run `FrameLoaderLayerRoutingTest` with `RobolectricTestRunner`, already present as `testImplementation(libs.robolectric)`. The fix is awaiting CI; no source change is considered verified until the full build/test workflow passes.
 - Important: the explicit multi-layer routing executor is not live-device validated. Its live Studio layer row discovery/selection and actual FlipaClip stroke placement still require a device session. Do not claim end-to-end artwork placement is proven by unit tests.
+
+
+## KinetiFrame native-editor multi-layer import (next CI gate)
+- Run #71 for commit `4918799aa69ea37dd5387765c4e6fbb272a077e3` passed: 1,170 tests across 290 suites, zero failures/errors/skips. Robolectric now runs the Sflip JSON parser tests that need Android's real JSON implementation.
+- Audit found that `KinetiFrameProjectImporter` still flattened every generated Sflip frame into one `Main Layer`, even when strokes/fills had explicit FlipaClip layer indices. This contradicted the multi-layer native-editor goal.
+- The next increment preserves explicit layer indices as separate KinetiFrame raster layers, adds a separate white Paper/background layer, writes transparent per-layer frame bitmaps through the existing 24 MiB disk-backed cache, and records sparse populated-frame sets. Layer z-order follows the explicit 1-based Sflip layer index.
+- Legacy projects without explicit indices retain the original single-main-layer import path.
+- Added Robolectric tests for independent transparent layer rendering, layer stack/z-order and sparse frame occupancy, and legacy import compatibility. This increment is awaiting CI; no live phone/editor validation is claimed.

@@ -7,6 +7,7 @@ import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.StrokeLayer
+import com.sarim.frameoverlay.model.AnimationProject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -16,6 +17,89 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class KinetiFrameProjectImporterTest {
+    @Test
+    fun explicitLayerImportKeepsIndependentTransparentLayerCels() {
+        val background = NormalizedStroke(
+            points = listOf(
+                PointF(0.2f, 0.2f), PointF(0.4f, 0.2f),
+                PointF(0.4f, 0.4f), PointF(0.2f, 0.4f), PointF(0.2f, 0.2f),
+            ),
+            layer = StrokeLayer.BACKGROUND,
+            colorRole = ColorRole.OUTLINE,
+            layerIndex = 1,
+        )
+        val character = NormalizedStroke(
+            points = listOf(
+                PointF(0.6f, 0.6f), PointF(0.8f, 0.6f),
+                PointF(0.8f, 0.8f), PointF(0.6f, 0.8f), PointF(0.6f, 0.6f),
+            ),
+            layer = StrokeLayer.FOREGROUND,
+            colorRole = ColorRole.OUTLINE,
+            layerIndex = 3,
+        )
+        val frame = AnimationFrame(
+            backgroundStrokes = listOf(background),
+            backgroundFills = listOf(FillTarget(PointF(0.3f, 0.3f), StrokeLayer.BACKGROUND, ColorRole.SKY_BG, 1)),
+            foregroundStrokes = listOf(character),
+            foregroundFills = listOf(FillTarget(PointF(0.7f, 0.7f), StrokeLayer.FOREGROUND, ColorRole.CHARACTER, 3)),
+        )
+
+        val backgroundBitmap = KinetiFrameProjectImporter.renderLayer(frame, 1, 128, 128)
+        val characterBitmap = KinetiFrameProjectImporter.renderLayer(frame, 3, 128, 128)
+        try {
+            assertEquals(Color.rgb(151, 207, 239), backgroundBitmap.getPixel(38, 38))
+            assertEquals(Color.TRANSPARENT, backgroundBitmap.getPixel(90, 90))
+            assertEquals(Color.rgb(245, 202, 158), characterBitmap.getPixel(90, 90))
+            assertEquals(Color.TRANSPARENT, characterBitmap.getPixel(38, 38))
+        } finally {
+            backgroundBitmap.recycle()
+            characterBitmap.recycle()
+        }
+    }
+
+    @Test
+    fun explicitLayerStackPreservesIndicesOrderAndSparseFrameExposure() {
+        val background = NormalizedStroke(
+            points = listOf(PointF(0.1f, 0.1f), PointF(0.4f, 0.4f)),
+            layerIndex = 1,
+        )
+        val character = NormalizedStroke(
+            points = listOf(PointF(0.6f, 0.6f), PointF(0.9f, 0.9f)),
+            layerIndex = 3,
+        )
+        val project = AnimationProject(
+            name = "Layered import",
+            fps = 24,
+            frames = listOf(
+                AnimationFrame(backgroundStrokes = listOf(background), foregroundStrokes = listOf(character)),
+                AnimationFrame(backgroundStrokes = listOf(background)),
+            ),
+        )
+
+        val layers = KinetiFrameProjectImporter.buildImportLayerStack(project)
+        assertEquals(listOf("main", "sflip-layer-1", "sflip-layer-3"), layers.map { it.id })
+        assertEquals(listOf(0, 1, 3), layers.map { it.zIndex })
+        assertEquals(setOf(0, 1), layers[0].populatedFrames)
+        assertEquals(setOf(0, 1), layers[1].populatedFrames)
+        assertEquals(setOf(0), layers[2].populatedFrames)
+        assertEquals("Character", layers[2].name)
+    }
+
+    @Test
+    fun legacyProjectsKeepTheSingleMainLayerImportContract() {
+        val project = AnimationProject(
+            name = "Legacy",
+            fps = 24,
+            frames = listOf(AnimationFrame(foregroundStrokes = listOf(
+                NormalizedStroke(listOf(PointF(0.1f, 0.1f), PointF(0.9f, 0.9f)))
+            ))),
+        )
+        val layers = KinetiFrameProjectImporter.buildImportLayerStack(project)
+        assertEquals(1, layers.size)
+        assertEquals("main", layers.single().id)
+        assertEquals("Main Layer", layers.single().name)
+    }
+
     @Test
     fun closedGeneratedShapeBecomesFilledEditableRasterFrame() {
         val outline = NormalizedStroke(

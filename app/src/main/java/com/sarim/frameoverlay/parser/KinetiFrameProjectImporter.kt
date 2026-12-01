@@ -9,6 +9,7 @@ import android.graphics.PointF
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.contracts.StoreResult
 import com.donnclab.kinetiframe.core.document.Layer
+import com.donnclab.kinetiframe.core.document.LayerType
 import com.donnclab.kinetiframe.core.document.ProjectDocument
 import com.donnclab.kinetiframe.core.document.ProjectSaveDocument
 import com.donnclab.kinetiframe.core.document.StageDimensions
@@ -19,6 +20,7 @@ import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.StrokeLayer
+import com.sarim.frameoverlay.service.FlipaClipLayerRouting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,30 +68,48 @@ object KinetiFrameProjectImporter {
             )
             val width = stage.width
             val height = stage.height
+            val layers = buildImportLayerStack(project)
+            val layerIds = layers.map { it.id }
+            val hasExplicitLayers = FlipaClipLayerRouting.hasExplicitLayerRouting(project.frames)
 
-            project.frames.forEachIndexed { index, frame ->
-                val bitmap = withContext(Dispatchers.Default) {
-                    renderFrame(frame, width, height)
+            project.frames.forEachIndexed { frameIndex, frame ->
+                if (!hasExplicitLayers) {
+                    val bitmap = withContext(Dispatchers.Default) {
+                        renderFrame(frame, width, height)
+                    }
+                    // Preserve the original one-layer import path for older Sflip projects.
+                    frameCache.putFrame("main", frameIndex, bitmap)
+                } else {
+                    // Keep the white drawing paper separate so every imported artwork layer
+                    // remains independently editable and transparent outside its own pixels.
+                    val paper = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    paper.eraseColor(android.graphics.Color.WHITE)
+                    frameCache.putFrame("main", frameIndex, paper)
+
+                    layers.drop(1).forEach { layer ->
+                        val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
+                            ?: error("Invalid imported Sflip layer identity: ${layer.id}")
+                        val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+                        if (content.strokes.isNotEmpty() || content.fills.isNotEmpty()) {
+                            val bitmap = withContext(Dispatchers.Default) {
+                                renderLayer(frame, layerIndex, width, height)
+                            }
+                            frameCache.putFrame(layer.id, frameIndex, bitmap)
+                        }
+                    }
                 }
-                // Ownership transfers to FrameCacheManager; it persists evicted cels to disk.
-                frameCache.putFrame("main", index, bitmap)
-                onProgress(index + 1, project.frames.size)
+                onProgress(frameIndex + 1, project.frames.size)
             }
-            frameCache.persistAllToDisk(listOf("main"), project.frames.size)
+            frameCache.persistAllToDisk(layerIds, project.frames.size)
 
-            val mainLayer = Layer(
-                name = "Main Layer",
-                id = "main",
-                populatedFrames = (0 until project.frames.size).toSet(),
-            )
             val saveDocument = ProjectSaveDocument(
                 project = ProjectDocument(
                     id = manifest.projectId,
                     stage = stage,
                     fps = fps,
-                    layers = listOf(mainLayer),
+                    layers = layers,
                 ),
-                frameLayers = (0 until project.frames.size).associateWith { listOf(mainLayer) },
+                frameLayers = (0 until project.frames.size).associateWith { layers },
                 totalFrames = project.frames.size,
             )
             val saved = container.projectSaver.save(
@@ -108,6 +128,73 @@ object KinetiFrameProjectImporter {
             container.projectCatalog.delete(manifest.projectId)
             throw error
         }
+    }
+
+    /**
+     * Produces a KinetiFrame stack that preserves explicit Sflip layer indices. The legacy
+     * import format intentionally remains a single editable Main Layer for compatibility.
+     */
+    internal fun buildImportLayerStack(project: AnimationProject): List<Layer> {
+        if (!FlipaClipLayerRouting.hasExplicitLayerRouting(project.frames)) {
+            return listOf(
+                Layer(
+                    name = "Main Layer",
+                    id = "main",
+                    populatedFrames = project.frames.indices.toSet(),
+                ),
+            )
+        }
+
+        val paper = Layer(
+            name = "Paper",
+            id = "main",
+            type = LayerType.BACKGROUND,
+            zIndex = 0,
+            populatedFrames = project.frames.indices.toSet(),
+        )
+        val requiredCount = FlipaClipLayerRouting.requiredLayerCount(project.frames)
+        val artworkLayers = (1..requiredCount).mapNotNull { layerIndex ->
+            val populatedFrames = project.frames.mapIndexedNotNull { frameIndex, frame ->
+                val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+                frameIndex.takeIf { content.strokes.isNotEmpty() || content.fills.isNotEmpty() }
+            }.toSet()
+            if (populatedFrames.isEmpty()) {
+                null
+            } else {
+                Layer(
+                    name = when (layerIndex) {
+                        1 -> "Background"
+                        2 -> "Midground / Props"
+                        3 -> "Character"
+                        4 -> "Foreground"
+                        5 -> "Effects"
+                        else -> "Layer $layerIndex"
+                    },
+                    id = "sflip-layer-$layerIndex",
+                    type = LayerType.RASTER,
+                    zIndex = layerIndex,
+                    populatedFrames = populatedFrames,
+                )
+            }
+        }
+        return listOf(paper) + artworkLayers
+    }
+
+    /** Renders only the artwork assigned to one explicit Sflip layer onto transparency. */
+    internal fun renderLayer(
+        frame: AnimationFrame,
+        layerIndex: Int,
+        width: Int,
+        height: Int,
+    ): Bitmap {
+        require(layerIndex in 1..128) { "Sflip layer index must be between 1 and 128." }
+        val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+        drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.BACKGROUND)
+        drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.FOREGROUND)
+        drawStrokes(bitmap, width, height, content.strokes)
+        return bitmap
     }
 
     internal fun renderFrame(frame: AnimationFrame, width: Int, height: Int): Bitmap {
