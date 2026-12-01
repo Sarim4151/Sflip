@@ -22,10 +22,15 @@ class FlipaClipLayerRowMatcherTest {
         actionIds = actions, actionLabels = listOf("click")
     )
 
-    private fun snapshot(vararg controls: FlipaClipControlDescriptor, truncated: Boolean = false) =
-        FlipaClipUiSnapshot(1L, "com.vblast.flipaclip", controls.toList(), controls.size, truncated)
+    private fun snapshot(
+        vararg controls: FlipaClipControlDescriptor,
+        truncated: Boolean = false,
+        capturedAtEpochMs: Long = System.currentTimeMillis()
+    ) = FlipaClipUiSnapshot(
+        capturedAtEpochMs, "com.vblast.flipaclip", controls.toList(), controls.size, truncated
+    )
 
-    @Test fun resolvesOnlyExactNumberedLayerLabel() {
+    @Test fun resolvesOnlyExactNumberedLayerLabelFromFreshSnapshot() {
         val first = row("Layer 1", 1)
         val second = row("Layer 2", 2)
         assertSame(second, FlipaClipLayerRowMatcher.findLayer(snapshot(first, second), 2))
@@ -39,9 +44,40 @@ class FlipaClipLayerRowMatcherTest {
     }
 
     @Test fun rejectsAmbiguousDuplicateLayerRows() {
-        val a = row("Layer 2", 2, bounds = IntRect(0, 50, 200, 90))
+        val bounds = IntRect(0, 50, 200, 90)
+        val a = row("Layer 2", 2, bounds = bounds)
         val b = row("Layer 2", 3, bounds = IntRect(0, 100, 200, 140))
         assertNull(FlipaClipLayerRowMatcher.findLayer(snapshot(a, b), 2))
+    }
+
+    @Test fun rejectsDuplicateMatchingNodesEvenWhenBoundsAreIdentical() {
+        val bounds = IntRect(0, 50, 200, 90)
+        val a = row("Layer 2", 2, bounds = bounds)
+        val b = row("Layer 2", 3, bounds = bounds).copy(key = "duplicate-layer-two")
+        assertNull(FlipaClipLayerRowMatcher.findLayer(snapshot(a, b), 2))
+    }
+
+    @Test fun rejectsStaleFutureDatedAndUninitializedSnapshots() {
+        val now = 10_000L
+        val control = row("Layer 2", 2)
+        assertNull(FlipaClipLayerRowMatcher.findLayer(
+            snapshot(control, capturedAtEpochMs = now - 2_001L), 2, nowEpochMs = now
+        ))
+        assertNull(FlipaClipLayerRowMatcher.findLayer(
+            snapshot(control, capturedAtEpochMs = now + 1L), 2, nowEpochMs = now
+        ))
+        assertNull(FlipaClipLayerRowMatcher.findLayer(
+            snapshot(control, capturedAtEpochMs = 0L), 2, nowEpochMs = now
+        ))
+    }
+
+    @Test fun acceptsSnapshotAtExactFreshnessBoundaryAndRejectsInvalidClockArguments() {
+        val now = 10_000L
+        val control = row("Layer 2", 2)
+        val boundary = snapshot(control, capturedAtEpochMs = now - 2_000L)
+        assertSame(control, FlipaClipLayerRowMatcher.findLayer(boundary, 2, nowEpochMs = now))
+        assertNull(FlipaClipLayerRowMatcher.findLayer(boundary, 2, nowEpochMs = now, maxSnapshotAgeMs = -1L))
+        assertNull(FlipaClipLayerRowMatcher.findLayer(boundary, 2, nowEpochMs = 0L))
     }
 
     @Test fun rejectsTruncatedAndInvalidSnapshots() {
@@ -52,5 +88,6 @@ class FlipaClipLayerRowMatcherTest {
     @Test fun selectedIncludesAccessibilitySelectedOrCheckedState() {
         assertTrue(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2, selected = true)))
         assertFalse(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2)))
+        assertTrue(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2).copy(checked = true)))
     }
 }

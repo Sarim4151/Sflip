@@ -25,6 +25,7 @@ Video research note: indexed descriptions and available tutorial material were r
 - Prefer stretching a cel edge for a held drawing; use groups and group stretching for intentional repeated cycles. Verify resulting duration/frame range.
 - Onion skin, grid and brush stabilizer are user-configurable visual aids; discover their current controls rather than assuming old menu positions.
 - The current app's accessibility tree may not expose every visual/custom-drawn control. An OCR/icon match alone is not permission to tap; require an actionable, uniquely resolved live node or pause for user assistance.
+- Layer-row resolution must use a non-truncated FlipaClip-only snapshot captured within the previous 2 seconds. Reject zero/future timestamps, stale snapshots, and multiple matching rows even when duplicate nodes share the same bounds; re-scan immediately before each action.
 - Free-plan layer limit documented by the current help is 3; Plus has no layer limit. Do not bypass subscription restrictions. Older help pages may state outdated limits or old merge/delete behavior.
 - The in-app "Take a quick tour" is available from the project More menu and is a useful current-build reference. Video playback/transcript access in external research can be incomplete; never claim to have watched unavailable footage.
 

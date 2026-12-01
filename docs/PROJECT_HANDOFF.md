@@ -4,8 +4,8 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Current baseline commit:** `587ac75ec6be8125cc9b81cf5ef050b1bfc89838`  
-**CI:** workflow run #56 (`46723903851`) passed all steps for that commit. Build/test task and APK assembly succeeded; APK and test-report artifacts uploaded. APK artifact archive was 57,955,388 bytes (compressed artifact archive size, not the raw APK size). Raw APK size is now measured and gated by CI at 800 MiB.
+**Latest fully verified baseline commit:** `1308b29075997be5bbd5fb729aa674493b909c85`  
+**CI:** workflow run #57 (`46724781990`) passed all steps. The test report contains 1,139 tests, 0 failures, 0 errors and 0 skipped. The raw APK is 149,807,202 bytes (142.87 MiB), independently confirmed inside the uploaded APK artifact; the 800 MiB size gate passed. The APK and test-report artifacts are present. The next source change adds stricter FlipaClip layer-snapshot freshness checks and is pending its own CI verification.
 
 ## Read this first in a new chat
 
@@ -52,7 +52,7 @@ The user values genuinely appealing anime-quality artwork, expressive faces/hair
 - `AutoDrawAccessibilityService`: checks package and fresh Studio mode before drawing, rechecks before strokes/fills, cancels on rejected/cancelled gestures, supports safe pause boundaries, More Tools and Brush/Bucket option-panel behavior.
 - Brush/Bucket settings behavior: double-tap the same parent tool to open options, choose a verified option, tap that same parent again to close, verify closure, then draw. This is not the More Tools menu.
 - `FlipaClipHybridWorkflowPlanner`: planning-only workflow separates Classic layer setup, layer inventory, adding timeline frames, Studio transition, timeline capacity, drawing cels and extending/verifying exposure. Duration × FPS is rounded up and overflow-safe. The planner itself does not perform UI side effects.
-- `FlipaClipLayerRowMatcher` (commit 587ac75): resolves exact numbered layer labels from a fresh, non-truncated FlipaClip accessibility snapshot; rejects wrong package, disabled/non-actionable, ambiguous or missing rows. Selection is only accepted when accessibility selected/checked state is exposed.
+- `FlipaClipLayerRowMatcher`: resolves exact numbered layer labels only from a FlipaClip snapshot no older than 2 seconds; rejects zero/future timestamps, stale/truncated snapshots, wrong package, disabled/non-actionable rows, duplicate matches (even when bounds coincide) and missing rows. Selection is only accepted when accessibility selected/checked state is exposed. The freshness hardening is covered by unit tests but awaits CI for the current source commit.
 - Commit `587ac75` replaces fixed-coordinate two-layer setup/selection with a Classic → ensure layer → Studio sequence and live action/state checks. Failed or uncertain steps cancel the drawing queue. This path is a first integration, not yet verified against a real FlipaClip device session; actual current UI may expose custom-drawn controls without accessibility labels. If so, improve perception and user-assisted calibration rather than reverting to blind coordinates.
 - Legacy drawing model remains limited to BACKGROUND/FOREGROUND semantic roles and two-layer generation. It is not yet an arbitrary user-defined layer/cel model. Do not claim arbitrary-layer native generation exists.
 
@@ -76,7 +76,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 - Run #54 (`46718962763`) failed one planner test because a fixture's cel exposures exceeded the 25-frame test scene. This was a test fixture issue, not a production algorithm defect.
 - Commit `471cd44` fixed the fixture and added overflow-safe/saturating frame count logic. Run #55 (`46722778707`) succeeded; 1,134 tests, no failures/errors; APK uploaded.
 - Commit `587ac75` replaced fixed-coordinate FlipaClip layer taps with live verified controls. Run #56 (`46723903851`) succeeded: checkout, JDK, SDK, Gradle, `verify`, APK assembly and both artifact uploads all passed. CI log confirms `BUILD SUCCESSFUL`. Artifact archive size 57,955,388 bytes; do not mistake archive size for raw APK size.
-- At the time of this handoff, run #56 is the latest verified run. Always check GitHub for newer commits/runs before relying on this.
+- Run #57 (`46724781990`) for commit `1308b29075997be5bbd5fb729aa674493b909c85` succeeded. All job steps passed, including the 800 MiB gate and both artifact uploads. The report ZIP contains 1,139 tests across the included test suites: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB).
 
 ## APK size policy
 
@@ -87,7 +87,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 ## Roadmap and next actions
 
 1. **First verify the current main HEAD and CI** before any edits; this handoff may be stale.
-2. Inspect latest run and test report after the documentation/800 MiB commit. Verify the new size-gate actually executes and the raw APK passes.
+2. The documentation/800 MiB commit is verified by run #57; preserve its passing test totals and raw APK size as the current verified baseline.
 3. Improve FlipaClip live control inventory: inspect actual current FlipaClip accessibility snapshots if available; build robust semantic matching for custom-drawn controls using screenshot/OCR/icon evidence only as a candidate, followed by explicit state confirmation or user calibration. Add stale, ambiguous, wrong-package, wrong-project, timeout and tap-failure tests.
 4. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. Support arbitrary requested layers (within FlipaClip's free/Plus limits), layer order/visibility/lock/name where exposed, dynamic timeline capacity, frame additions, cel holds, duplication/groups and state verification. No fixed coordinates.
 5. Preserve active layer and project identity through Classic/Studio transitions; transition only at safe pause boundaries.
