@@ -1,16 +1,12 @@
 pluginManagement {
+    includeBuild("KinetiFrame/buildSrc")
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
-            }
-        }
+        google()
         mavenCentral()
         gradlePluginPortal()
     }
 }
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
@@ -19,7 +15,12 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FrameOverlayDrawer"
-include(":app", ":studio", ":kinetiframe-engine")
-project(":studio").projectDir = file("studio")
-project(":kinetiframe-engine").projectDir = file("kinetiframe-engine")
+rootProject.name = "Sflip"
+include(
+    ":app", ":kinetiframe-app", ":core", ":engine", ":data", ":media",
+    ":actors", ":studio", ":presentation", ":designsystem",
+)
+
+listOf("core", "engine", "data", "media", "actors", "studio", "presentation", "designsystem").forEach { name ->
+    project(":$name").projectDir = file("KinetiFrame/modules/$name")
+}

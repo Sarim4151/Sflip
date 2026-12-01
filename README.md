@@ -1,17 +1,39 @@
-# FrameOverlayDrawer (Premade Asset Bank & Universal 50+ Object 24fps Edition)
+# Sflip — AI-assisted 2D animation studio
 
-A non-root Android (Kotlin + Jetpack Compose) overlay app that stores **reusable premade characters & custom vector stamps**, generates **24fps cel-shaded anime + 50+ everyday/science/fantasy objects**, and automates **FlipaClip** (Brush, Paint Bucket, Copy, Paste, `+` Next Frame).
+Sflip is an Android-first 2D animation and motion-graphics app. It combines a full native animation editor with Sflip's script/AI tools and an optional FlipaClip automation companion.
 
-## New in v9.0
+## Workspaces
 
-- **Premade Character & Asset Bank (`AssetBank`)**:
-  - Save, edit, and reuse premade characters (`Kai`, `Aria`, `Sensei`, `Mecha Bot`, plus custom characters and imported SVG/JSON stamps) persistently on device.
-  - **Whole-Frame Copy/Paste Reuse Mode**: In FlipaClip, draw a premade character/scene once, then automatically tap **Copy -> `+` Next Frame -> Paste** so the entire frame or background is carried to the next frame instantly without redrawing.
-- **Universal 50+ Object Vector Catalog (`ObjectCatalog`)**:
-  - **Vehicles**: `car`, `bus`, `train`, `bicycle`/`bike`, `airplane`/`plane`, `boat`/`ship`, `rocket`, `helicopter`
-  - **Animals**: `cat`, `dog`, `bird`, `fish`, `butterfly`, `dragon`
-  - **Home & Daily Life**: `phone`, `laptop`, `tv`, `clock`, `book`, `chair`, `table`, `bed`, `lamp`, `umbrella`, `backpack`, `camera`, `guitar`, `football`
-  - **Food & Drink**: `apple`, `coffee`/`cup`, `pizza`, `cake`, `burger`, `bottle`
-  - **Nature & Fantasy**: `tree`, `flower`, `mountain`, `cloud`, `sun`, `moon`, `star`, `lightning`, `fire`, `rainbow`, `sword`, `shield`, `crown`, `castle`, `portal`, `robot`
-  - **Science**: `atom`, `dna`, `solar_system`, `cell`, `beaker`/`flask`, `heart`, `magnet`, `gear`
-- **Live 24fps In-App Preview Player**, **Cinematic Camera Effects** (`zoom_in`, `pan_left`, `pan_right`), **Auto-Saved FlipaClip Calibration**, and **Multi-Model AI Router** (Gemini, OpenAI, OpenRouter, Local PC Ollama).
+- **Animation Studio:** powered by the upstream KinetiFrame editor, compiled into the Sflip APK. Includes frame-by-frame drawing, layers, onion skin, actor rigging, camera motion, media tracks, project library and MP4 export.
+- **AI / Script workspace:** Sflip's existing scene parser, AI provider router, character and asset bank. The editor-native project bridge is a separate, testable phase.
+- **FlipaClip companion:** optional accessibility-based drawing automation, calibration and live UI inventory. FlipaClip is not required to create or edit Sflip projects.
+
+## Engineering priorities
+
+- Local-first projects and offline editing.
+- Optional remote AI providers; no account required for core editing.
+- Asset provenance and license metadata for imported references and reusable assets.
+- Safe saves, recovery checkpoints and resumable long-form production.
+- Bounded memory, caches and export work for a 6 GB Android phone.
+- No placeholder output presented as finished artwork, and no action reported successful unless it actually completed.
+
+## Build
+
+The Android build uses JDK 17, Gradle 9.9.1, AGP 9.5.1, Kotlin 2.4.21 and Android SDK 37.
+
+~~~bash
+git clone --recurse-submodules https://github.com/Sarim4151/Sflip.git
+cd Sflip
+./gradlew verify :app:assembleDebug
+~~~
+
+The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs editor and Sflip unit tests, builds the combined debug APK and uploads test reports.
+
+## Source and attribution
+
+- KinetiFrame: https://github.com/DonnC/kinetiframe (Apache-2.0; see docs/THIRD_PARTY_NOTICES.md)
+- Engine selection: docs/ENGINE_SELECTION.md
+- Product roadmap: docs/HYBRID_INTEGRATION_PLAN.md
+
+Sflip does not modify the separate Sarim4151/Studio repository. The previous Studio library integration has been removed from the Sflip build.
+~~~

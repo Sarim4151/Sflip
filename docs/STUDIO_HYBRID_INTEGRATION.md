@@ -1,19 +1,31 @@
-# Studio integration into Sflip
+# Sflip animation editor integration
 
-Sflip embeds the standalone Studio application as an in-process Android library. Studio remains a separately versioned Git submodule and source of truth; the combined Sflip APK packages its editor, media pipeline, knowledge assets, tests and KinetiFrame engine.
+The previous Studio library integration is retired from the Sflip build. Its imported source compiled, but two bundled-knowledge tests failed because their file lookups assumed the original Studio repository working directory. Sflip should have one complete animation editor rather than an incomplete wrapper around a second project.
 
-- Source project: https://github.com/Sarim4151/Studio
-- Pinned source revision: cec0bdf516915e2eba993170214d5abd12c96eb9
-- Studio namespace: `com.sarim.studio`
-- Host application: `com.sarim.frameoverlay`
-- Entry activity: `com.sarim.studio.MainActivity`
-- Sflip's existing FlipaClip workflow remains available.
-- The Studio module compiles the source and tests from the pinned submodule; it does not duplicate or fork those files.
-- KinetiFrame remains a separate Kotlin/JVM module.
-- The host minimum Android API is 29, matching Studio's original minimum.
+Sflip now embeds upstream KinetiFrame:
+- Source: https://github.com/DonnC/kinetiframe
+- Pinned revision: 397376bbcb2431b4493fd7748c3f4f9cf65103eb
+- License: Apache-2.0; preserve its LICENSE, NOTICE, LICENSES and third-party notices.
+- Upstream CI run #74 passed for this revision.
+- Sflip host: com.sarim.frameoverlay
+- Editor activity: com.donnclab.kinetiframe.MainActivity
 
-Build prerequisites:
-- Initialize the Studio submodule: `git submodule update --init --recursive`.
-- Use JDK 17, Gradle 8.13, AGP 8.13.2 and Kotlin 2.3.0.
+The upstream repository is a submodule. Its eight production modules and app entry-point sources are compiled into the Sflip APK. The editor entry point is packaged as an Android library so Sflip remains the only installed application and launcher.
 
-CI checks imported Studio unit tests, KinetiFrame tests and the combined debug APK. Integration is accepted only when those checks and APK artifact upload pass.
+## Responsibilities
+
+- KinetiFrame: drawing, layers, frame timeline, onion skin, actors/rigging, camera, media tracks, project library and MP4 export.
+- Sflip: script parsing, AI provider routing, character/asset bank and scene preparation.
+- FlipaClip: optional external automation, calibration and read-only UI inventory.
+
+The separate Sarim4151/Studio repository is not modified and is no longer a build dependency of Sflip.
+
+## Interchange boundary
+
+Sflip AnimationProject and KinetiFrame ProjectDocument are different formats. No automatic conversion is claimed yet. A versioned adapter must preserve scene order, FPS, frame exposure, layer ordering, timing, audio, camera and asset provenance. Unsupported features must be reported rather than silently flattened.
+
+## Build and test
+
+The build uses Gradle 9.9.1, AGP 9.5.1, Kotlin 2.4.21, JDK 17 and Android SDK 37. Imported app unit tests run with the original KinetiFrame app directory as their working directory so bundled-asset tests resolve as upstream expects.
+
+CI runs the KinetiFrame module tests, imported app tests, Sflip tests and combined debug APK build. The APK is not considered verified until the workflow and artifact upload both pass.

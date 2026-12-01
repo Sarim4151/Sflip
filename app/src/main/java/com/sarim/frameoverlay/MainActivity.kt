@@ -200,8 +200,8 @@ private fun MainAppScreen() {
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip") })
                 Tab(selected = false, onClick = {
-                    context.startActivity(android.content.Intent(context, com.sarim.studio.MainActivity::class.java))
-                }, text = { Text("Full Studio") })
+                    context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
+                }, text = { Text("Animation Studio") })
             }
 
             Column(
