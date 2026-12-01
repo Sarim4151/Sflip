@@ -22,6 +22,8 @@ import com.sarim.frameoverlay.model.StrokeLayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * Imports Sflip's generated frame sequence as editable raster cels in a native KinetiFrame project.
@@ -113,15 +115,16 @@ object KinetiFrameProjectImporter {
         bitmap.eraseColor(android.graphics.Color.WHITE)
         val canvas = Canvas(bitmap)
 
-        drawFills(canvas, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
-        drawFills(canvas, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
+        drawFills(bitmap, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
+        drawFills(bitmap, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
         drawStrokes(canvas, width, height, frame.backgroundStrokes)
         drawStrokes(canvas, width, height, frame.foregroundStrokes)
         return bitmap
     }
 
+    /** Deterministic even-odd scanline fill; avoids platform Canvas clip/path fill differences. */
     private fun drawFills(
-        canvas: Canvas,
+        bitmap: Bitmap,
         width: Int,
         height: Int,
         strokes: List<NormalizedStroke>,
@@ -133,13 +136,41 @@ object KinetiFrameProjectImporter {
             val match = candidates.firstOrNull { stroke ->
                 containsPoint(stroke.points, fill.point)
             } ?: return@forEach
+            val points = match.points
+            val minY = floor(points.minOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
+            val maxY = ceil(points.maxOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
+            val color = colorFor(fill.colorRole)
+            val row = IntArray(width)
+            val intersections = ArrayList<Float>(points.size)
 
-            val path = polygonPath(match.points, width, height) ?: return@forEach
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorFor(fill.colorRole)
-                style = Paint.Style.FILL
+            for (y in minY..maxY) {
+                val scanY = (y + 0.5f) / height
+                intersections.clear()
+                var previous = points.last()
+                for (current in points) {
+                    if ((current.y <= scanY && previous.y > scanY) ||
+                        (previous.y <= scanY && current.y > scanY)
+                    ) {
+                        val x = current.x + (scanY - current.y) *
+                            (previous.x - current.x) / (previous.y - current.y)
+                        intersections.add(x.coerceIn(0f, 1f) * width)
+                    }
+                    previous = current
+                }
+                if (intersections.size < 2) continue
+                intersections.sort()
+                bitmap.getPixels(row, 0, width, 0, y, width, 1)
+                var i = 0
+                while (i + 1 < intersections.size) {
+                    val left = ceil(intersections[i] - 0.5f).toInt().coerceIn(0, width - 1)
+                    val right = floor(intersections[i + 1] - 0.5f).toInt().coerceIn(0, width - 1)
+                    if (right >= left) {
+                        for (x in left..right) row[x] = color
+                    }
+                    i += 2
+                }
+                bitmap.setPixels(row, 0, width, 0, y, width, 1)
             }
-            canvas.drawPath(path, fillPaint)
         }
     }
 
