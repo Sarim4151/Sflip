@@ -32,11 +32,17 @@ object FlipaClipEditorModeDetector {
             mode
         }.distinct()
 
-        // Prefer a unique live accessibility control. OCR is the fallback for
-        // FlipaClip's custom-drawn selector, not a source of tap coordinates.
-        return accessibilityModes.singleOrNull()
-            ?: visualModes.singleOrNull()
-            ?: "Unknown"
+        // Conflicting live candidates are ambiguous; never hide that ambiguity by
+        // silently falling back to OCR. OCR may corroborate a live control or serve
+        // as the sole read-only signal when FlipaClip draws the selector itself.
+        if (accessibilityModes.size > 1 || visualModes.size > 1) return "Unknown"
+
+        val accessibilityMode = accessibilityModes.singleOrNull()
+        val visualMode = visualModes.singleOrNull()
+        if (accessibilityMode != null && visualMode != null && accessibilityMode != visualMode) {
+            return "Unknown"
+        }
+        return accessibilityMode ?: visualMode ?: "Unknown"
     }
 
     private fun normalizeMode(value: String): String? = when (
