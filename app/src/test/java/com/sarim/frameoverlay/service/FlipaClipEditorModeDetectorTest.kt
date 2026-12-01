@@ -75,6 +75,33 @@ class FlipaClipEditorModeDetectorTest {
     }
 
     @Test
+    fun conflictingAccessibilityCandidatesRemainUnknownEvenWhenOcrIsUnique() {
+        assertEquals(
+            "Unknown",
+            FlipaClipEditorModeDetector.detect(
+                snapshot(
+                    control("Studio", IntRect(420, 35, 540, 90)),
+                    control("Classic", IntRect(545, 35, 660, 90))
+                ),
+                listOf(text("Studio", IntRect(420, 35, 660, 90))),
+                1080, 2400
+            )
+        )
+    }
+
+    @Test
+    fun accessibilityAndOcrDisagreementRemainsUnknown() {
+        assertEquals(
+            "Unknown",
+            FlipaClipEditorModeDetector.detect(
+                snapshot(control("Studio", IntRect(420, 35, 660, 90))),
+                listOf(text("Classic", IntRect(420, 35, 660, 90))),
+                1080, 2400
+            )
+        )
+    }
+
+    @Test
     fun unknownWhenScreenshotDimensionsAreUnavailable() {
         assertEquals("Unknown", FlipaClipEditorModeDetector.detect(snapshot(), emptyList(), 0, 0))
     }
