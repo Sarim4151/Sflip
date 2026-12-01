@@ -110,6 +110,7 @@ private fun MainAppScreen() {
     var uiScreenshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestFlipaClipScreenshot) }
     var screenshotCapturedAt by remember { mutableStateOf(AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs) }
     var visualTextDetections by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualTextDetections) }
+    var visualUiProfile by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualUiProfile) }
 
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
     var previewIndex by remember { mutableIntStateOf(0) }
@@ -421,12 +422,14 @@ private fun MainAppScreen() {
                             screenshot = uiScreenshot,
                             screenshotCapturedAtEpochMs = screenshotCapturedAt,
                             visualTextDetections = visualTextDetections,
+                            visualUiProfile = visualUiProfile,
                             onRefresh = {
                                 uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
                                     ?: AutoDrawAccessibilityService.latestUiSnapshot
                                 uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
                                 screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
                                 visualTextDetections = AutoDrawAccessibilityService.latestVisualTextDetections
+                                visualUiProfile = AutoDrawAccessibilityService.latestVisualUiProfile
                             }
                         )
                         Card(modifier = Modifier.fillMaxWidth()) {

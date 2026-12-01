@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import android.graphics.Bitmap
 import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
 import com.sarim.frameoverlay.service.FlipaClipVisualTextDetection
+import com.sarim.frameoverlay.service.FlipaClipVisualUiProfile
 
 /** Read-only diagnostics for accessibility nodes and OCR evidence from FlipaClip. */
 @Composable
@@ -28,6 +29,7 @@ fun FlipaClipInventoryCard(
     screenshot: Bitmap?,
     screenshotCapturedAtEpochMs: Long?,
     visualTextDetections: List<FlipaClipVisualTextDetection>,
+    visualUiProfile: FlipaClipVisualUiProfile?,
     onRefresh: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -55,6 +57,30 @@ fun FlipaClipInventoryCard(
                 )
             } else {
                 Text("Visual fallback capture: waiting for a FlipaClip UI event (Android 11+).")
+            }
+            if (visualUiProfile != null) {
+                Text("4. Reference-based visual control recognition", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Editor layout: ${visualUiProfile.editorMode} · ${visualUiProfile.canvasAspectLabel}" +
+                        (visualUiProfile.canvasAspectRatio?.let { " · ratio ${"%.2f".format(it)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    if (visualUiProfile.toolbarDetected) "Toolbar recognised · ${visualUiProfile.controls.size} icon templates matched"
+                    else "Toolbar not confidently recognised in this capture",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                visualUiProfile.controls.forEach { control ->
+                    Text(
+                        "${control.label}${if (control.selected) " · selected" else ""} · visual heuristic ${(control.confidence * 100).toInt()}% · " +
+                            "bounds ${control.bounds.left},${control.bounds.top}–${control.bounds.right},${control.bounds.bottom}",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Text(
+                    "Recognised icons are reference matches only; they do not authorise taps. OCR and the live accessibility tree remain separate evidence sources.",
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             Text("OCR text detections: ${visualTextDetections.size}", style = MaterialTheme.typography.titleSmall)
             if (visualTextDetections.isEmpty()) {

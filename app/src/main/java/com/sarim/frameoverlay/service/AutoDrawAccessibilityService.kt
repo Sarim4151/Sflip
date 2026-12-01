@@ -51,6 +51,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         @Volatile
         var latestVisualTextDetections: List<FlipaClipVisualTextDetection> = emptyList()
             private set
+
+        @Volatile
+        var latestVisualUiProfile: FlipaClipVisualUiProfile? = null
+            private set
     }
 
     private sealed interface DrawStep {
@@ -89,6 +93,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         latestFlipaClipScreenshot = null
         latestScreenshotCapturedAtEpochMs = null
         latestVisualTextDetections = emptyList()
+        latestVisualUiProfile = null
         textRecognizer?.close()
         textRecognizer = null
         return super.onUnbind(intent)
@@ -145,6 +150,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         val previous = latestFlipaClipScreenshot
                         latestFlipaClipScreenshot = diagnosticCopy
                         latestScreenshotCapturedAtEpochMs = System.currentTimeMillis()
+                        latestVisualUiProfile = FlipaClipReferenceIconRecognizer.recognize(diagnosticCopy)
                         analyzeScreenshotText(diagnosticCopy)
                         if (previous != null && previous !== diagnosticCopy && !previous.isRecycled) previous.recycle()
                     } catch (_: RuntimeException) {
@@ -201,6 +207,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         }
                     }.sortedWith(compareBy<FlipaClipVisualTextDetection> { it.bounds.top }.thenBy { it.bounds.left })
                     latestVisualTextDetections = detections
+                    val mode = detections.firstOrNull { it.text.equals("Studio", true) || it.text.equals("Classic", true) }
+                        ?.text?.replaceFirstChar { it.uppercase() } ?: "Unknown"
+                    latestVisualUiProfile = latestVisualUiProfile?.copy(editorMode = mode)
                 }
                 .addOnFailureListener(mainExecutor) {
                     // Keep the last successful OCR result; accessibility scanning continues.
