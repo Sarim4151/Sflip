@@ -4,8 +4,8 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified baseline commit:** `6a8930b449ba97311956bcf607730a1b18a737f2`  
-**Latest attempted source commit:** `bfd9e69504658fbffea68aa9a52635f053cbf114` (run #60 failed compilation; do not treat as verified). The test-report artifact contains 1,080 tests with 0 failures/errors, but `:app:compileDebugKotlin` failed before the full suite and APK build completed. Root cause identified: the new `FlipaClipUiSnapshotGuard` was declared twice, once in `FlipaClipUiCatalog.kt` and again in a standalone file; the standalone duplicate is being removed.
+**Latest fully verified commit:** `4733f009c66c0bd0784602b8558b7c5786a3ce53` (run #61 passed; 1,145 tests passed, zero failures/errors).  
+**Latest attempted commit:** `21eb11e656c14e8990de8ebcce42dca4b146a262` (run #62 failed compilation because `toolPoint()` was removed while a remaining `SelectToolOption` branch still referenced it. The corrective change replaces that branch with semantic accessibility actions rather than restoring coordinate taps.)
 
 ## Read this first in a new chat
 
@@ -14,7 +14,7 @@
 3. Check the live GitHub `main` HEAD and latest Actions run before editing. This handoff can become stale.
 4. Work only in `Sarim4151/Sflip`, branch `main`. Do not touch `Sarim4151/Studio`, `AnimeScienceStudio_Next`, or unrelated repositories.
 5. The user works phone-only on a CMF Phone 1 (6 GB RAM). Do not require a laptop, PC workflow, Codex, or Mobilerun.
-6. After every source commit, wait for its GitHub Actions run to finish, inspect every step and logs, test reports, APK artifact and APK size. Fix failures before another source commit. Never commit while CI is active.
+6. After every source commit, wait for its GitHub Actions run to finish, inspect workflow steps/logs and the complete test report. Verify the combined build succeeds and all tests pass. Never inspect or report APK size. Fix failures before another source commit. Never commit while CI is active.
 7. Do not say a feature is done because it compiles. Device-level workflows require actual Android verification. State clearly what is tested in CI versus what remains unverified on-device.
 
 ## Product intent
@@ -76,11 +76,12 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 
 - Run #54 (`46718962763`) failed one planner test because a fixture's cel exposures exceeded the 25-frame test scene. This was a test fixture issue, not a production algorithm defect.
 - Commit `471cd44` fixed the fixture and added overflow-safe/saturating frame count logic. Run #55 (`46722778707`) succeeded; 1,134 tests, no failures/errors; APK uploaded.
-- Commit `587ac75` replaced fixed-coordinate FlipaClip layer taps with live verified controls. Run #56 (`46723903851`) succeeded: checkout, JDK, SDK, Gradle, `verify`, APK assembly and both artifact uploads all passed. CI log confirms `BUILD SUCCESSFUL`. Artifact archive size 57,955,388 bytes; do not mistake archive size for raw APK size.
-- Run #57 (`46724781990`) for commit `1308b29075997be5bbd5fb729aa674493b909c85` succeeded. All job steps passed, including the 800 MiB gate and both artifact uploads. The report ZIP contains 1,139 tests across the included test suites: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB).
-- Run #58 (`46725764870`) for commit `6705904501b8686d72fa6f4222f6f6072ee74b2b` succeeded. All steps passed, including tests/build, the 800 MiB gate and both artifact uploads. The report ZIP contains 1,142 tests: 0 failures, 0 errors, 0 skipped. The raw APK in the artifact ZIP is 149,807,202 bytes (142.87 MiB). The layer matcher now enforces a 2-second snapshot age and fails closed on duplicate matches.
+- Run #57 (`46724781990`) for commit `1308b29075997be5bbd5fb729aa674493b909c85` succeeded; all job steps and tests/build passed.
+- Run #58 (`46725764870`) for commit `6705904501b8686d72fa6f4222f6f6072ee74b2b` succeeded. The layer matcher enforces a two-second snapshot age and fails closed on duplicate matches.
 - Run #59 (`46726341817`) for commit `6a8930b449ba97311956bcf607730a1b18a737f2` succeeded; 1,142 tests passed with no failures/errors and the combined APK build completed.
-- Run #60 (`46727157436`) for commit `bfd9e69504658fbffea68aa9a52635f053cbf114` failed at `:app:compileDebugKotlin`. The log reports unresolved `FlipaClipUiSnapshot` in the standalone `FlipaClipUiSnapshotGuard.kt`. The uploaded partial reports contain 1,080 executed tests with zero failures/errors, but they are incomplete because app compilation stopped the workflow. Fix the duplicate guard declaration before proceeding.
+- Run #60 (`46727157436`) for commit `bfd9e69504658fbffea68aa9a52635f053cbf114` failed compilation due to a duplicate `FlipaClipUiSnapshotGuard`; its partial report was not a complete test run.
+- Commit `4733f009c66c0bd0784602b8558b7c5786a3ce53` removed the duplicate declaration and removed the APK-size gate. Run #61 (`46727832750`) passed the combined build and artifact uploads; full report: 1,145 tests across 287 suites, 1,145 passed, zero failures/errors/skips.
+- Commit `21eb11e656c14e8990de8ebcce42dca4b146a262` failed run #62 (`46731351935`) at Kotlin compilation because `toolPoint()` was removed while still referenced by `SelectToolOption`. The test artifact is partial and is not complete verification.
 
 ## Build and test verification policy
 
@@ -91,8 +92,8 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 ## Roadmap and next actions
 
 1. **First verify the current main HEAD and CI** before any edits; this handoff may be stale.
-2. Fix run #60's duplicate guard declaration and verify the full build plus all tests before any further feature work.
-3. Continue improving FlipaClip live control inventory: the layer-row matcher now rejects stale (>2 seconds), future-dated and ambiguous snapshots. Next, inspect actual current FlipaClip accessibility snapshots if available; improve semantic matching for custom-drawn controls using screenshot/OCR/icon evidence only as a candidate, followed by explicit state confirmation or user calibration. Add wrong-project, timeout and tap-failure tests. Do not treat the matcher unit tests as a substitute for a live FlipaClip session.
+2. Fix run #62's remaining `toolPoint()` reference with live semantic controls, then wait for a full successful build and complete test suite.
+3. Continue removing remaining toolbar coordinate actions: More Tools toggle/items and Brush/Bucket options use unique fresh accessibility controls and ACTION_CLICK, then verify menu/panel closure. Palette swatches currently fail closed until semantic controls are available. Copy/paste and next-frame controls remain pending. Only canvas drawing/fill gestures may use canvas coordinates.
 4. Connect `FlipaClipHybridWorkflowPlanner` to a real executor. Support arbitrary requested layers (within FlipaClip's free/Plus limits), layer order/visibility/lock/name where exposed, dynamic timeline capacity, frame additions, cel holds, duplication/groups and state verification. No fixed coordinates.
 5. Preserve active layer and project identity through Classic/Studio transitions; transition only at safe pause boundaries.
 6. Expand FlipaClip drawing quality pipeline: detailed character design, brush/stabilizer/fill/color configuration, layers, frame navigation, onion skin, screenshot-based post-draw verification and retry/repair. Do not claim visual quality without inspecting output.
@@ -107,9 +108,9 @@ After each cohesive source commit:
 1. Wait for GitHub Actions to complete.
 2. Inspect all workflow steps and logs, not only the green badge.
 3. Inspect test reports for totals/failures.
-4. Do not inspect APK size; success means the combined build passes and all tests pass.
+4. Do not inspect or report APK size; success means the combined build passes and all tests pass.
 5. Fix failures before the next source commit.
-6. Update this handoff with the new commit, CI run, test totals, artifact/size and remaining limitations.
+6. Update this handoff with the new commit, CI run, test totals and remaining limitations.
 7. Never claim on-device verification without an actual device test.
 
 ## Source documentation

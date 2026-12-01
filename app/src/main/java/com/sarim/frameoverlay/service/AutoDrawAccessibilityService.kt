@@ -524,109 +524,93 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             }
                         }, config.toolSwitchDelayMs)
                     } else {
-                        // Smudge and Blur live inside the More tools popover. Open it first,
-                        // then resolve the requested item from the now-visible live hierarchy.
+                        // Smudge and Blur are nested in More Tools; use live semantic controls only.
                         val expectedLabel = if (step.tool == FlipaClipTool.SMUDGE) "smudge" else "blur"
-                        val beforeOpen = refreshUiCatalog()
-                        val moreToolsToggle = FlipaClipMoreToolsMatcher.findToggle(beforeOpen)
-                        if (moreToolsToggle == null) {
-                            // Do not use a calibrated fallback for an unidentified custom-drawn menu toggle.
+                        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                        val toggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
+                        if (toggle == null || !performDetectedAction(toggle.key, click)) {
                             isCancelled = true
                             finishDrawing(onFinished)
-                        } else {
-                            val togglePoint = PointF(moreToolsToggle.bounds.centerX, moreToolsToggle.bounds.centerY)
-                            tapPoint(togglePoint) {
-                                handler.postDelayed({
-                                    val menuSnapshot = refreshUiCatalog()
-                                    val menuItem = FlipaClipMoreToolsMatcher.findToolItem(menuSnapshot, expectedLabel)
-                                    if (menuItem == null) {
-                                        // Missing or ambiguous live menu item: stop without a guessed tap.
+                        } else handler.postDelayed({
+                            val item = FlipaClipMoreToolsMatcher.findToolItem(refreshUiCatalog(), expectedLabel)
+                            if (item == null || !performDetectedAction(item.key, click)) {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            } else handler.postDelayed({
+                                val menuStillVisible = FlipaClipMoreToolsMatcher.findToolItem(
+                                    refreshUiCatalog(), expectedLabel
+                                ) != null
+                                if (!menuStillVisible) {
+                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                } else {
+                                    val liveToggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
+                                    if (liveToggle == null || !performDetectedAction(liveToggle.key, click)) {
                                         isCancelled = true
                                         finishDrawing(onFinished)
-                                    } else {
-                                        val itemPoint = PointF(menuItem.bounds.centerX, menuItem.bounds.centerY)
-                                        tapPoint(itemPoint) {
-                                            handler.postDelayed({
-                                                // FlipaClip normally dismisses More Tools after selection.
-                                                val afterSelection = refreshUiCatalog()
-                                                val menuStillVisible =
-                                                    FlipaClipMoreToolsMatcher.findToolItem(afterSelection, expectedLabel) != null
-                                                if (menuStillVisible) {
-                                                    val liveToggle = FlipaClipMoreToolsMatcher.findToggle(afterSelection)
-                                                    if (liveToggle == null) {
-                                                        isCancelled = true
-                                                        finishDrawing(onFinished)
-                                                    } else {
-                                                        val closePoint = PointF(liveToggle.bounds.centerX, liveToggle.bounds.centerY)
-                                                        tapPoint(closePoint) {
-                                                            handler.postDelayed({
-                                                                val afterClose = refreshUiCatalog()
-                                                                if (FlipaClipMoreToolsMatcher.findToolItem(afterClose, expectedLabel) != null) {
-                                                                    isCancelled = true
-                                                                    finishDrawing(onFinished)
-                                                                } else {
-                                                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                                                                }
-                                                            }, config.toolSwitchDelayMs)
-                                                        }
-                                                    }
-                                                } else {
-                                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                                                }
-                                            }, config.toolSwitchDelayMs + 120L)
+                                    } else handler.postDelayed({
+                                        val stillOpen = FlipaClipMoreToolsMatcher.findToolItem(
+                                            refreshUiCatalog(), expectedLabel
+                                        ) != null
+                                        if (stillOpen) {
+                                            isCancelled = true
+                                            finishDrawing(onFinished)
+                                        } else {
+                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                                         }
-                                    }
-                                }, config.toolSwitchDelayMs + 100L)
-                            }
-                        }
+                                    }, config.toolSwitchDelayMs)
+                                }
+                            }, config.toolSwitchDelayMs + 120L)
+                        }, config.toolSwitchDelayMs + 100L)
                     }
                 }
             }
             is DrawStep.SelectToolOption -> {
-                // A double-tap on the parent tool opens its additional options panel.
-                // Resolve the parent from the live hierarchy when possible, then use
-                // the live, enabled option control; never guess an option's position.
-                val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
-                val resolvedParent = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets).first
-                val parentPoint = toolPoint(step.parentTool, resolvedParent)
-                tapPoint(parentPoint) {
-                    handler.postDelayed({
-                        tapPoint(parentPoint) {
-                            handler.postDelayed({
-                                val optionSnapshot = refreshUiCatalog()
-                                val option = FlipaClipToolOptionMatcher.findEnabledOption(optionSnapshot, step.optionLabel)
-                                if (option == null) {
-                                    // The option is not reliably exposed: stop rather than
-                                    // tapping an unverified location or drawing through a panel.
+                // Double-tap the semantic parent to open options; choose the option;
+                // tap the SAME parent again to close, then verify the panel is dismissed.
+                val parentRole = when (step.parentTool) {
+                    FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+                    FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+                    FlipaClipTool.ERASER -> FlipaClipControlRole.ERASER
+                    FlipaClipTool.LASSO -> FlipaClipControlRole.LASSO
+                    FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
+                    FlipaClipTool.MORE_TOOLS -> FlipaClipControlRole.MORE_TOOLS
+                    FlipaClipTool.LAYER_PANEL -> FlipaClipControlRole.LAYER_PANEL
+                    FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
+                }
+                val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                if (parentRole == null || !clickLiveRole("Studio", parentRole)) {
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                } else handler.postDelayed({
+                    if (!clickLiveRole("Studio", parentRole)) {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    } else handler.postDelayed({
+                        val option = FlipaClipToolOptionMatcher.findEnabledOption(
+                            refreshUiCatalog(), step.optionLabel
+                        )
+                        if (option == null || !performDetectedAction(option.key, click)) {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else handler.postDelayed({
+                            if (!clickLiveRole("Studio", parentRole)) {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            } else handler.postDelayed({
+                                val stillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
+                                    refreshUiCatalog(), step.optionLabel
+                                ) != null
+                                if (stillOpen) {
                                     isCancelled = true
                                     finishDrawing(onFinished)
                                 } else {
-                                    tapPoint(PointF(option.bounds.centerX, option.bounds.centerY)) {
-                                        handler.postDelayed({
-                                            // The user specifically requires the SAME parent
-                                            // tool button to close its additional-settings panel.
-                                            tapPoint(parentPoint) {
-                                                handler.postDelayed({
-                                                    val afterClose = refreshUiCatalog()
-                                                    val panelStillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
-                                                        afterClose, step.optionLabel
-                                                    ) != null
-                                                    if (panelStillOpen) {
-                                                        isCancelled = true
-                                                        finishDrawing(onFinished)
-                                                    } else {
-                                                        activeTool = step.parentTool
-                                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                                                    }
-                                                }, config.toolSwitchDelayMs)
-                                            }
-                                        }, config.toolSwitchDelayMs + 120L)
-                                    }
+                                    activeTool = step.parentTool
+                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                                 }
-                            }, config.toolSwitchDelayMs + 120L)
-                        }
-                    }, 130L)
-                }
+                            }, config.toolSwitchDelayMs)
+                        }, config.toolSwitchDelayMs + 120L)
+                    }, config.toolSwitchDelayMs + 120L)
+                }, 130L)
             }
             is DrawStep.SelectColor -> {
                 // Custom-drawn palette swatches are not safe to select by calibrated points.
