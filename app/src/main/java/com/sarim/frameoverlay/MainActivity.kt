@@ -311,7 +311,7 @@ private fun MainAppScreen() {
                         ) {
                             if (isImportingToStudio) {
                                 CircularProgressIndicator(modifier = Modifier.height(18.dp))
-                                Text(" Importing $studioImportProgress/${projectToImport.frames.size} frames")
+                                Text(" Importing $studioImportProgress/${activeProject.frames.size} frames")
                             } else {
                                 Text("Send Generated Animation to Full Studio")
                             }
