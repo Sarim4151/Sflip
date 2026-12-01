@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,6 +90,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     private var isCalibrating by mutableStateOf(false)
     private var isDrawing by mutableStateOf(false)
+    private var isPaused by mutableStateOf(false)
     private var currentFrame by mutableIntStateOf(0)
     private var totalFrames by mutableIntStateOf(0)
     private var statusTag by mutableStateOf("")
@@ -215,9 +217,16 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (service == null) {
             Toast.makeText(this, "Enable FrameOverlay Auto-Drawer in Accessibility Settings first", Toast.LENGTH_LONG).show(); return
         }
-        if (isDrawing) { service.cancelDrawing(); isDrawing = false; statusTag = ""; return }
+        if (isDrawing) {
+            service.cancelDrawing()
+            isDrawing = false
+            isPaused = false
+            statusTag = ""
+            return
+        }
         if (isCalibrating) { saveCalibration(); isCalibrating = false; setGuidePassthrough(true) }
         isDrawing = true
+        isPaused = false
 
         val project = FrameLoader.currentProject
         val updatedTargets = baseTargets.copy(
@@ -232,8 +241,22 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         service.drawFrames(
             frames = project.frames, targets = updatedTargets, config = FrameLoader.drawConfig,
             onProgress = { idx, total, sceneTitle, phase -> currentFrame = idx + 1; totalFrames = total; statusTag = phase },
-            onFinished = { isDrawing = false; statusTag = "Done" }
+            onFinished = { isDrawing = false; isPaused = false; statusTag = "Done" }
         )
+    }
+
+    private fun togglePauseResume() {
+        val service = AutoDrawAccessibilityService.instance ?: return
+        if (!isDrawing) return
+        if (isPaused) {
+            if (service.resumeDrawing()) {
+                isPaused = false
+                statusTag = "Continuing"
+            }
+        } else if (service.pauseDrawing()) {
+            isPaused = true
+            statusTag = "Paused"
+        }
     }
 
     @Composable
@@ -253,12 +276,23 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     IconButton(onClick = { toggleDrawing() }) {
                         Icon(if (isDrawing) Icons.Default.Stop else Icons.Default.PlayArrow, null, tint = if (isDrawing) Color(0xFFFF6B6B) else Color(0xFF4ADE80))
                     }
+                    if (isDrawing) {
+                        IconButton(onClick = { togglePauseResume() }) {
+                            Icon(
+                                if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                if (isPaused) "Continue drawing" else "Pause drawing",
+                                tint = if (isPaused) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         if (!isDrawing) { if (isCalibrating) saveCalibration(); isCalibrating = !isCalibrating; setGuidePassthrough(!isCalibrating) }
                     }) {
                         Icon(Icons.Default.CropFree, null, tint = if (isCalibrating) Color(0xFF60A5FA) else Color.White)
                     }
-                    val label = if (isDrawing && totalFrames > 0) "$currentFrame/$totalFrames ($statusTag)" else "${FrameLoader.currentProject.frames.size}f @${FrameLoader.currentProject.fps}"
+                    val label = if (isDrawing && totalFrames > 0) {
+                        "$currentFrame/$totalFrames (${if (isPaused) "Paused" else statusTag})"
+                    } else "${FrameLoader.currentProject.frames.size}f @${FrameLoader.currentProject.fps}"
                     Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 4.dp))
                     IconButton(onClick = { stopSelf() }) { Icon(Icons.Default.Close, null, tint = Color(0xFF9CA3AF)) }
                 }

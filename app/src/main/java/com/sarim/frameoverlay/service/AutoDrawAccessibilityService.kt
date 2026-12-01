@@ -75,6 +75,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private var lastScreenshotRequestAtMs = 0L
     private var textRecognizer: com.google.mlkit.vision.text.TextRecognizer? = null
     @Volatile private var isCancelled = false
+    private var isDrawingActive = false
+    private val pauseGate = DrawingPauseGate()
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
     private var activeLayer: StrokeLayer? = null
@@ -237,8 +239,31 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
         return node.performAction(actionId)
     }
-    override fun onInterrupt() { isCancelled = true }
-    fun cancelDrawing() { isCancelled = true }
+    override fun onInterrupt() { cancelDrawing() }
+
+    /** Pause at the next safe drawing-step boundary without discarding the queue. */
+    fun pauseDrawing(): Boolean {
+        if (!isDrawingActive || isCancelled) return false
+        return pauseGate.pause()
+    }
+
+    /** Resume the saved queue continuation, or let the current step finish first. */
+    fun resumeDrawing(): Boolean {
+        if (!isDrawingActive || isCancelled) return false
+        return pauseGate.resume()
+    }
+
+    fun cancelDrawing() {
+        isCancelled = true
+        isDrawingActive = false
+        pauseGate.clear()
+    }
+
+    private fun finishDrawing(onFinished: () -> Unit) {
+        isDrawingActive = false
+        pauseGate.clear()
+        finishDrawing(onFinished)
+    }
 
     fun drawFrames(
         frames: List<AnimationFrame>,
@@ -247,7 +272,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         onProgress: (frameIndex: Int, totalFrames: Int, sceneTitle: String, phase: String) -> Unit,
         onFinished: () -> Unit
     ) {
-        isCancelled = false; activeTool = null; activeColor = null; activeLayer = null
+        isCancelled = false
+        isDrawingActive = true
+        pauseGate.clear()
+        activeTool = null; activeColor = null; activeLayer = null
         val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
         val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
@@ -364,7 +392,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         onProgress: (Int, Int, String, String) -> Unit,
         onFinished: () -> Unit
     ) {
-        if (isCancelled || index >= steps.size) { onFinished(); return }
+        if (isCancelled) { finishDrawing(onFinished); return }
+        if (pauseGate.holdIfPaused {
+                executeStep(steps, index, targets, config, onProgress, onFinished)
+            }) return
+        if (index >= steps.size) { finishDrawing(onFinished); return }
 
         when (val step = steps[index]) {
             is DrawStep.ReportProgress -> {
@@ -473,7 +505,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                     // The option is not reliably exposed: stop rather than
                                     // tapping an unverified location or drawing through a panel.
                                     isCancelled = true
-                                    onFinished()
+                                    finishDrawing(onFinished)
                                 } else {
                                     tapPoint(PointF(option.bounds.centerX, option.bounds.centerY)) {
                                         handler.postDelayed({
@@ -487,7 +519,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                                     ) != null
                                                     if (panelStillOpen) {
                                                         isCancelled = true
-                                                        onFinished()
+                                                        finishDrawing(onFinished)
                                                     } else {
                                                         activeTool = step.parentTool
                                                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
@@ -552,7 +584,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
                     }
-                    override fun onCancelled(gestureDescription: GestureDescription?) { onFinished() }
+                    override fun onCancelled(gestureDescription: GestureDescription?) { finishDrawing(onFinished) }
                 }, null)
             }
             is DrawStep.BucketFill -> {
