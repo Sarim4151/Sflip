@@ -186,11 +186,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             val box = line.boundingBox ?: return@mapNotNull null
                             if (text.isBlank() || box.width() <= 0 || box.height() <= 0) return@mapNotNull null
                             val bounds = IntRect(box.left, box.top, box.right, box.bottom)
+                            val match = FlipaClipVisualTextHeuristics.matchAccessibilityLabel(
+                                text,
+                                latestUiSnapshot?.controls.orEmpty()
+                            )
                             FlipaClipVisualTextDetection(
                                 text = text,
                                 bounds = bounds,
                                 category = FlipaClipVisualTextHeuristics.category(text),
-                                qualityScore = FlipaClipVisualTextHeuristics.qualityScore(text, bounds)
+                                qualityScore = FlipaClipVisualTextHeuristics.qualityScore(text, bounds),
+                                accessibilityMatchLabel = match?.first,
+                                accessibilityMatchScore = match?.second
                             )
                         }
                     }.sortedWith(compareBy<FlipaClipVisualTextDetection> { it.bounds.top }.thenBy { it.bounds.left })

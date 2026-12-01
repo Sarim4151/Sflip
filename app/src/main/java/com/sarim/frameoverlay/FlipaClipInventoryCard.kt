@@ -64,9 +64,15 @@ fun FlipaClipInventoryCard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${index + 1}. ${detection.text} · ${detection.category}", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Screenshot px ${detection.bounds.left},${detection.bounds.top}–${detection.bounds.right},${detection.bounds.bottom} · heuristic score ${(detection.qualityScore * 100).toInt()}% · read-only",
+                            "Screenshot px ${detection.bounds.left},${detection.bounds.top}–${detection.bounds.right},${detection.bounds.bottom} · text quality heuristic ${(detection.qualityScore * 100).toInt()}% · read-only",
                             style = MaterialTheme.typography.labelSmall
                         )
+                        if (detection.accessibilityMatchLabel != null) {
+                            Text(
+                                "Accessibility label match: ${detection.accessibilityMatchLabel} · heuristic ${((detection.accessibilityMatchScore ?: 0f) * 100).toInt()}% · not an action authorization",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
                 if (visualTextDetections.size > 40) {
