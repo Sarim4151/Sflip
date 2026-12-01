@@ -724,9 +724,15 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     val editorStillStudio = detectCurrentEditorMode() == "Studio"
                     val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
                         .resolve(step.role, after) != null
-                    val timelineChanged = FlipaClipTimelineStateMatcher.changed(beforeTimeline, after)
+                    val timelineTransitionValid = when (step.role) {
+                        FlipaClipControlRole.ADD_FRAME ->
+                            FlipaClipTimelineStateMatcher.frameAdded(before, after)
+                        FlipaClipControlRole.NEXT_FRAME ->
+                            FlipaClipTimelineStateMatcher.selectedFrameChanged(before, after)
+                        else -> FlipaClipTimelineStateMatcher.changed(beforeTimeline, after)
+                    }
                     if (!editorStillStudio || !controlStillUnique ||
-                        (step.requireTimelineChange && !timelineChanged)) {
+                        (step.requireTimelineChange && !timelineTransitionValid)) {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else {

@@ -215,3 +215,10 @@ After each cohesive source commit:
 
 
 - Documentation consistency follow-up: explicit layer-routing guidance now names `Add Frame` as the frame-creation action; `Next Frame` is reserved for navigation and is not used to create a cel.
+
+
+## Timeline transition verification hardening (2026-12-02)
+- Run #78 for documentation-only commit `95b92f7ab1a754daf4ce4a0c7d9dfbc4982c361d` completed successfully: 1,177 tests, 0 failures, 0 errors, 0 skipped; combined build and artifact uploads succeeded.
+- Tightened the executor's postcondition for Add Frame: it now requires exactly one new sequential numbered frame in a fresh accessibility snapshot, preservation of the previous frame inventory, and selected/checked state on the new frame.
+- Next Frame navigation now requires a changed selected frame identity without a frame-inventory change. Focus-only evidence is not accepted.
+- Paste retains the generic timeline signature check; this is not proof of pasted artwork pixels. If the installed FlipaClip accessibility tree does not expose the required frame labels/selection state, the queue cancels safely. Live-device verification remains outstanding.

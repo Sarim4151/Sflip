@@ -78,3 +78,11 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - `NEXT_FRAME` remains a separate navigation role for moving to an existing frame when FlipaClip exposes a distinct, uniquely actionable control. It is not used as a substitute for frame creation.
 - Both actions require a fresh Studio snapshot, a unique enabled accessibility action, and a changed timeline signature after the action. If the Add Frame control is absent or ambiguous, automation stops rather than guessing or using coordinates.
 - This distinction is unit-tested; actual labels and frame creation behavior still require validation against the user's live FlipaClip build.
+
+
+## Operation-specific timeline postconditions
+- Generic timeline-signature change is not enough to claim that Add Frame succeeded.
+- Add Frame now requires the fresh before/after accessibility snapshots to expose exactly one additional numbered frame, preserve the existing frame inventory, and mark the new sequential frame as selected.
+- Next Frame navigation requires a changed selected-frame identity while the numbered frame inventory remains unchanged. Focus-only state is rejected.
+- Paste continues to require a timeline signature change; it does not yet prove that the expected artwork pixels were pasted.
+- If FlipaClip does not expose numbered frame/cel labels and selected/checked state in its accessibility tree, these operations intentionally fail closed. The matcher is unit-tested but still needs a live-device check against the installed FlipaClip version.

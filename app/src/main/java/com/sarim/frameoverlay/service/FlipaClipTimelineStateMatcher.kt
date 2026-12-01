@@ -35,4 +35,56 @@ object FlipaClipTimelineStateMatcher {
         val afterSignature = signature(after)
         return afterSignature.isNotEmpty() && before != afterSignature
     }
+
+    private val frameLabelPattern = Regex("^(?:frame|cel)(\\d+)$")
+
+    /** Returns the exact numbered frame/cel indices exposed by the accessibility tree. */
+    fun numberedFrameIndices(snapshot: FlipaClipUiSnapshot): Set<Int> {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptySet()
+        return snapshot.controls.asSequence()
+            .filter { it.kind == FlipaClipControlKind.FRAME_NAVIGATION }
+            .mapNotNull { control ->
+                val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+                frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+            }
+            .filter { it > 0 }
+            .toSet()
+    }
+
+    /**
+     * Selected frame evidence excludes focus-only nodes: keyboard/accessibility focus
+     * is not proof that the timeline selection changed.
+     */
+    fun selectedFrameIndex(snapshot: FlipaClipUiSnapshot): Int? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return null
+        val selected = snapshot.controls.mapNotNull { control ->
+            if (control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
+                !(control.selected || control.checked)) return@mapNotNull null
+            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+            frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+        }.distinct()
+        return selected.singleOrNull()
+    }
+
+    /** Add Frame must expose exactly one new sequential frame and select that new frame. */
+    fun frameAdded(before: FlipaClipUiSnapshot, after: FlipaClipUiSnapshot): Boolean {
+        val beforeFrames = numberedFrameIndices(before)
+        val afterFrames = numberedFrameIndices(after)
+        if (beforeFrames.isEmpty() || afterFrames.size != beforeFrames.size + 1) return false
+        if (!afterFrames.containsAll(beforeFrames)) return false
+        val added = (afterFrames - beforeFrames).singleOrNull() ?: return false
+        val previouslySelected = selectedFrameIndex(before) ?: return false
+        return added == previouslySelected + 1 && selectedFrameIndex(after) == added
+    }
+
+    /** Next Frame is navigation only: selection changes while frame inventory stays fixed. */
+    fun selectedFrameChanged(before: FlipaClipUiSnapshot, after: FlipaClipUiSnapshot): Boolean {
+        val beforeFrames = numberedFrameIndices(before)
+        val afterFrames = numberedFrameIndices(after)
+        if (beforeFrames.isEmpty() || beforeFrames != afterFrames) return false
+        val oldSelection = selectedFrameIndex(before) ?: return false
+        val newSelection = selectedFrameIndex(after) ?: return false
+        return oldSelection != newSelection
+    }
+
 }
