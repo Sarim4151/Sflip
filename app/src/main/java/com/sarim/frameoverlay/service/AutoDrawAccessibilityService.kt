@@ -932,13 +932,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
         val row = FlipaClipLayerRowMatcher.findLayer(snapshot, layerIndex)
         if (row == null) { onResult(false); return }
-        if (FlipaClipLayerRowMatcher.isSelected(row)) { onResult(true); return }
+        if (FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot, layerIndex)) { onResult(true); return }
         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
         if (click !in row.actionIds || !performDetectedAction(row.key, click)) { onResult(false); return }
         handler.postDelayed({
             val after = refreshUiCatalog()
-            val selected = after.packageName == FLIPACLIP_PACKAGE && !after.truncated &&
-                FlipaClipLayerRowMatcher.findLayer(after, layerIndex)?.let(FlipaClipLayerRowMatcher::isSelected) == true &&
+            val selected = FlipaClipLayerRowMatcher.hasOnlySelectedLayer(after, layerIndex) &&
                 detectCurrentEditorMode() == "Studio"
             onResult(selected)
         }, configSafeDelay())

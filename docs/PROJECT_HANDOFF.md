@@ -191,3 +191,12 @@ After each cohesive source commit:
 - Audio product decision (user-confirmed 2026-12-02): add background music and sound effects/audio effects only. No narration, voiceover, spoken dialogue, or text-to-speech. Asset/audio provenance and licensing must be tracked; no copyrighted sounds.
 - Asset purpose: reusable visual and audio building blocks for scenes—character artwork/poses, backgrounds, props, effects, textures, fonts, music and SFX. Assets accelerate production, support visual consistency, create depth/parallax and scene composition, and provide event-synchronized sound. They are not substitutes for editable drawing/animation; characters and major artwork must remain editable where practical. Track source, author, licence, attribution, modifications and local cache identity; disclose fallbacks.
 - Do not add narration controls or narration-generation steps to the production pipeline. Audio tracks should support music beds and timed effects with independent gain, trim, fade, looping/ducking where useful, and timeline synchronization.
+
+
+## FlipaClip automation continuation — strict layer selection (2026-12-02)
+- Run #73 for commit `e6e3059a39771dfbbb8d343f02cc16c21c2b75b5` completed successfully; combined build and test workflow passed.
+- FlipaClip remains the immediate priority; other feature work is paused while its automation is completed.
+- Strengthened Studio layer selection: a drawing step is accepted only when the requested numbered layer is the sole selected numbered row in the fresh FlipaClip accessibility inventory. Duplicate rows, multiple selected layers, missing targets, stale/truncated snapshots and foreign controls fail closed.
+- Added matcher tests for the unique-selected-layer contract and wired it into both the pre-click and post-click selection checks.
+- This increment is awaiting CI. It is not live-phone validated; screenshots/accessibility behavior and actual layer placement still require a FlipaClip device session.
+- Next FlipaClip work: connect planner operations to a safe executor; distinguish and verify adding timeline frames, duplicating cels and extending exposures; improve frame navigation and post-draw visual verification. No motion-graphics scope is being added.

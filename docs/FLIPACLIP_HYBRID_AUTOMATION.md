@@ -63,3 +63,10 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - AI/JSON stroke and fill objects may include `layerIndex` (1-based). Stable recommended roles: 1 Background, 2 Midground/props, 3 Character, 4 Foreground overlap, 5 Effects.
 - Values 1..128 are accepted; absent indices preserve legacy background/foreground mapping to layers 1/2. Explicit routing creates the required contiguous layer stack and switches before drawing each layer's assigned content.
 - For explicit routing, timeline advancement is plain Next Frame; automatic background copy/paste is intentionally disabled because it could duplicate or flatten content across layer roles. Explicit cel duplication and exposure extension remain separate planned operations.
+
+
+## Strict active-layer selection verification
+- Selecting a numbered Studio layer now requires the requested row to be the **only** selected numbered layer in the fresh accessibility snapshot.
+- The matcher rejects multiple selected rows, duplicate numbered row descriptors, missing target rows, stale/truncated snapshots and foreign-package controls.
+- The executor checks this condition both before accepting an already-selected row and after clicking a new row. It will not draw if the selected-layer state is ambiguous.
+- This is automated unit-test coverage; FlipaClip's live accessibility representation and the resulting canvas layer placement still require real-device validation.

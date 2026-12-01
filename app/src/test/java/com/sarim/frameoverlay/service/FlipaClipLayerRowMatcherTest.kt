@@ -111,3 +111,22 @@ class FlipaClipLayerRowMatcherTest {
         assertTrue(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2).copy(checked = true)))
     }
 }
+
+
+    @Test fun confirmsOnlyTheRequestedLayerIsSelected() {
+        val first = row("Layer 1", 1)
+        val second = row("Layer 2", 2, selected = true)
+        assertTrue(FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot(first, second), 2))
+        assertFalse(FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot(first, second), 1))
+    }
+
+    @Test fun rejectsMultipleSelectedRowsMissingTargetAndDuplicateRows() {
+        val firstSelected = row("Layer 1", 1, selected = true)
+        val secondSelected = row("Layer 2", 2, selected = true)
+        assertFalse(FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot(firstSelected, secondSelected), 2))
+        assertFalse(FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot(row("Layer 1", 1)), 2))
+        val duplicate = row("Layer 2", 3).copy(key = "duplicate-layer-two")
+        assertFalse(FlipaClipLayerRowMatcher.hasOnlySelectedLayer(
+            snapshot(row("Layer 1", 1), row("Layer 2", 2, selected = true), duplicate), 2
+        ))
+    }

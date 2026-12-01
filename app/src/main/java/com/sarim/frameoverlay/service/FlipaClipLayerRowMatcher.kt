@@ -41,6 +41,37 @@ object FlipaClipLayerRowMatcher {
     fun isSelected(control: FlipaClipControlDescriptor): Boolean =
         control.selected || control.checked
 
+    /**
+     * Confirms that exactly the requested numbered layer is selected.
+     * Multiple selected rows, duplicate row descriptors, or a missing target
+     * are ambiguous and must never authorize drawing.
+     */
+    fun hasOnlySelectedLayer(
+        snapshot: FlipaClipUiSnapshot,
+        index: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Boolean {
+        if (index < 1 || !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) {
+            return false
+        }
+        val numberedRows = snapshot.controls.mapNotNull { control ->
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE) return@mapNotNull null
+            val normalized = normalize(control.label)
+            val suffix = normalized.removePrefix("layer")
+            if (!normalized.startsWith("layer") || suffix.isEmpty() || suffix.any { !it.isDigit() }) {
+                return@mapNotNull null
+            }
+            suffix.toIntOrNull()?.takeIf { it >= 1 }?.let { it to control }
+        }
+        if (numberedRows.isEmpty() || numberedRows.groupBy { it.first }.values.any { it.size != 1 }) {
+            return false
+        }
+        val target = numberedRows.singleOrNull { it.first == index }?.second ?: return false
+        val selectedIndices = numberedRows.filter { isSelected(it.second) }.map { it.first }
+        return isSelected(target) && selectedIndices == listOf(index)
+    }
+
     private fun normalize(value: String): String =
         value.lowercase().filter(Char::isLetterOrDigit)
 }
