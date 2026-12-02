@@ -58,14 +58,19 @@ jobs:
       - name: Install Android emulator image
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64' > /dev/null
-          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -f -n sflip-ci -k 'system-images;android-35;google_apis;x86_64' --device 'pixel_2'
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -f -n sflip-ci -k 'system-images;android-35;google_apis;x86_64' --device 'pixel_2' --path "$ANDROID_AVD_HOME/sflip-ci.avd"
+          test -f "$ANDROID_AVD_HOME/sflip-ci.ini"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
       - name: Install and launch APK in Android emulator
         run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/emulator/emulator" -avd sflip-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/sflip-emulator.log" 2>&1 &
-          adb wait-for-device
+          timeout 180 "$ADB" wait-for-device
           booted=false
           for attempt in $(seq 1 60); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+            if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
               booted=true
               break
             fi
@@ -75,21 +80,21 @@ jobs:
             cat "$RUNNER_TEMP/sflip-emulator.log"
             exit 1
           fi
-          adb shell wm dismiss-keyguard
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb logcat -c
-          adb shell am start -W -n com.sarim.frameoverlay/.MainActivity
+          "$ADB" shell wm dismiss-keyguard
+          "$ADB" install -r app/build/outputs/apk/debug/app-debug.apk
+          "$ADB" logcat -c
+          "$ADB" shell am start -W -n com.sarim.frameoverlay/.MainActivity
           sleep 20
-          if ! adb shell pidof com.sarim.frameoverlay; then
-            adb logcat -d
+          if ! "$ADB" shell pidof com.sarim.frameoverlay; then
+            "$ADB" logcat -d -s AndroidRuntime:E
             exit 1
           fi
-          adb logcat -d > "$RUNNER_TEMP/sflip-logcat.txt"
+          "$ADB" logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/sflip-logcat.txt"
           if grep -q 'FATAL EXCEPTION' "$RUNNER_TEMP/sflip-logcat.txt"; then
             grep -A 30 -B 5 'FATAL EXCEPTION' "$RUNNER_TEMP/sflip-logcat.txt"
             exit 1
           fi
-          adb exec-out screencap -p > "$RUNNER_TEMP/sflip-emulator.png"
+          "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-emulator.png"
       - name: Upload Android emulator smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
