@@ -780,25 +780,23 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     return
                 }
-                val path = Path().apply {
-                    val start = mapPoint(stroke.points.first(), targets.canvasRect)
-                    moveTo(start.x, start.y)
-                    for (i in 1 until stroke.points.size) {
-                        val pt = mapPoint(stroke.points[i], targets.canvasRect)
-                        lineTo(pt.x, pt.y)
-                    }
-                    // Seal closed polygons with a small overlap so FlipaClip's brush smoother leaves zero gap for Paint Bucket
-                    val firstPt = stroke.points.first()
-                    val lastPt = stroke.points.last()
-                    if (stroke.points.size >= 4 && kotlin.math.hypot((firstPt.x - lastPt.x).toDouble(), (firstPt.y - lastPt.y).toDouble()) < 0.02) {
-                        val second = mapPoint(stroke.points[1], targets.canvasRect)
-                        val sealX = start.x + (second.x - start.x) * 0.25f
-                        val sealY = start.y + (second.y - start.y) * 0.25f
-                        lineTo(sealX, sealY)
-                    }
+                val geometry = FlipaClipStrokeGeometryBuilder.build(
+                    stroke.points.map { FlipaClipStrokePoint(it.x, it.y) }
+                )
+                if (geometry.segments.isEmpty()) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.SKIPPED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, "Stroke collapsed to fewer than two distinct points.")
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    return
                 }
-                val baseDur = (stroke.durationMs * 1.45f).toLong()
-                val duration = (baseDur / config.strokeSpeedScale.coerceIn(0.4f, 2.5f)).toLong().coerceIn(220L, 900L)
+                val path = FlipaClipStrokePathRenderer.toPath(geometry, targets.canvasRect)
+                val duration = FlipaClipStrokeTiming.durationMs(
+                    geometry = geometry,
+                    canvasWidthPx = targets.canvasRect.width(),
+                    canvasHeightPx = targets.canvasRect.height(),
+                    requestedDurationMs = stroke.durationMs,
+                    speedScale = config.strokeSpeedScale
+                )
                 val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
                 val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
