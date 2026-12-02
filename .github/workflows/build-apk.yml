@@ -55,3 +55,49 @@ jobs:
             **/build/test-results/
           if-no-files-found: warn
           retention-days: 14
+      - name: Install Android emulator image
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64' > /dev/null
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -f -n sflip-ci -k 'system-images;android-35;google_apis;x86_64' --device 'pixel_2'
+      - name: Install and launch APK in Android emulator
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -avd sflip-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/sflip-emulator.log" 2>&1 &
+          adb wait-for-device
+          booted=false
+          for attempt in $(seq 1 60); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=true
+              break
+            fi
+            sleep 5
+          done
+          if [ "$booted" != "true" ]; then
+            cat "$RUNNER_TEMP/sflip-emulator.log"
+            exit 1
+          fi
+          adb shell wm dismiss-keyguard
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n com.sarim.frameoverlay/.MainActivity
+          sleep 20
+          if ! adb shell pidof com.sarim.frameoverlay; then
+            adb logcat -d
+            exit 1
+          fi
+          adb logcat -d > "$RUNNER_TEMP/sflip-logcat.txt"
+          if grep -q 'FATAL EXCEPTION' "$RUNNER_TEMP/sflip-logcat.txt"; then
+            grep -A 30 -B 5 'FATAL EXCEPTION' "$RUNNER_TEMP/sflip-logcat.txt"
+            exit 1
+          fi
+          adb exec-out screencap -p > "$RUNNER_TEMP/sflip-emulator.png"
+      - name: Upload Android emulator smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sflip-emulator-smoke
+          path: |
+            ${{ runner.temp }}/sflip-emulator.log
+            ${{ runner.temp }}/sflip-logcat.txt
+            ${{ runner.temp }}/sflip-emulator.png
+          if-no-files-found: warn
+          retention-days: 7
