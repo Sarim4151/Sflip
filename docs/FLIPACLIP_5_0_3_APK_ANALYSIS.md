@@ -43,6 +43,58 @@ Dedicated onion/grid settings, onion preview, audio import screens, audio timeli
 ### Native implementation
 The APK contains arm64 native libraries including `libfc.so` and `libffmpeg.so`. Some editor/rendering behavior may therefore be implemented in native code and cannot be reconstructed from Kotlin/Java names alone. Native reverse engineering was not performed.
 
+
+## Deeper DEX API inspection (second pass)
+
+A second pass parsed DEX string/type/method/class tables and associated method identifiers with application-owned class definitions. This is stronger than a plain string grep: the methods below are declared on the named classes. It still does not reconstruct method bodies or prove how a particular visible control invokes them.
+
+### Tool API surfaces recovered
+
+| Subsystem/class | Declared API evidence | Automation insight (inference, not verified UI behavior) |
+|---|---|---|
+| `fclib.canvas.tools.DrawTool` | Native getters/setters for brush ID/name/author/mode/state; stamp size, alpha, color, spacing, angle, blend mode; stroke blend mode; taper lengths; texture transforms; stabilizer type/threshold/connect-path distance; smudge intensity/pull; blur amount; ruler/grid/cursor state | Brush settings are a structured, broad property surface. Build separate settings contracts for brush, stabilizer, smudge, blur, texture and ruler; do not model Brush as only a preset button. |
+| `fclib.canvas.tools.FloodFillTool` | `getColor`, `setColor`, `getAlpha`, `setAlpha`, `getThreshold`, `setThreshold`, `getFillMode`, `setFillMode`, `isSmoothFillEnabled`, `setSmoothFillEnabled` | Fill has independently addressable colour/alpha, threshold, mode and smooth-fill state. UI labels/ranges and panel sequence still require live observation. |
+| `fclib.canvas.tools.EyeDropperTool` | Active-colour setter and callbacks `onColorChange` / `onColorPickComplete` | Eyedropper has an explicit colour-pick lifecycle; verify when it commits and exits. |
+| `fclib.canvas.tools.TransformInterface` | `getTransformMode`, `setTransformMode`, `isSelectorActive`, `moveBy`, `flipHorizontal`, `flipVertical`, `removeSelection` | Selection/transform is a distinct tool interface. Do not conflate image insertion, lasso selection and canvas transform. |
+| `fclib.canvas.tools.ImageTool` | Transform mode, selector-active state, move, flip, remove-selection, insert-image; callbacks for edit start/end, offset, rotation, size, anchor and transform-mode changes | Image/object transform has a callback-driven lifecycle; automation should verify edit-start and edit-end/commit/cancel states. |
+| `fclib.canvas.tools.LassoTool` | `selectAll` and native selection call | Lasso/select-all support is present; freehand selection gesture and exit behavior remain unknown. |
+| `fclib.canvas.tools.TextTool` | Add/update/remove text, font URI, size, colour, alpha and transform methods/callbacks | Text has a separate editor subsystem; text editing is not the same as drawing on the canvas. |
+| `feature_stage.presentation.view.tools.StageToolsMenuView` | `setSelectedTool`, `setSelectedBrush`, listener registration, flood-fill/text menu presentation accessors, touch interception | The stage tools menu has distinct selected-tool/selected-brush state and submenu presentation surfaces. |
+| Stage tool bindings | Explicit horizontal and vertical variants: `IncludeStageToolsMenuMainH/V`, `BrushesH/V`, `FloodFillH/V`, `TextH/V` | Menu layout changes with orientation. Any control index must be orientation-aware; do not assume a single coordinate layout. |
+
+### Colour picker API surfaces recovered
+
+The colour-picker module contains distinct Classic, Harmony, Swatch, Value and Wheel fragments and corresponding binding classes. Custom views expose touch handling and colour-change callbacks:
+
+- `ColorClassicView`: active colour, hue, saturation, value, touch handling.
+- `ColorHarmonyView`: selected colour/HSV and colour-change listener.
+- `ColorSliderView` and `ColorSliderValueView`: selected HSV/value and change listeners.
+- `ColorWheelView`: active colour, alpha-enabled state, touch handling, change-started/changed/ended/canceled callbacks.
+- `ColorPickerTopBarView`: previous/selected colour and view type.
+- `ColorPickerBottomNavBarView`: selected item and item-selection listener.
+
+**Automation consequence:** the picker is not a single static swatch grid. It has multiple modes/views and touch-driven custom controls. UI automation must identify the selected picker mode and verify the selected colour and commit/cancel lifecycle. Do not tap approximate wheel coordinates without a live calibrated screen and state evidence.
+
+### Timeline, audio, layer and onion details
+
+- `FramesTimelineView` exposes active position, frame spacing, seconds-per-pixel, FPS, fling listener and snap-to-frame configuration. The class has a separate layout manager with scroll and scroll-to-position methods. This confirms frame timeline mechanics exist, but not the gesture mapping for frame selection, drag/reorder or exposure holds.
+- `SliderButton` has min/max/position, touch-anchor, popup formatting, slider-disabled state, touch interception and a slider listener. Treat slider controls as custom interactive views, not necessarily standard Android sliders.
+- Audio clip views expose clip data, trim-handle width, waveform offsets/padding, preview start/end offsets, samples-per-pixel, lock and mute state. Audio tracks have a custom multi-track view with touch/scroll handling and audio position. This is useful for building trim/mute/lock candidate actions, but does not reveal exact hit zones or commit gestures.
+- `LayersManager` exposes active layer ID/number, layer lookup/order, add/create/remove/merge/move, visibility, lock, opacity, blend mode, alpha lock, clipping mask and glow properties. These are concrete model APIs, not a guarantee that every property is available in every UI layout/account state.
+- `OnionPreviewView` exposes before/after frame counts, before/after opacity ranges and traditional colour enablement. These can guide a settings checklist; exact controls and values still need live capture.
+
+### Updated priority order for live discovery
+
+1. **Stage tool menu:** verify horizontal/vertical variants, tool selection and Brush/FloodFill/Text submenu entry/exit.
+2. **Brush panel:** identify actual property controls for preset, size/alpha/colour, spacing, blend, taper, texture, stabilizer, smudge/blur and ruler; verify parent-tool dismissal.
+3. **Flood fill:** verify fill mode, threshold, smooth-fill and colour/alpha controls, then test on a disposable project with a bounded test region.
+4. **Colour picker:** verify Classic/Harmony/Swatch/Value/Wheel navigation, selected-colour preview, commit/cancel and return to drawing.
+5. **Selection/transform:** distinguish Lasso from ImageTool; verify selection, transform mode, move/flip, commit and remove-selection.
+6. **Frames/layers:** verify frame selection/scrub/snap, layer add/order/visibility/lock/opacity/blend and safe undo.
+7. **Audio/onion:** verify trim/mute/lock/offset and onion before/after count/opacity controls.
+
+Every action remains a candidate until observed on the user's actual FlipaClip build and verified through before/after UI state. Static method names do not provide screen coordinates, gesture timing or exact menu labels.
+
 ## Automation implications for Sflip
 
 ### Static findings are candidates, not tap authorization
