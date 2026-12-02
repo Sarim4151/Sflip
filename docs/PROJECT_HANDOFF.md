@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `42f8e8320f782b8c05aecf02278d52cc0dca22ec` (run #96 succeeded; 1,209 tests across 295 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `3aa63ce188dfa703792a6aba3911ff6befa980a1` (run #98 succeeded; 1,209 tests across 295 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -364,3 +364,13 @@ After each cohesive source commit:
 - These changes are CI-verified only. Actual Kokoro sound quality, initialization, memory, thermal behavior and offline synthesis still require installation/testing on the CMF Phone 1.
 - KittenTTS 2 Nano is documented as a smaller challenger (~20.5–29 MB complete English asset set); it is not selected over Kokoro without comparative listening and Android integration evidence.
 - FlipaClip gesture calibration and live UI verification remain paused until the user's screen recording arrives. Do not guess gesture coordinates or implement the threshold hold-drag without that evidence.
+
+
+## Verified continuation — 2026-12-02 (Run #98)
+
+- Current `main` HEAD: `3aa63ce188dfa703792a6aba3911ff6befa980a1` — “Clarify Sflip as an animation-only studio”.
+- Run #98: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46844334614) completed successfully. Checkout, JDK/SDK/Gradle setup, tests/build, debug APK upload and test-report upload all succeeded.
+- Full downloaded XML test report inspected: **1,209 tests / 295 suites / 0 failures / 0 errors / 0 skipped**.
+- Both `Sflip-debug-apk` and `Sflip-test-reports` artifacts were uploaded. Do not inspect or report APK size.
+- README and product roadmap now consistently define Sflip as an animation-only 2D studio: frame-by-frame drawing, rigged/mesh animation, expressive character acting, scene backgrounds/props/effects, and optional FlipaClip. Motion-graphics templates and generic animated graphic compositions are explicitly out of scope.
+- This documentation change does not alter the narration implementation. Kokoro-82M remains integrated for offline English TTS, voice audition, WAV preview and editable timeline import; provisional word/frame timing still needs accuracy validation. Custom voice cloning and automatic lip-sync/viseme generation are not implemented. CMF Phone 1 runtime, memory, thermal and sound-quality validation remain pending.
