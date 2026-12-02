@@ -27,11 +27,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = KinetiFrameApplication::class)
 class KinetiFrameProductionPlanImporterTest {
     private fun validPlan() = AnimationProductionPlan(
         id = "native-plan-1", name = "Native plan import test", fps = 24,
