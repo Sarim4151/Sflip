@@ -142,3 +142,11 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Keep chunks non-destructive and independently editable/regenerable. Include alignment confidence and review flags where timing is uncertain. Do not use pitch-shift as the default timing fix.
 - Narration, music and SFX are independent audio tracks with separate gain and timing. Optional music ducking under narration is permitted.
 - This is a requirement/specification only; no narration runtime has been integrated yet. Keep the FlipaClip live UI work deferred until the user supplies the screen recording.
+
+
+## Amphion English narration implementation direction (2026-12-02)
+- User confirmed English-only narration and explicitly authorized non-commercial model checkpoints, including Amphion checkpoints. Do not keep Hindi as a target-language acceptance requirement.
+- Primary quality target: Amphion MaskGCT English zero-shot TTS, conditioned on a stable narrator reference recording and its exact transcript. Evaluate Vevo-TTS as a secondary style/timbre-control research candidate, not as a replacement until measured.
+- MaskGCT's upstream inference builds a semantic speech model, semantic codec, acoustic codec encoder/decoder, text-to-semantic model and semantic-to-acoustic models; upstream example uses CUDA. It is not directly Android-ready. Do not claim native-phone generation until a verified Android-compatible conversion/runtime exists.
+- Implementation must proceed in evidence-based stages: (1) native frame/sample timing and narration segment contracts, (2) inspect/export each MaskGCT component and validate operators/shapes, (3) run converted models in a supported Android runtime, (4) benchmark on CMF Phone 1, (5) integrate UI/model manager and offline chunked synthesis. If MaskGCT cannot meet phone memory/latency, investigate quantization, chunked/streamed inference and a smaller Amphion-derived fallback; do not silently substitute cloud TTS.
+- Run #87 for commit 015a359b7e6d8d8558221760c29f8cb822361683 passed: 1,194 tests, 292 suites, 0 failures, 0 errors, 0 skipped. Build and test-report artifacts uploaded.

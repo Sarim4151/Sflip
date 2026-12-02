@@ -23,11 +23,10 @@ Cloud TTS, paid speech APIs, account-gated synthesis and network-required genera
    - Show the complete editable text for approval before synthesis.
 
 3. **Synthesize locally**
-   - Use a pluggable on-device runtime. Evaluate Sherpa-ONNX Android integration first.
-   - Candidate neural TTS families:
-     - Kokoro multilingual: quality/expressiveness candidate.
-     - Piper/VITS: smaller and faster fallback candidate.
-   - Do not hard-code these as final choices until measured on the CMF Phone 1 (6 GB RAM).
+   - Primary quality target: Amphion MaskGCT English zero-shot TTS, using one consistent narrator reference sample and exact transcript.
+   - Evaluate Vevo-TTS later for timbre/style controls.
+   - MaskGCT is a multi-component CUDA/Python research pipeline, not an Android-ready library. Export each component and validate numerical parity before selecting an Android runtime.
+   - Do not claim phone support until the converted pipeline runs on the CMF Phone 1 (6 GB RAM).
    - Download/import model files separately from the APK; verify checksums and store them locally.
    - Record model identifier/revision, voice, language, licence, source and checksum.
    - No internet connection may be required after the selected model is installed.

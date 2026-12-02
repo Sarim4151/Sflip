@@ -286,3 +286,11 @@ After each cohesive source commit:
 - Animation import must retain frame rate and exact frame count/timebase. For FlipaClip imports, map audio alignment to the imported animation's actual duration and frame timeline. Audio must not silently stretch, truncate or shift picture.
 - Background music and sound effects remain supported as separate tracks. Narration, music and SFX each need independent gain and timing; optional ducking may lower music under speech. No cloud narration, and no requirement for recorded voice input.
 - This feature is an architectural requirement, not yet implemented or device-verified. Keep FlipaClip live UI/gesture-dependent tasks deferred until the user's screen recording arrives; offline narration research and isolated model/runtime tests can proceed independently.
+
+
+## Amphion English narration implementation direction (2026-12-02)
+- User confirmed English-only narration and explicitly authorized non-commercial model checkpoints, including Amphion checkpoints. Do not keep Hindi as a target-language acceptance requirement.
+- Primary quality target: Amphion MaskGCT English zero-shot TTS, conditioned on a stable narrator reference recording and its exact transcript. Evaluate Vevo-TTS as a secondary style/timbre-control research candidate, not as a replacement until measured.
+- MaskGCT's upstream inference builds a semantic speech model, semantic codec, acoustic codec encoder/decoder, text-to-semantic model and semantic-to-acoustic models; upstream example uses CUDA. It is not directly Android-ready. Do not claim native-phone generation until a verified Android-compatible conversion/runtime exists.
+- Implementation must proceed in evidence-based stages: (1) native frame/sample timing and narration segment contracts, (2) inspect/export each MaskGCT component and validate operators/shapes, (3) run converted models in a supported Android runtime, (4) benchmark on CMF Phone 1, (5) integrate UI/model manager and offline chunked synthesis. If MaskGCT cannot meet phone memory/latency, investigate quantization, chunked/streamed inference and a smaller Amphion-derived fallback; do not silently substitute cloud TTS.
+- Run #87 for commit 015a359b7e6d8d8558221760c29f8cb822361683 passed: 1,194 tests, 292 suites, 0 failures, 0 errors, 0 skipped. Build and test-report artifacts uploaded.
