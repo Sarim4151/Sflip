@@ -675,3 +675,37 @@ User explicitly clarified that **automatic animation in the native Sflip/KinetiF
 6. Connect original artwork generation, Reference Library + Animation Knowledge, semantic continuity QA, narration, scene assembly and long-form recovery to both routes.
 
 All standing Sflip restrictions remain unchanged: only `Sarim4151/Sflip` on `main`; phone-only CMF Phone 1 workflow; no Codex, laptop/PC setup or Mobilerun; never touch Studio or AnimeScienceStudio_Next; animation-only 2D scope; preserve user commits; wait for and inspect CI after each source commit; never claim unverified functionality or inspect/report APK size.
+
+---
+
+## 2026-12-02 — shared animation production contract implemented; CI #141 verified
+
+### CI #141 predecessor verification
+- Documentation checkpoint f23128c2e84b3bbdd50daccdc810d41f107e0d03 completed GitHub Actions run #141 (46912814022) with all 23 job steps successful.
+- KinetiFrame submodule checkout log explicitly records: Submodule path 'KinetiFrame': checked out '397376bbcb2431b4493fd7748c3f4f9cf65103eb'. The exact pinned dependency is fetchable/buildable in CI. Earlier GitHub REST/raw 404 responses are a browsing limitation; do not change the pin.
+- Full test XML: 301 suites, 1,242 tests, 0 failures, 0 errors, 0 skipped. Sflip-test-reports and Sflip-debug-apk artifacts uploaded; APK archive contains app-debug.apk.
+- Emulator smoke completed: Android emulator booted, installed/launched Sflip and navigated to Narration. Home screenshot shows no procedural preview card or geometric placeholder art; AI output is explicitly labelled a vector draft and visual review is required. Narration screenshot shows readable high-contrast text, Kokoro model selection and download action. Navigation log confirms title and download action; logcat file is empty; all cleanup steps passed.
+- This is CI/emulator evidence only. It does not certify the CMF Phone 1, live FlipaClip drawing, semantic artwork quality or full animation automation.
+
+### Native and FlipaClip source audit findings
+- Native Sflip/KinetiFrame import is a direct project API path: KinetiFrameProjectImporter creates a native project, rasterizes Sflip stroke/fill frames into editable raster cels, preserves supported layer separation, imports narration and saves through the native project saver.
+- Current importer hardcodes StageDimensions.LandscapeHd; Sflip's legacy AnimationProject has no stage width/height. Native automation must preserve requested portrait/square/landscape stage rather than silently forcing landscape.
+- Import currently writes frame images individually; held exposures and deduplicated cel reuse are not represented by the legacy Sflip model.
+- AiScriptClient still requests only frame/scene titles, vector strokes/fills, normalized points and five broad color roles. Its prompt specifies 24 fps even though the UI allows 12 or 24 fps. It has no native actor revisions, rig graph, arbitrary joint IDs, performance curves, artwork keys or actor placements.
+- CharacterSheet still uses fixed human hair/outfit/eye presets. This is not an acceptable foundation for arbitrary species; the new shared plan uses open subject kinds/species and arbitrary joint IDs.
+- AnimationProjectQualityGate is a structural input validator, not semantic visual QA. Rendered-frame and playback review remain separate mandatory gates.
+- FlipaClip remains a separate AccessibilityService route; pixel-change verification is not proof of correct drawing.
+
+### Shared contract source increment
+- Added AnimationProductionPlan.kt with versioned project/stage metadata, scenes/shots, species-agnostic subjects, FRAME_BY_FRAME/RIGGED/HYBRID methods, arbitrary joint-key transforms, cels with half-open exposure ranges, layers, audio clips, asset provenance/AI disclosure and explicit per-route capability reports.
+- Added AnimationProductionPlanValidator for schema/FPS/stage/timeline, stable IDs, scene/shot/action/cel ranges, cross-references, subject-method compatibility, arbitrary joint transforms, reference-only protection, safe relative paths, URLs, checksums and provenance warnings/errors.
+- Added focused unit tests for valid mixed drawn/rigged plans, custom joint IDs, held exposures, invalid ranges/references, provenance, reference-only rejection and capability reports.
+- This is a shared contract and validator only. It is not yet connected to AI generation, the native KinetiFrame importer or FlipaClip execution. Do not claim either adapter is now fully automated.
+
+### Next step
+1. Implement the native KinetiFrame frame/cel adapter consuming the shared plan; first preserve stage dimensions, layer separation, transparent cels, exposure holds, audio and save/reopen/rollback.
+2. Implement the FlipaClip plan adapter as a separate executor using its verified state/action contracts.
+3. Extend native rig/actor creation and performance authoring against the verified pinned APIs.
+4. Connect original artwork generation and Reference Library + Animation Knowledge to both adapters, then add semantic visual QA and cross-route golden projects.
+
+The new source commit must complete CI #142 before any further source commit. Inspect full XML reports, APK/test artifacts, emulator screenshots/navigation/logcat and every cleanup step. Preserve all standing Sflip constraints.
