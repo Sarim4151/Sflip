@@ -306,3 +306,8 @@ After each cohesive source commit:
 - Official Android sample uses com.google.mediapipe:tasks-audio, model kokoro_int8_gpu_fp16.litertlm, GPU delegate, PCM output, streaming and voice enumeration. Model is downloaded separately, not bundled in APK/CI.
 - Model source: litert-community/Kokoro-82M; GPU file 294,750,530 bytes; CPU file 294,783,298 bytes. Official sample pins CPU SHA-256 e7b931ee5d4b7104012a838c9eee240d19ea69cb3ca269041a3274f83dbb7fa1; GPU checksum still needs a trusted pin.
 - Run #88 for c550b6ec17da1f8105b3f38cfca679e9fda58fa5 passed: 1,200 tests / 293 suites / zero failures, errors or skipped tests.
+
+
+## Kokoro API compatibility correction (2026-12-02)
+- Run #89 for commit 6a77dd994263e00e3c4986b56c59897d17789a6a failed at Kotlin compilation only: MediaPipe Tasks Audio 1.2.2 exposes the constructor parameter as cacheDirectory, not cacheDir. The build log identified one compiler error in KokoroNarrationEngine.kt.
+- Correct the named argument to cacheDirectory to match the pinned dependency and official Android sample. No tests ran to completion in the failed run; full CI must pass after correction.

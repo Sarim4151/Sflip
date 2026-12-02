@@ -55,7 +55,7 @@ class KokoroNarrationEngine(context: Context) : AutoCloseable {
             defaultLocale = "en-US",
             speakingRate = 1.0f,
             targetBucket = 64,
-            cacheDir = cacheDirectory.absolutePath
+            cacheDirectory = cacheDirectory.absolutePath
         )
         val created = TextToSpeech.create(options)
         val voices = try {
