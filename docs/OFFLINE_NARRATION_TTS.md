@@ -33,9 +33,11 @@ Why:
 - Inference: MediaPipe TextToSpeech with LiteRT-LM and GPU delegate for the GPU bundle.
 - Model files are downloaded separately on explicit user action and stored in app-private files. Never bundle a ~295 MB model into the APK or make GitHub Actions download it during every build.
 - Preserve the upstream model filename exactly; the runtime uses the filename/model family to identify the bundle.
-- GPU model: kokoro_int8_gpu_fp16.litertlm, 294,750,530 bytes. CPU fallback model: kokoro_int8_fp16.litertlm, 294,783,298 bytes.
+- Model snapshot: `litert-community/Kokoro-82M` revision `81e43a025bccabcbbd487f08bc3ebd65b5fc7295`; download URLs use this immutable revision, not the mutable `main` branch.
+- GPU model: `kokoro_int8_gpu_fp16.litertlm`, 294,750,530 bytes, SHA-256 `1ef178b127ec48c737daf17eabb4cea5f6b3ffbc510aced270fe5c267bbeac52`.
+- CPU fallback model: `kokoro_int8_fp16.litertlm`, 294,783,298 bytes, SHA-256 `e7b931ee5d4b7104012a838c9eee240d19ea69cb3ca269041a3274f83dbb7fa1`.
 - Use the GPU variant only with a working LiteRT GPU delegate. If GPU initialization fails, obtain the CPU-compatible bundle and use CPU; do not run the GPU-only bundle on CPU and assume the output quality is equivalent.
-- Download with redirect support, progress, cancellation, temporary .part file, exact-length validation and atomic finalization. The CPU bundle has a pinned upstream SHA-256; the GPU bundle's pinned SHA-256 still needs to be recorded. Do not represent length-only validation as cryptographic verification.
+- Download with redirect support, progress, coroutine cancellation checks, temporary `.part` file, exact-length validation, SHA-256 verification for both variants and atomic finalization. Reject a file if either its byte count or checksum differs from the pinned upstream metadata.
 - Record model repository, revision, variant, byte count, checksum where known, runtime version, selected voice, locale and synthesis settings.
 - Model download is the only network-dependent step. All inference, editing and export must work offline.
 

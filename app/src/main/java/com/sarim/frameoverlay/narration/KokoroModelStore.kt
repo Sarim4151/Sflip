@@ -17,18 +17,18 @@ enum class KokoroModelVariant(
     val url: String,
     val expectedBytes: Long,
     val delegate: Delegate,
-    val expectedSha256: String?
+    val expectedSha256: String
 ) {
     GPU(
         fileName = "kokoro_int8_gpu_fp16.litertlm",
-        url = "https://huggingface.co/litert-community/Kokoro-82M/resolve/main/kokoro_int8_gpu_fp16.litertlm",
+        url = "https://huggingface.co/litert-community/Kokoro-82M/resolve/81e43a025bccabcbbd487f08bc3ebd65b5fc7295/kokoro_int8_gpu_fp16.litertlm",
         expectedBytes = 294_750_530L,
         delegate = Delegate.GPU,
-        expectedSha256 = null
+        expectedSha256 = "1ef178b127ec48c737daf17eabb4cea5f6b3ffbc510aced270fe5c267bbeac52"
     ),
     CPU(
         fileName = "kokoro_int8_fp16.litertlm",
-        url = "https://huggingface.co/litert-community/Kokoro-82M/resolve/main/kokoro_int8_fp16.litertlm",
+        url = "https://huggingface.co/litert-community/Kokoro-82M/resolve/81e43a025bccabcbbd487f08bc3ebd65b5fc7295/kokoro_int8_fp16.litertlm",
         expectedBytes = 294_783_298L,
         delegate = Delegate.CPU,
         expectedSha256 = "e7b931ee5d4b7104012a838c9eee240d19ea69cb3ca269041a3274f83dbb7fa1"
