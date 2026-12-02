@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `3a917d8581016e86b93bdcdba02008911c4e1cdb` (CI #123 passed; 1,227 tests across 298 suites, zero failures/errors/skips; APK artifact verified; Android emulator launch and Narration-screen smoke test passed).  
+**Latest fully verified commit:** `389429e4614c7833a4197e61c4d4fbc4bb6cf93b` (CI #124 passed; 1,232 tests across 299 suites, zero failures/errors/skips; APK artifact verified; Android emulator launch and Narration-screen smoke test passed).  
 
 ## Read this first in a new chat
 
@@ -533,7 +533,7 @@ After each cohesive source commit:
 - Corrective source follow-up removes the duplicate import/test, tests that duplicate accessibility nodes agreeing on one frame are accepted while conflicting selected frame numbers are rejected, restores `.distinct()` in selected-frame extraction, and moves fill-only SwitchLayer steps before bucket tool selection.
 - CI #122 first attempt failed transiently when two Robolectric tests could not fetch the Maven artifact `org.robolectric:android-all-instrumented:7.0.0_r1-robolectric-r1-i7`. Rerunning only the failed job succeeded; the final retry has 1,227 tests / 298 suites / zero failures/errors/skips, a verified APK artifact, and successful emulator install/launch plus Narration navigation. The smoke logcat is empty of fatal exceptions.
 - This emulator smoke validates app launch and Narration navigation only; it does not exercise FlipaClip drawing on a physical device. The frame/layer execution contract is source- and unit-tested, not live-device certified.
-- Deterministic curve geometry and path-length-aware stroke timing are implemented in the pending CI #124 source increment. After CI #124 passes, continue to reference-driven artwork input and screenshot-based visual verification.
+- Deterministic cubic stroke geometry and path-length-aware timing are verified by CI #124. Next: reference-driven artwork input, then screenshot-based post-draw visual verification.
 
 
 
@@ -548,7 +548,7 @@ After each cohesive source commit:
 
 
 
-## Deterministic stroke curves and timing — awaiting CI #124 (2026-12-02)
+## Deterministic stroke curves and timing — verified by CI #124 (2026-12-02)
 
 - CI #123 verified the handoff commit `3a917d8581016e86b93bdcdba02008911c4e1cdb`: 1,227 tests / 298 suites / 0 failures / 0 errors / 0 skipped; APK archive, emulator install/launch, Narration navigation, smoke evidence and cleanup all passed.
 - Replaced straight polyline gesture paths with uniform Catmull-Rom-to-cubic-Bezier segments. Original stroke endpoints remain exact; consecutive duplicate points are removed; closed contours are detected using the existing 0.02 normalized tolerance, loop back to the start, and retain the small 25% first-segment seal overlap used for bucket boundaries.
@@ -556,4 +556,23 @@ After each cohesive source commit:
 - Stroke duration now uses sampled cubic path length in screen pixels together with the requested duration and configured speed scale, bounded to 220–1,600 ms. This aims for more consistent drawing speed across short and long strokes; it does not prove natural acting or anime-quality artwork.
 - Added pure unit tests for endpoint preservation, segment continuity, closed contour/seal behavior, two-point and degenerate strokes, canvas clamping, and path-length/speed timing.
 - CI #124 must pass the complete test suite, APK build and emulator smoke before further source changes. FlipaClip automation remains untested on a physical device; screenshot-based artwork verification is still NOT_IMPLEMENTED.
+
+
+
+### CI #124 final verification
+
+- Run [CI #124](https://github.com/Sarim4151/Sflip/actions/runs/46872469591), job `143429956354`, commit `389429e4614c7833a4197e61c4d4fbc4bb6cf93b`.
+- All 23 workflow steps passed, including Gradle tests/build, APK/report uploads, Android emulator image setup, APK install/launch, Narration navigation, smoke evidence upload and cleanup.
+- Complete XML report: **1,232 tests / 299 suites / 0 failures / 0 errors / 0 skipped**.
+- APK archive verified to contain `app-debug.apk`.
+- Emulator screenshot inspected: Offline English Narration screen with Kokoro-82M, GPU/CPU selection and Download Kokoro model action. Navigation log confirms the Narration title and download action; logcat empty.
+- This does not certify live FlipaClip gestures on the user's CMF Phone 1. The cubic geometry and timing helpers are unit-tested and app-build verified, but actual brush feel, timing and line quality still require physical-device acceptance.
+
+
+
+## Next source task after CI #124
+
+- Research and implement a reference-driven artwork/stroke input path that can use imported or downloaded image references and retain source/provenance metadata. Keep Sobel tracing and procedural strokes explicitly labeled as preview/fallback; they are not final anime-quality character art.
+- Then implement screenshot-based post-draw verification: capture the edited cel, compare against the expected reference/target, classify missing/extra strokes or fill leaks, and only then consider bounded repair actions. Until this exists, `postDrawVisualVerificationState` must remain `NOT_IMPLEMENTED` after a completed gesture.
+- Keep gesture-dependent FlipaClip automation paused for hold/drag calibration until the user provides a screen recording. No coordinate guessing or claims of physical-device certification.
 
