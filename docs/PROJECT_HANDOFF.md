@@ -751,3 +751,11 @@ The new source commit must complete CI #142 before any further source commit. In
 4. Extend native rigged actors/performance authoring against the pinned KinetiFrame APIs, then add semantic rendered-frame/playback QA and cross-route golden projects.
 
 All standing repository, phone-only, animation-only and CI gates remain unchanged.
+
+
+### CI #144 failure and correction
+- CI #144 (run 46917234822) failed at Kotlin compilation in KinetiFrameProductionPlanImporter: pinned FrameCacheManager.holdDrawing API uses parameter names `first` and `last`, not `firstFrame` and `lastFrameInclusive`.
+- Confirmed against the exact pinned KinetiFrame source commit 397376bbcb2431b4493fd7748c3f4f9cf65103eb.
+- Corrected the named arguments to `first` and `last`; range remains inclusive through `endFrameExclusive - 1`.
+- Removed an unnecessary persistAllToDisk call before any cel frames are populated; retain the final disk persistence after cels and holds are written.
+- This corrective source commit is awaiting CI. Do not start another source commit until the complete workflow and artifacts are inspected.

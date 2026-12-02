@@ -151,3 +151,7 @@ A route may say `NOT_IMPLEMENTED`, `UNAVAILABLE`, `DEGRADED` or `REVIEW_REQUIRED
 ### Immediate next task
 
 The first native frame/cel adapter is implemented in KinetiFrameProductionPlanImporter: it consumes the shared plan, preserves stage dimensions, imports transparent raster cels, stores native exposure holds, places PCM16 mono WAV clips, persists plan/provenance metadata and reopens the saved project to verify the result. Rigged/hybrid actions explicitly fail closed until the actor adapter exists. After CI verification, wire this adapter into the native Sflip AI/script workflow, then build the separate FlipaClip plan adapter. Migrate the existing stroke/fill-only AI prompt to produce the shared plan and preserve selected FPS.
+
+
+### Native adapter CI correction
+The first adapter CI attempt exposed a pinned-API named-argument mismatch in FrameCacheManager.holdDrawing. The adapter now uses the verified `first`/`last` parameters and removes a no-op disk persistence pass before any cels are written. See PROJECT_HANDOFF.md for CI #144 details.

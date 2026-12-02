@@ -147,7 +147,6 @@ object KinetiFrameProductionPlanImporter {
                 scope = this,
                 maxRamBytes = IMPORT_CACHE_BYTES,
             )
-            frameCache.persistAllToDisk(layers.map { it.id }, plan.totalFrames)
             plan.cels.sortedWith(compareBy({ it.startFrame }, { it.layerId })).forEachIndexed { index, cel ->
                 val assetId = cel.assetId ?: error("Cel " + cel.id + " has no generated artwork asset.")
                 val bitmap = decodeImageToStage(copiedFiles.getValue(assetId), stage)
@@ -155,8 +154,8 @@ object KinetiFrameProductionPlanImporter {
                 if (cel.endFrameExclusive - cel.startFrame > 1) {
                     frameCache.holdDrawing(
                         layerId = cel.layerId,
-                        firstFrame = cel.startFrame,
-                        lastFrameInclusive = cel.endFrameExclusive - 1,
+                        first = cel.startFrame,
+                        last = cel.endFrameExclusive - 1,
                         totalFrames = plan.totalFrames,
                         sourceFrame = cel.startFrame,
                     )
