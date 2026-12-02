@@ -254,7 +254,7 @@ private fun MainAppScreen() {
                         }
 
                         OutlinedTextField(
-                            value = scriptText, onValueChange = { scriptText = it; generatedNarrationSegments = null },
+                            value = scriptText, onValueChange = { scriptText = it; generatedNarrationSegments = emptyList() },
                             label = { Text("Scene Script (use saved characters & 50+ objects)") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
@@ -315,7 +315,7 @@ private fun MainAppScreen() {
                                     }
                                     isImportingToStudio = false
                                     result.onSuccess {
-                                        generatedNarrationSegments = null
+                                        generatedNarrationSegments = emptyList()
                                         val narrationSuffix = if (narrationToImport.isNotEmpty()) " with ${narrationToImport.size} editable narration clips" else ""
                                         Toast.makeText(
                                             context,

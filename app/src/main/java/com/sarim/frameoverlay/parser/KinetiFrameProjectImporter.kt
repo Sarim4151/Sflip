@@ -151,22 +151,22 @@ object KinetiFrameProjectImporter {
         require(fps in 1..60) { "Narration import requires a valid project FPS" }
         if (segments.isEmpty()) return emptyList()
         audioDirectory.mkdirs()
-        var cumulativeSamples = 0L
+        var nextStartFrame = 0
         var sampleRate = 0
         return segments.mapIndexed { index, segment ->
             val metadata = Pcm16WavWriter.inspect(segment.file)
             if (sampleRate == 0) sampleRate = metadata.sampleRateHz
             require(metadata.sampleRateHz == sampleRate) { "Narration segments must share one sample rate" }
-            val startFrame = samplesToFramesCeil(cumulativeSamples, fps, sampleRate)
-            cumulativeSamples = Math.addExact(cumulativeSamples, metadata.dataBytes.toLong() / 2L)
-            val endFrame = samplesToFramesCeil(cumulativeSamples, fps, sampleRate)
+            val startFrame = nextStartFrame
+            val durationFrames = samplesToFramesCeil(metadata.dataBytes.toLong() / 2L, fps, sampleRate).coerceAtLeast(1)
+            nextStartFrame = Math.addExact(startFrame, durationFrames)
             val assetId = "audio-${java.util.UUID.randomUUID()}"
             val clipId = "audioclip-${java.util.UUID.randomUUID()}"
             val copiedFile = File(audioDirectory, "$assetId.wav")
             segment.file.copyTo(copiedFile, overwrite = false)
             val asset = ProjectAsset(id = assetId, kind = AssetKind.AUDIO, sourcePath = copiedFile.absolutePath, width = 0, height = 0)
             val label = segment.text.trim().replace(Regex("\\s+"), " ").take(36)
-            val placement = AudioClipPlacement(clipId = clipId, assetId = assetId, trackIndex = 0, label = "Narration ${index + 1}: $label", startFrame = startFrame, durationFrames = (endFrame - startFrame).coerceAtLeast(1), waveformPeaks = Pcm16WavWriter.readWaveformPeaks(copiedFile), sourceDurationMicros = metadata.durationMicros)
+            val placement = AudioClipPlacement(clipId = clipId, assetId = assetId, trackIndex = 0, label = "Narration ${index + 1}: $label", startFrame = startFrame, durationFrames = durationFrames, waveformPeaks = Pcm16WavWriter.readWaveformPeaks(copiedFile), sourceDurationMicros = metadata.durationMicros)
             ImportedNarrationTrack(asset, placement, copiedFile)
         }
     }

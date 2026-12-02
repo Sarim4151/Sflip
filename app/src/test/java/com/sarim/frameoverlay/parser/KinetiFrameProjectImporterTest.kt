@@ -179,6 +179,25 @@ class KinetiFrameProjectImporterTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test
+    fun fractionalDurationSegmentsAreNotShortenedBySharedFrameRounding() {
+        val root = java.nio.file.Files.createTempDirectory("sflip-narration-fractional").toFile()
+        val first = File(root, "first.wav")
+        val second = File(root, "second.wav")
+        try {
+            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(first, FloatArray(2_400) { 0.2f }, 24_000)
+            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(second, FloatArray(3_600) { 0.2f }, 24_000)
+            val tracks = KinetiFrameProjectImporter.createNarrationAudioTracks(
+                listOf(
+                    com.sarim.frameoverlay.narration.NarrationSegmentFile("First.", first),
+                    com.sarim.frameoverlay.narration.NarrationSegmentFile("Second.", second)
+                ), File(root, "project-audio"), fps = 24
+            )
+            assertEquals(listOf(0, 3), tracks.map { it.placement.startFrame })
+            assertEquals(listOf(3, 4), tracks.map { it.placement.durationFrames })
+        } finally { root.deleteRecursively() }
+    }
+
     private fun assertImportRejected(project: AnimationProject) {
         try {
             KinetiFrameProjectImporter.buildImportLayerStack(project)
