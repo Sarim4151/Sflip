@@ -430,6 +430,8 @@ private fun MainAppScreen() {
                     3 -> {
                         KokoroNarrationScreen(
                             studioScript = scriptText,
+                            animationFps = activeProject.fps,
+                            animationFrameCount = activeProject.frames.size,
                             onNarrationReady = { generatedNarrationFile = it }
                         )
                     }

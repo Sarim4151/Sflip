@@ -34,7 +34,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Unit) {
+fun KokoroNarrationScreen(
+    studioScript: String,
+    animationFps: Int,
+    animationFrameCount: Int,
+    onNarrationReady: (File?) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modelStore = remember(context) { KokoroModelStore(context) }
@@ -53,6 +58,10 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
     var previewFile by remember { mutableStateOf<File?>(null) }
     var previewDuration by remember { mutableStateOf<Double?>(null) }
     var wordTimings by remember { mutableStateOf(emptyList<EstimatedNarrationWordTiming>()) }
+    var audioSampleRateHz by remember { mutableStateOf(0) }
+    var audioSampleCount by remember { mutableStateOf(0L) }
+    var alignedWordFrames by remember { mutableStateOf(emptyList<AlignedNarrationWord>()) }
+    var frameAlignmentError by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -63,6 +72,10 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
         previewFile = null
         previewDuration = null
         wordTimings = emptyList()
+        audioSampleRateHz = 0
+        audioSampleCount = 0L
+        alignedWordFrames = emptyList()
+        frameAlignmentError = null
         errorMessage = null
         onNarrationReady(null)
         modelFile = withContext(Dispatchers.IO) { modelStore.installedModel(variant) }
@@ -70,7 +83,39 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
 
     LaunchedEffect(studioScript) {
         narrationText = studioScript
+        previewFile = null
+        previewDuration = null
+        wordTimings = emptyList()
+        audioSampleRateHz = 0
+        audioSampleCount = 0L
+        alignedWordFrames = emptyList()
+        frameAlignmentError = null
+        player.stop()
+        isPlaying = false
         onNarrationReady(null)
+    }
+
+    LaunchedEffect(wordTimings, audioSampleRateHz, audioSampleCount, animationFps, animationFrameCount) {
+        if (wordTimings.isEmpty() || audioSampleRateHz <= 0 || audioSampleCount <= 0L || animationFrameCount <= 0) {
+            alignedWordFrames = emptyList()
+            frameAlignmentError = null
+        } else {
+            runCatching {
+                alignModelWordTimingsToFrames(
+                    wordTimings = wordTimings,
+                    sampleRateHz = audioSampleRateHz,
+                    sampleCount = audioSampleCount,
+                    animationFps = animationFps,
+                    animationFrameCount = animationFrameCount
+                )
+            }.onSuccess { aligned ->
+                alignedWordFrames = aligned.words
+                frameAlignmentError = null
+            }.onFailure { error ->
+                alignedWordFrames = emptyList()
+                frameAlignmentError = error.message ?: "Frame timing could not be mapped"
+            }
+        }
     }
 
     DisposableEffect(engine, player) {
@@ -194,7 +239,19 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
                 Text("3. Prepare narration", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = narrationText,
-                    onValueChange = { narrationText = it; onNarrationReady(null) },
+                    onValueChange = {
+                        narrationText = it
+                        previewFile = null
+                        previewDuration = null
+                        wordTimings = emptyList()
+                        audioSampleRateHz = 0
+                        audioSampleCount = 0L
+                        alignedWordFrames = emptyList()
+                        frameAlignmentError = null
+                        player.stop()
+                        isPlaying = false
+                        onNarrationReady(null)
+                    },
                     label = { Text("Editable narration script") },
                     minLines = 5,
                     maxLines = 12,
@@ -207,6 +264,13 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
                         scope.launch {
                             isSynthesizing = true
                             onNarrationReady(null)
+                            previewFile = null
+                            previewDuration = null
+                            wordTimings = emptyList()
+                            audioSampleRateHz = 0
+                            audioSampleCount = 0L
+                            alignedWordFrames = emptyList()
+                            frameAlignmentError = null
                             errorMessage = null
                             runCatching {
                                 val result = engine.synthesize(narrationText, selectedVoiceId)
@@ -222,6 +286,8 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
                                 onNarrationReady(file)
                                 previewDuration = result.durationSeconds
                                 wordTimings = result.wordTimingEstimates
+                                audioSampleRateHz = result.sampleRateHz
+                                audioSampleCount = result.sampleCount
                             }.onFailure { error ->
                                 errorMessage = error.message ?: "Narration synthesis failed"
                             }
@@ -255,14 +321,25 @@ fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Uni
                         }, enabled = isPlaying) { Text("Stop") }
                     }
                     Text(
-                        "Word timing estimates: ${wordTimings.size}. These are provisional model estimates, not yet certified frame-accurate alignment.",
+                        "Model-provided word timestamps: ${wordTimings.size}. They are provisional and should be reviewed; this does not generate lip-sync poses automatically.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    wordTimings.take(8).forEach { timing ->
+                    if (animationFrameCount > 0 && wordTimings.isNotEmpty()) {
                         Text(
-                            "${timing.word}: ${"%.2f".format(timing.startSeconds)}–${"%.2f".format(timing.endSeconds)} s",
+                            "Frame timing preview at ${animationFps} fps (the timeline is extended to cover the full narration when needed):",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        frameAlignmentError?.let { warning ->
+                            Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        alignedWordFrames.take(12).forEach { timing ->
+                            Text(
+                                "${timing.text}: frames ${timing.startFrame}–${timing.endFrameExclusive - 1}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    } else if (animationFrameCount <= 0) {
+                        Text("Generate an animation to preview narration timing against its frames.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

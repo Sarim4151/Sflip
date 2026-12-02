@@ -83,3 +83,38 @@ object NarrationFrameMapper {
         return numerator / sampleRate.toLong() + if (numerator % sampleRate.toLong() == 0L) 0L else 1L
     }
 }
+
+
+/**
+ * Converts the word times returned by MediaPipe into PCM sample offsets, then maps them onto
+ * animation frames. If the narration is longer than the visual sequence, the returned frame
+ * range includes the extension required by the audio track; it never truncates words.
+ */
+fun alignModelWordTimingsToFrames(
+    wordTimings: List<EstimatedNarrationWordTiming>,
+    sampleRateHz: Int,
+    sampleCount: Long,
+    animationFps: Int,
+    animationFrameCount: Int
+): AlignedNarrationChunk {
+    require(sampleRateHz > 0 && sampleCount > 0L) { "Narration audio timing is unavailable" }
+    require(animationFps in 1..120) { "Animation FPS must be between 1 and 120" }
+    require(animationFrameCount > 0) { "Animation must contain frames before alignment" }
+
+    val words = wordTimings.map { timing ->
+        require(timing.startSeconds.isFinite() && timing.endSeconds.isFinite()) {
+            "Word '${timing.word}' has non-finite model timestamps"
+        }
+        val start = kotlin.math.floor(timing.startSeconds.toDouble() * sampleRateHz).toLong()
+        val end = kotlin.math.ceil(timing.endSeconds.toDouble() * sampleRateHz).toLong()
+        NarrationWordTiming(timing.word, start, end)
+    }
+    val narrationFrames = kotlin.math.ceil(sampleCount.toDouble() * animationFps / sampleRateHz).toInt()
+        .coerceAtLeast(1)
+    val timelineFrames = maxOf(animationFrameCount, narrationFrames)
+    return NarrationFrameMapper.align(
+        audio = NarrationAudioTiming(sampleRateHz, sampleCount, words),
+        animationFps = animationFps,
+        animationFrameCount = timelineFrames
+    )
+}

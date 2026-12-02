@@ -76,4 +76,38 @@ class NarrationFrameMapperTest {
             )
         }
     }
+
+    @Test
+    fun mapsModelWordSecondsToFramesAndExtendsTimelineForLongerNarration() {
+        val result = alignModelWordTimingsToFrames(
+            wordTimings = listOf(
+                EstimatedNarrationWordTiming("Hello", 0, 5, 0.25f, 0.5f),
+                EstimatedNarrationWordTiming("world", 6, 11, 1.0f, 1.5f)
+            ),
+            sampleRateHz = 24_000,
+            sampleCount = 48_000,
+            animationFps = 24,
+            animationFrameCount = 24
+        )
+        assertEquals(0, result.startFrame)
+        assertEquals(48, result.endFrameExclusive)
+        assertEquals(6, result.words[0].startFrame)
+        assertEquals(12, result.words[0].endFrameExclusive)
+        assertEquals(24, result.words[1].startFrame)
+        assertEquals(36, result.words[1].endFrameExclusive)
+    }
+
+    @Test
+    fun rejectsModelWordTimestampOutsideGeneratedAudio() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            alignModelWordTimingsToFrames(
+                wordTimings = listOf(EstimatedNarrationWordTiming("late", 0, 4, 0.9f, 1.1f)),
+                sampleRateHz = 24_000,
+                sampleCount = 24_000,
+                animationFps = 24,
+                animationFrameCount = 24
+            )
+        }
+    }
+
 }

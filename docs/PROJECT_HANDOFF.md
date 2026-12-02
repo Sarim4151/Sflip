@@ -331,3 +331,10 @@ After each cohesive source commit:
 ## Narration timeline import test compile correction (2026-12-02)
 - Run #92 for commit a74917daf425f6fea39e93b5dc3a0f316e2ca25d compiled the main application sources, then failed while compiling unit-test sources because the new narration import test referenced java.io.File without importing it.
 - Add the missing java.io.File import. This is a test-source compile fix; the new importer and screen implementation had no main-source Kotlin compiler errors in this run. Full CI must pass after correction.
+
+
+## Model word timestamps mapped to animation frames (2026-12-02)
+- Run #93 for commit 33104e72e95e5519242d212f8d3c7812a3e76544 succeeded: 1,207 tests / 295 suites, zero failures/errors/skipped; combined APK and test reports uploaded.
+- Narration screen now receives the active animation FPS and frame count. MediaPipe's returned word timestamps are converted from seconds to PCM sample offsets and mapped to frame intervals using the existing sample-accurate NarrationFrameMapper.
+- The preview extends the alignment range to cover the entire generated narration rather than truncating words when audio exceeds the current visual sequence. Invalid, overlapping, or out-of-range model timestamps fail the alignment preview with a visible warning; they do not discard the generated audio.
+- The UI explicitly describes these as provisional model-provided timestamps and does not claim automatic mouth/viseme animation.

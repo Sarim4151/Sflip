@@ -96,3 +96,7 @@ Why:
 
 ## Current implementation update: timeline handoff
 Generated narration is now eligible for direct handoff with the animation to Full Studio. The importer copies the WAV into the new project's owned audio-assets directory, registers it as an audio asset, and places an editable Narration clip on audio track 0 at frame 0. The project timeline is extended when the narration outlasts the visual frame sequence. The clip includes precomputed waveform peaks for the timeline. This is whole-clip placement only: it does not claim word-level mouth synchronization, and the current timing list remains provisional until independently validated.
+
+
+## Word-timing frame preview
+The Narration tab now maps the word timestamps returned by MediaPipe into PCM sample offsets and then animation frame intervals using the active project's FPS. The mapped range expands to the narration's full duration, so speech is not silently clipped when it runs past the visual sequence. Invalid timestamp sequences show a warning. This remains a timing preview only; no mouth shapes or lip-sync poses are generated automatically.
