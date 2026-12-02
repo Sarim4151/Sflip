@@ -462,3 +462,53 @@ After each cohesive source commit:
 - Candidate: `YupengZhou/StoryDiffusion` can generate multiple story images with reference-based identity consistency, but its Space metadata declares CC-BY-NC-4.0. Treat it as non-commercial research only, not a default production dependency.
 - Neither Space has been invoked and no user quota was consumed. These are research candidates only. Prefer a configurable provider adapter with visible quota, attribution, license and failure/fallback reporting over hard-coding a third-party Space as a required dependency.
 
+
+
+## CI #119 and renewed FlipaClip / artwork audit — 2026-12-02
+
+- Source commit: `c8f6fa1bc093153c9d73dbb14b85ffe3cf6d4762`; CI #119: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46866577294) completed successfully.
+- Every workflow step passed: checkout, JDK/SDK/Gradle setup, combined tests/build, APK and test-report upload, Android emulator image setup, APK installation/launch, UI smoke evidence upload and cleanup.
+- The complete downloaded XML report was parsed across all Gradle test tasks: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**.
+- The APK artifact archive contains `app-debug.apk`. Emulator evidence was downloaded and inspected. Sflip launched, remained alive, and navigated to the Narration screen; the navigation log confirms the screen title and model-download action were found. The captured home screen explicitly labels the generated scene as a procedural preview and warns that it must be replaced with finished artwork before export. The visible sample remains geometric placeholder art; it is not a quality pass. The narration screenshot shows the Kokoro model-not-installed/download-required state. No CMF Phone 1 or FlipaClip drawing session was performed.
+- The latest main HEAD remains `c8f6fa1bc093153c9d73dbb14b85ffe3cf6d4762` at this checkpoint.
+
+### FlipaClip automation: verified source capability versus remaining gap
+
+- The current `AutoDrawAccessibilityService` uses fresh FlipaClip accessibility snapshots, package checks, semantic control matching, selected-layer/tool checks, mode checks, guarded layer creation, color-picker transitions, brush numeric properties where exposed, and Add Frame postconditions. It supports pause/resume/cancel at queue boundaries.
+- Brush/Bucket option handling must retain the established double-tap behavior: open the parent tool options, select the requested option, tap the same parent tool again to close, then verify closure. Do not conflate this panel with More Tools.
+- Stroke execution currently turns each supplied normalized point list into a sequence of straight path segments and dispatches it as one Android accessibility gesture. Bucket fills are separate tap actions. The executor does not synthesize detailed character artwork from a text description.
+- The current screenshot capture, icon-template recognizer and ML Kit OCR are diagnostic/read-only. OCR and visual matches are not action authorization. The executor does **not** yet compare the completed canvas/cel against an expected rendered frame, prove that every stroke/fill visibly landed, or perform visual repair/retry after drawing.
+- The current model still represents drawing primarily as normalized polylines and fill points with legacy background/foreground roles plus optional numbered FlipaClip layer routing. It is not a full cel-image/raster import pipeline or a complete human-like frame-by-frame drawing model.
+- Consequently, unit tests for UI matchers and gesture dispatch are not evidence of human-quality animation. Do not describe FlipaClip automation as perfect or visually verified until real output is inspected frame-by-frame on the user's installed FlipaClip build.
+- The user has previously said a screen recording would be supplied for gesture calibration. Continue source-level work that does not depend on it, but do not guess the Bucket threshold hold-drag path, touch-down/move/release timing, custom icon hit areas, or other uncalibrated gestures. A live screen recording remains necessary before enabling those gesture-dependent paths.
+
+### Animation quality direction — no heavy phone model
+
+1. Preserve FlipaClip as an optional companion and KinetiFrame as the native Android editor; do not bundle multiple full editor engines or introduce a large on-device image model just to claim more features.
+2. Keep procedural geometry as an explicitly labelled preview/fallback only. It must never satisfy the finished-art gate.
+3. Build a reference-led character bible and shot plan: canonical approved character views, proportions, costume/accessory details, palette, line treatment, scene references, action beats and per-shot pose/acting intent.
+4. Generate or author each required frame deliberately. Reuse identity/style references and pose continuity constraints; use key poses plus reviewed in-betweens only when interpolation preserves the drawing. Never silently duplicate a cel and call it a newly drawn frame.
+5. Add a high-fidelity frame representation and a tested bridge into both native frame-by-frame cels and reusable actor artwork/rig documents. The current raster-layer importer alone does not create a reusable rigged actor.
+6. Add frame/cel visual evidence: capture before/after state, verify the expected cel and layer, compare the rendered result to the approved target, flag missing/blank/corrupt/duplicate frames, and require review for uncertain results. Visual scores must be measured against actual rendered pixels; prompts and structural JSON checks are not visual QC.
+7. Improve FlipaClip stroke quality and executor reliability together: natural curve sampling, pressure/width-aware strokes where supported, bounded gesture timing, calibrated canvas mapping, tool/stabilizer/fill/color setup, verified frame/layer/cel transitions, pause/resume checkpoints and recovery. Preserve human-drawn/painted texture; do not replace artwork with geometric primitives.
+8. Use lightweight native image processing and cached reference assets on the phone. Optional cloud drawing providers may create key drawings/model sheets only with explicit opt-in, clear quota/cost and failure status, license/provenance, and an exportable result. Do not consume free GPU quotas or require paid providers as a default path.
+9. Every animation acceptance sample must be reviewed as a sequence, not only as isolated images: identity consistency, anatomy, silhouette, line/colour stability, motion arcs, timing, arcs/spacing, holds, secondary action and absence of flicker/warping.
+
+### Repository candidate review (not integrated)
+
+- KinetiFrame remains the best compatible native Android editor foundation for this repo: frame-by-frame drawing and rig/mesh actors coexist in one Kotlin/Android project under Apache-2.0. Keep the pinned submodule and improve its bridge rather than adding another complete editor.
+- OpenBone (MIT) has capable 2D mesh deformation, IK, constraints and runtimes, but its desktop/web editor and extra runtime/project format make it a poor immediate replacement for the Android-native KinetiFrame editor. Revisit only for a measured rig feature gap and a small compatible runtime slice.
+- Rigby2D (MIT OR Apache-2.0) is an interesting skeletal/mesh editor with multiple runtimes, but it duplicates rig authoring/runtime responsibilities and is not a drop-in FlipaClip automation or frame-drawing solution.
+- Google ARTEMIS is an Android UI automation research project, not a small on-device drawing model or an installable FlipaClip control SDK. Its automation stack is not being added to the 6 GB phone app. Continue with lightweight Android Accessibility APIs, semantic snapshots, screenshot diagnostics and calibrated gestures.
+- Do not add a repository/plugin solely because it is popular. Require license review, Android compatibility, maintenance status, memory/thermal cost, project-format interoperability and a concrete feature gap first.
+
+### Next implementation sequence
+
+1. Add a frame/cel execution contract that records expected frame index, layer, drawing identity, action outcome and a post-draw visual verification state. It must fail closed if the selected frame/layer cannot be proven.
+2. Add a deterministic stroke geometry/timing improvement with unit tests, preserving endpoints and closed contours; do not claim this alone creates finished artwork.
+3. Build a separate reference-driven artwork input path that can accept detailed approved frame images and preserve them per cel, without loading a diffusion model on the phone. Verify supported FlipaClip import behavior before wiring automatic image insertion.
+4. Add per-cel screenshot capture/visual comparison and a review/retry workflow. OCR/icon detections remain advisory, never taps.
+5. Connect the hybrid workflow planner to the live executor for frame creation and cel duplication/exposure only after live UI semantics are established. Keep duplicate/exposure separate from drawing.
+6. When the user supplies the FlipaClip screen recording, calibrate the actual installed build's controls and continuous gestures. Until then, keep gesture-dependent threshold automation disabled.
+7. Maintain CI after each cohesive commit and separately track emulator smoke, FlipaClip live-session evidence and CMF Phone 1 acceptance. Never merge those evidence categories.
+
