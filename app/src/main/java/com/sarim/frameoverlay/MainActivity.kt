@@ -37,7 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -221,14 +221,14 @@ private fun MainAppScreen() {
 
     Scaffold { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Studio") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip") })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Narration") })
+            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Narration", maxLines = 1, softWrap = false) })
                 Tab(selected = false, onClick = {
                     context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
-                }, text = { Text("Animation Studio") })
+                }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
             }
 
             Column(

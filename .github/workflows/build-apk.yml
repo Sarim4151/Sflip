@@ -100,7 +100,38 @@ jobs:
             grep -A 30 -B 5 'FATAL EXCEPTION' "$RUNNER_TEMP/sflip-logcat.txt"
             exit 1
           fi
-          "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-emulator.png"
+          "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-home.png"
+          timeout 30 "$ADB" shell uiautomator dump /sdcard/sflip-home.xml > /dev/null
+          "$ADB" pull /sdcard/sflip-home.xml "$RUNNER_TEMP/sflip-home.xml"
+          read -r tab_x tab_y < <(python3 - "$RUNNER_TEMP/sflip-home.xml" <<'PY'
+          import re, sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for node in root.iter("node"):
+              label = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).strip().lower()
+              bounds = node.attrib.get("bounds", "")
+              match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+              if "narration" in label and match:
+                  x1, y1, x2, y2 = map(int, match.groups())
+                  if y1 < 350:
+                      print((x1 + x2) // 2, (y1 + y2) // 2)
+                      break
+          else:
+              raise SystemExit("Narration tab was not found in the visible Android UI hierarchy")
+          PY
+          "$ADB" shell input tap "$tab_x" "$tab_y"
+          sleep 5
+          timeout 30 "$ADB" shell uiautomator dump /sdcard/sflip-narration.xml > /dev/null
+          "$ADB" pull /sdcard/sflip-narration.xml "$RUNNER_TEMP/sflip-narration.xml"
+          python3 - "$RUNNER_TEMP/sflip-narration.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          labels = [node.attrib.get("text", "") for node in root.iter("node")]
+          if not any("Offline English Narration" in label for label in labels):
+              raise SystemExit("Narration screen did not render its expected title")
+          if not any("Download Kokoro model" in label for label in labels):
+              raise SystemExit("Narration screen did not render the model download action")
+          PY
+          "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-narration.png"
       - name: Upload Android emulator smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -109,6 +140,9 @@ jobs:
           path: |
             ${{ runner.temp }}/sflip-emulator.log
             ${{ runner.temp }}/sflip-logcat.txt
-            ${{ runner.temp }}/sflip-emulator.png
+            ${{ runner.temp }}/sflip-home.png
+            ${{ runner.temp }}/sflip-home.xml
+            ${{ runner.temp }}/sflip-narration.png
+            ${{ runner.temp }}/sflip-narration.xml
           if-no-files-found: warn
           retention-days: 7
