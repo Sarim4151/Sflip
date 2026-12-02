@@ -250,3 +250,12 @@ After each cohesive source commit:
 - Run #82 for `b19c506efcdb9d5abf3402453a5fe76397ea5e59` reached `:app:testDebugUnitTest`; the four new `FlipaClipBrushPropertyMatcherTest` tests all failed at fixture line 17 with a NullPointerException because the local JVM Android stub returns null for `AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS`.
 - The uploaded XML report confirms 4 failures, 0 errors in that test class. This is a test-environment framework-singleton issue, not evidence that the slider matcher assertions themselves failed.
 - Corrected production and test code to compare the documented public Android action ID `0x01020001` without dereferencing the framework singleton. Full CI must pass before any next implementation step. No slider executor has been added.
+
+
+## Guarded numeric Brush settings executor (2026-12-02; awaiting CI)
+- Run #83 for commit `d7f22e320d0cfc4638a3e8e5e1eb8c5f2b6f289d` passed the combined build and workflow. Parsed XML: **1,185 tests across 291 suites, zero failures, zero errors, zero skipped**. APK and test-report artifacts uploaded; APK size was not inspected.
+- Added optional `FlipaClipDrawConfig.brushProperties` config keys: `stabilizer`, `thickness`, `opacity`. Defaults remain empty; unknown keys and non-finite values reject queue construction. This is API configuration, not yet exposed in the app settings UI.
+- Added a once-per-job `SetBrushProperty` operation after Brush selection. It uses the documented Brush double-tap to open options, uniquely resolves a fresh Brush-property slider (never a generic/layer slider), validates its live numeric range and progress action, re-resolves path/bounds before mutation, applies `ACTION_SET_PROGRESS`, and verifies the same slider's resulting value and stable range.
+- Closes through the same Brush parent and verifies the original Brush control returns and the property slider disappears. Ambiguous, stale, foreign, missing, out-of-range or unverified state cancels the queue.
+- Added matcher tests for explicit config keys and stable before/after slider transitions. This increment is **awaiting CI** and is not live-device validated; actual FlipaClip labels, range exposure and action behavior remain unknown until a phone session.
+- Next after CI: inspect full test report; if green, proceed with bucket-specific settings and timeline executor only where UI state can be proven. Do not claim duplicate-cel/exposure automation until resulting timeline/cel state is verified.

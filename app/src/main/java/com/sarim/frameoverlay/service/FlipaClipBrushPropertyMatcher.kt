@@ -8,10 +8,16 @@ package com.sarim.frameoverlay.service
  * ACTION_SET_PROGRESS. Labels and numeric ranges are both required.
  */
 object FlipaClipBrushPropertyMatcher {
-    enum class Property(val aliases: Set<String>) {
-        STABILIZER(setOf("stabilizer", "brushstabilizer")),
-        THICKNESS(setOf("thickness", "brushthickness", "size", "brushsize")),
-        OPACITY(setOf("opacity", "brushopacity"))
+    enum class Property(val aliases: Set<String>, val configKey: String) {
+        STABILIZER(setOf("stabilizer", "brushstabilizer"), "stabilizer"),
+        THICKNESS(setOf("thickness", "brushthickness", "size", "brushsize"), "thickness"),
+        OPACITY(setOf("opacity", "brushopacity"), "opacity");
+
+        companion object {
+            fun fromConfigKey(key: String): Property? = values().singleOrNull {
+                it.configKey == key.trim().lowercase()
+            }
+        }
     }
 
     fun findSlider(
@@ -34,6 +40,25 @@ object FlipaClipBrushPropertyMatcher {
                     validRange(control.rangeInfo)
             }
             .singleOrNull()
+    }
+
+    /** Confirms a requested value was applied to the same stable live slider. */
+    fun hasAppliedValue(
+        before: FlipaClipUiSnapshot, after: FlipaClipUiSnapshot, property: Property,
+        requestedValue: Float, nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before, nowEpochMs) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after, nowEpochMs)) return false
+        val old = findSlider(before, property, nowEpochMs) ?: return false
+        val current = findSlider(after, property, nowEpochMs) ?: return false
+        val oldRange = old.rangeInfo ?: return false
+        val newRange = current.rangeInfo ?: return false
+        if (old.key != current.key || old.hierarchyPath != current.hierarchyPath ||
+            old.bounds != current.bounds || old.actionIds != current.actionIds ||
+            oldRange.type != newRange.type || oldRange.min != newRange.min || oldRange.max != newRange.max) return false
+        if (validatedValue(old, requestedValue) == null) return false
+        val tolerance = maxOf((newRange.max - newRange.min) * 0.005f, 0.01f)
+        return kotlin.math.abs(newRange.current - requestedValue) <= tolerance
     }
 
     /** Returns the requested value only when it is finite and inside the live range. */

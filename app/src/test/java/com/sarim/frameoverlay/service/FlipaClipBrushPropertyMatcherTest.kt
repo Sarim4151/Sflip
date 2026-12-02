@@ -94,6 +94,23 @@ class FlipaClipBrushPropertyMatcherTest {
         ))
     }
 
+    @Test fun configKeysAreExplicitAndUnknownPropertiesAreRejected() {
+        assertEquals(FlipaClipBrushPropertyMatcher.Property.STABILIZER, FlipaClipBrushPropertyMatcher.Property.fromConfigKey("stabilizer"))
+        assertEquals(FlipaClipBrushPropertyMatcher.Property.THICKNESS, FlipaClipBrushPropertyMatcher.Property.fromConfigKey("THICKNESS"))
+        assertEquals(FlipaClipBrushPropertyMatcher.Property.OPACITY, FlipaClipBrushPropertyMatcher.Property.fromConfigKey("opacity"))
+        assertNull(FlipaClipBrushPropertyMatcher.Property.fromConfigKey("layerOpacity"))
+        assertNull(FlipaClipBrushPropertyMatcher.Property.fromConfigKey("size"))
+    }
+
+    @Test fun requestedProgressMustBeVerifiedOnTheSameStableSlider() {
+        val before = slider(current = 25f)
+        val after = before.copy(rangeInfo = FlipaClipRangeInfo(1, 0f, 100f, 60f))
+        assertTrue(FlipaClipBrushPropertyMatcher.hasAppliedValue(snapshot(before), snapshot(after), FlipaClipBrushPropertyMatcher.Property.STABILIZER, 60f))
+        assertFalse(FlipaClipBrushPropertyMatcher.hasAppliedValue(snapshot(before), snapshot(after.copy(key = "replacement")), FlipaClipBrushPropertyMatcher.Property.STABILIZER, 60f))
+        assertFalse(FlipaClipBrushPropertyMatcher.hasAppliedValue(snapshot(before), snapshot(after), FlipaClipBrushPropertyMatcher.Property.STABILIZER, 70f))
+        assertFalse(FlipaClipBrushPropertyMatcher.hasAppliedValue(snapshot(before), snapshot(after, capturedAt = 1L), FlipaClipBrushPropertyMatcher.Property.STABILIZER, 60f))
+    }
+
     @Test fun propertyAliasesAreExactAndValueMustStayWithinLiveRange() {
         val thickness = slider(label = "Brush Size", current = 8f, min = 1f, max = 40f)
         assertSame(thickness, FlipaClipBrushPropertyMatcher.findSlider(

@@ -105,3 +105,12 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Run #82 compiled the corrected Android action reference but all four slider matcher tests failed before assertions: local JVM `android.jar` exposes `AccessibilityAction.ACTION_SET_PROGRESS` as a null framework singleton, so reading `.id` throws.
 - The production matcher and test fixture now use the documented stable public action ID `0x01020001` directly. The live accessibility catalog still reads action IDs from actual nodes; the matcher compares against that public ID. This avoids depending on Android framework singleton initialization in local JVM tests.
 - No slider mutation is implemented. Re-run the complete build and test workflow before further source changes.
+
+
+## Guarded numeric Brush settings executor (2026-12-02)
+- Added optional `FlipaClipDrawConfig.brushProperties` values for exact keys `stabilizer`, `thickness` and `opacity`. Empty is the default; unknown keys or non-finite values reject queue construction. This is an execution/configuration API field; an in-app settings UI is not yet wired.
+- Added a once-per-job `SetBrushProperty` queue operation after Brush selection (and any configured Brush option choice).
+- Executor follows the Brush double-tap options gesture, then resolves exactly one fresh FlipaClip-owned `BRUSH_PROPERTY` control with the exact property label, finite numeric range and `ACTION_SET_PROGRESS`. It never accepts a generic slider or a layer control.
+- Before mutation it re-resolves the same hierarchy path and screen bounds, validates the requested value against the live range, then sends the progress action argument. It requires the same slider identity/range after mutation and verifies the current value within 0.5% of range (minimum tolerance 0.01).
+- It closes through the same Brush parent button, then requires the slider to disappear and the original actionable Brush control to return with matching identity, bounds and actions. Any ambiguity, stale state, out-of-range value, failed action or unverified closure stops the drawing queue.
+- Added tests for strict config keys, same-slider before/after verification, replacement controls, wrong values and stale snapshots. CI-testable code only; no live FlipaClip phone run has been performed, and some app versions may not expose usable labels/ranges.

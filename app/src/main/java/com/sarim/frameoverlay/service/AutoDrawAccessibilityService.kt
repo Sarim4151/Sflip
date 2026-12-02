@@ -61,6 +61,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private sealed interface DrawStep {
         data class SelectTool(val tool: FlipaClipTool) : DrawStep
         data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
+        data class SetBrushProperty(val property: FlipaClipBrushPropertyMatcher.Property, val value: Float) : DrawStep
         data class SwitchEditorMode(val destination: String) : DrawStep
         data class EnsureLayerCount(val requiredCount: Int) : DrawStep
         data class SwitchLayer(val layerIndex: Int) : DrawStep
@@ -337,12 +338,21 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ): List<DrawStep> {
         val queue = mutableListOf<DrawStep>()
         val configuredToolOptions = mutableSetOf<FlipaClipTool>()
+        var brushPropertiesQueued = false
+        if (config.brushProperties.any { (key, value) ->
+                FlipaClipBrushPropertyMatcher.Property.fromConfigKey(key) == null || !value.isFinite()
+            }) return emptyList()
         fun enqueueToolSelection(tool: FlipaClipTool) {
             queue.add(DrawStep.SelectTool(tool))
             config.toolOptions[tool]?.trim()?.takeIf { it.isNotEmpty() }?.let { option ->
-                if (configuredToolOptions.add(tool)) {
-                    queue.add(DrawStep.SelectToolOption(tool, option))
+                if (configuredToolOptions.add(tool)) queue.add(DrawStep.SelectToolOption(tool, option))
+            }
+            if (tool == FlipaClipTool.BRUSH && !brushPropertiesQueued) {
+                config.brushProperties.toSortedMap().forEach { (key, value) ->
+                    val property = FlipaClipBrushPropertyMatcher.Property.fromConfigKey(key) ?: return@forEach
+                    queue.add(DrawStep.SetBrushProperty(property, value))
                 }
+                brushPropertiesQueued = true
             }
         }
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
@@ -655,6 +665,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     }, config.toolSwitchDelayMs + 120L)
                 }, 130L)
             }
+            is DrawStep.SetBrushProperty -> {
+                setBrushPropertyLive(step.property, step.value, config.toolSwitchDelayMs) { applied ->
+                    if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    else { isCancelled = true; finishDrawing(onFinished) }
+                }
+            }
             is DrawStep.SelectColor -> {
                 if (activeColor == step.role) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
@@ -874,6 +890,76 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
 
         openPanelIfNeeded()
+    }
+
+    /** Applies a numeric Brush setting only inside the verified Brush options panel. */
+    private fun setBrushPropertyLive(
+        property: FlipaClipBrushPropertyMatcher.Property, requestedValue: Float,
+        delayMs: Long, onResult: (Boolean) -> Unit
+    ) {
+        if (activeTool != FlipaClipTool.BRUSH || detectCurrentEditorMode() != "Studio") { onResult(false); return }
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val baseline = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline)) { onResult(false); return }
+        val baselineBrush = profile.resolve(FlipaClipControlRole.BRUSH, baseline)?.descriptor
+            ?: run { onResult(false); return }
+        val progressAction = 0x01020001
+        fun fail() { isCancelled = true; onResult(false) }
+        fun applyFromOpenPanel() {
+            val before = refreshUiCatalog()
+            val slider = FlipaClipBrushPropertyMatcher.findSlider(before, property)
+            val value = slider?.let { FlipaClipBrushPropertyMatcher.validatedValue(it, requestedValue) }
+            if (slider == null || value == null || progressAction !in slider.actionIds ||
+                !performBrushProgressAction(slider.key, property, value)) { fail(); return }
+            handler.postDelayed({
+                val after = refreshUiCatalog()
+                if (!FlipaClipBrushPropertyMatcher.hasAppliedValue(before, after, property, value)) {
+                    fail(); return@postDelayed
+                }
+                if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
+                handler.postDelayed({
+                    val closed = refreshUiCatalog()
+                    val restored = profile.resolve(FlipaClipControlRole.BRUSH, closed)?.descriptor
+                    val sliderGone = FlipaClipBrushPropertyMatcher.findSlider(closed, property) == null
+                    val baselineRestored = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) && restored != null &&
+                        restored.key == baselineBrush.key && restored.bounds == baselineBrush.bounds &&
+                        restored.actionIds == baselineBrush.actionIds
+                    onResult(sliderGone && baselineRestored && detectCurrentEditorMode() == "Studio")
+                }, delayMs)
+            }, delayMs)
+        }
+        // FlipaClip's tool-options workflow is a double tap; close with the same parent.
+        if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { onResult(false); return }
+        handler.postDelayed({
+            if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
+            handler.postDelayed({ applyFromOpenPanel() }, delayMs)
+        }, 130L)
+    }
+
+    /** Re-resolves slider identity, hierarchy and bounds before ACTION_SET_PROGRESS. */
+    private fun performBrushProgressAction(
+        controlKey: String, property: FlipaClipBrushPropertyMatcher.Property, value: Float
+    ): Boolean {
+        val snapshot = refreshUiCatalog()
+        val descriptor = FlipaClipBrushPropertyMatcher.findSlider(snapshot, property) ?: return false
+        if (descriptor.key != controlKey || FlipaClipBrushPropertyMatcher.validatedValue(descriptor, value) == null) return false
+        val path = descriptor.hierarchyPath.split("/")
+        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        var node = roots.getOrNull(windowIndex) ?: return false
+        for (part in path.drop(1)) node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser || !node.isEnabled ||
+            node.actionList.none { it.id == 0x01020001 }) return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
+            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom) return false
+        val args = android.os.Bundle().apply {
+            putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value)
+        }
+        return node.performAction(0x01020001, args)
     }
 
     /**

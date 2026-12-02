@@ -132,7 +132,9 @@ data class FlipaClipDrawConfig(
     val nextFrameDelayMs: Long = 420L,
     val strokeSpeedScale: Float = 1.0f,
     /** Optional FlipaClip tool-panel choices, keyed by their parent toolbar tool. */
-    val toolOptions: Map<FlipaClipTool, String> = emptyMap()
+    val toolOptions: Map<FlipaClipTool, String> = emptyMap(),
+    /** Optional numeric Brush-panel values: stabilizer, thickness, and opacity. */
+    val brushProperties: Map<String, Float> = emptyMap()
 )
 
 /** Builds only explicitly requested tool-panel choices; blank labels never trigger a panel. */
