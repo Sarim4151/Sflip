@@ -244,3 +244,9 @@ After each cohesive source commit:
 - Android exposes this action as `AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id`. Updated both production matcher and test fixture to use that public action ID.
 - Run #81 failed before tests executed, so it provides no new test-count evidence. The corrected source is not verified until the next complete GitHub Actions run passes the combined build and all tests.
 - No slider mutation/executor has been wired yet. The matcher remains read-only groundwork. Do not proceed to further source changes until the corrective commit passes CI.
+
+
+## Run #82 test failure and correction (2026-12-02)
+- Run #82 for `b19c506efcdb9d5abf3402453a5fe76397ea5e59` reached `:app:testDebugUnitTest`; the four new `FlipaClipBrushPropertyMatcherTest` tests all failed at fixture line 17 with a NullPointerException because the local JVM Android stub returns null for `AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS`.
+- The uploaded XML report confirms 4 failures, 0 errors in that test class. This is a test-environment framework-singleton issue, not evidence that the slider matcher assertions themselves failed.
+- Corrected production and test code to compare the documented public Android action ID `0x01020001` without dereferencing the framework singleton. Full CI must pass before any next implementation step. No slider executor has been added.

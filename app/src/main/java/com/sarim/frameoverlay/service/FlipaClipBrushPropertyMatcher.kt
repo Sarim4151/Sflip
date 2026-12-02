@@ -1,7 +1,5 @@
 package com.sarim.frameoverlay.service
 
-import android.view.accessibility.AccessibilityNodeInfo
-
 /**
  * Read-only discovery and validation for numeric brush-property sliders.
  *
@@ -23,7 +21,9 @@ object FlipaClipBrushPropertyMatcher {
         maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
     ): FlipaClipControlDescriptor? {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
-        val setProgress = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+        // Public Android action ID; use the numeric constant to keep local JVM tests independent
+        // of framework singleton initialization in the android.jar stub.
+        val setProgress = 0x01020001
         return snapshot.controls.asSequence()
             .filter { control ->
                 control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&

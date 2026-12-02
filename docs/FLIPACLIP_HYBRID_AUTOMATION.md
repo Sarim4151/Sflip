@@ -99,3 +99,9 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Run #81 for commit `667b7cf` failed during Kotlin compilation because Android exposes the set-progress action as `AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id`, not `AccessibilityNodeInfo.ACTION_SET_PROGRESS`.
 - Corrected the production matcher and its test fixture to use the public AccessibilityAction ID. No runtime slider action has been added; discovery remains read-only until a separately guarded executor verifies before/after values.
 - The failed run did not execute the test suite. The correction requires a fresh full CI build and test pass before further implementation.
+
+
+## Brush slider test-fixture correction (2026-12-02)
+- Run #82 compiled the corrected Android action reference but all four slider matcher tests failed before assertions: local JVM `android.jar` exposes `AccessibilityAction.ACTION_SET_PROGRESS` as a null framework singleton, so reading `.id` throws.
+- The production matcher and test fixture now use the documented stable public action ID `0x01020001` directly. The live accessibility catalog still reads action IDs from actual nodes; the matcher compares against that public ID. This avoids depending on Android framework singleton initialization in local JVM tests.
+- No slider mutation is implemented. Re-run the complete build and test workflow before further source changes.

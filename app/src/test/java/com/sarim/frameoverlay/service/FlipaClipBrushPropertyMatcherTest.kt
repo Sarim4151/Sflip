@@ -1,6 +1,5 @@
 package com.sarim.frameoverlay.service
 
-import android.view.accessibility.AccessibilityNodeInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,7 +13,7 @@ class FlipaClipBrushPropertyMatcherTest {
         current: Float = 25f,
         min: Float = 0f,
         max: Float = 100f,
-        actions: List<Int> = listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id),
+        actions: List<Int> = listOf(0x01020001),
         packageName: String = FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE,
         range: FlipaClipRangeInfo? = FlipaClipRangeInfo(1, min, max, current)
     ) = FlipaClipControlDescriptor(
