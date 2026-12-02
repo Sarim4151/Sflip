@@ -259,3 +259,11 @@ After each cohesive source commit:
 - Closes through the same Brush parent and verifies the original Brush control returns and the property slider disappears. Ambiguous, stale, foreign, missing, out-of-range or unverified state cancels the queue.
 - Added matcher tests for explicit config keys and stable before/after slider transitions. This increment is **awaiting CI** and is not live-device validated; actual FlipaClip labels, range exposure and action behavior remain unknown until a phone session.
 - Next after CI: inspect full test report; if green, proceed with bucket-specific settings and timeline executor only where UI state can be proven. Do not claim duplicate-cel/exposure automation until resulting timeline/cel state is verified.
+
+
+## Paint Bucket fill-threshold discovery (2026-12-02; CI pending)
+- Run #84 for commit `bdc02479f65d8ba3f8ab159701bf2eb26fe80283` passed all workflow steps. Parsed XML: **1,187 tests across 291 suites, zero failures, zero errors, zero skipped**. APK and test-report artifacts uploaded; APK size was not inspected.
+- Official FlipaClip help says fill threshold is controlled by holding the percentage indicator beneath the Bucket color picker and moving vertically to increase/decrease fill spread: https://support.flipaclip.com/article/87-using-the-threshold-setting
+- Added a dedicated `BUCKET_PROPERTY` catalog kind and read-only `FlipaClipBucketThresholdMatcher`. It requires a fresh FlipaClip snapshot, exactly one selected Bucket tool, a unique exact threshold/percentage label and either an explicit long-press action or a valid numeric range with progress action.
+- This increment intentionally does not change the threshold. The official gesture's distance-to-value mapping and installed-version accessibility tree are unknown; no guessed drag or generic percentage control is safe. Live phone inspection is required before adding an executor.
+- Added unit tests for selected Bucket context, long-press and range-based discovery, ambiguity, disabled controls, layer/brush opacity exclusion, stale/truncated/foreign snapshots and duplicate Bucket controls. This source increment is awaiting CI.

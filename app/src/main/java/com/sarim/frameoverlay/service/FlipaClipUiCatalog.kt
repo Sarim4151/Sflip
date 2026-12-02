@@ -12,7 +12,7 @@ import java.util.Locale
  * can add verified actions without silently omitting parts of the interface.
  */
 enum class FlipaClipControlKind {
-    TOOL, FRAME_NAVIGATION, TIMELINE, LAYER, COLOR, BRUSH_PROPERTY,
+    TOOL, FRAME_NAVIGATION, TIMELINE, LAYER, COLOR, BRUSH_PROPERTY, BUCKET_PROPERTY,
     MENU, DIALOG, TOGGLE, SLIDER, TEXT_INPUT, SCROLL_CONTAINER, BUTTON, UNKNOWN
 }
 
@@ -215,6 +215,7 @@ object FlipaClipUiCatalog {
             value.contains("timeline") || value.contains("track") -> FlipaClipControlKind.TIMELINE
             value.contains("layer") -> FlipaClipControlKind.LAYER
             value.contains("color") || value.contains("palette") || value.contains("swatch") -> FlipaClipControlKind.COLOR
+            value.contains("threshold") || value.contains("percentage") -> FlipaClipControlKind.BUCKET_PROPERTY
             value.contains("brush") || value.contains("stroke") || value.contains("size") ||
                 value.contains("opacity") -> FlipaClipControlKind.BRUSH_PROPERTY
             value.contains("eraser") || value.contains("bucket") || value.contains("fill") ||
