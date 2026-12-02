@@ -88,4 +88,19 @@ class FlipaClipEditorLayoutProfileTest {
         assertNull(profile.resolve(FlipaClipControlRole.ADD_FRAME, nextFrameSnapshot))
     }
 
+    @Test fun resolvesDedicatedSmudgeBlurAndTransformRolesFromExactLiveLabels() {
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val cases = listOf(
+            FlipaClipControlRole.SMUDGE to "Smudge",
+            FlipaClipControlRole.BLUR to "Blur",
+            FlipaClipControlRole.TRANSFORM to "Transform"
+        )
+        for ((role, label) in cases) {
+            assertNotNull(profile.resolve(role, snapshot(control(label))))
+            assertNull(profile.resolve(role, snapshot(control("$label Settings"))))
+            assertNull(profile.resolve(role, snapshot(control(label), control(label, 90))))
+        }
+    }
+
+
 }

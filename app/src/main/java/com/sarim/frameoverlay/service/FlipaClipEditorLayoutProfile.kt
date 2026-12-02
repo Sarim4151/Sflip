@@ -10,7 +10,7 @@ package com.sarim.frameoverlay.service
 enum class FlipaClipEditorMode { STUDIO, CLASSIC, UNKNOWN }
 
 enum class FlipaClipControlRole {
-    BRUSH, ERASER, FILL, LASSO, TEXT, MORE_TOOLS,
+    BRUSH, ERASER, FILL, LASSO, TEXT, SMUDGE, BLUR, TRANSFORM, MORE_TOOLS,
     TIMELINE, LAYER_PANEL, COLOR, BRUSH_SIZE,
     UNDO, REDO, COPY, PASTE, ADD_FRAME, NEXT_FRAME, PLAYBACK,
     ADD_LAYER, LAYER_VISIBILITY, LAYER_RENAME, LAYER_LOCK,
@@ -72,6 +72,9 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.FILL,
             FlipaClipControlRole.LASSO,
             FlipaClipControlRole.TEXT,
+            FlipaClipControlRole.SMUDGE,
+            FlipaClipControlRole.BLUR,
+            FlipaClipControlRole.TRANSFORM,
             FlipaClipControlRole.MORE_TOOLS,
             FlipaClipControlRole.TIMELINE,
             FlipaClipControlRole.LAYER_PANEL,
@@ -106,6 +109,9 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.FILL to setOf("bucket", "fill", "fillbucket"),
             FlipaClipControlRole.LASSO to setOf("lasso", "select"),
             FlipaClipControlRole.TEXT to setOf("text", "texttool"),
+            FlipaClipControlRole.SMUDGE to setOf("smudge"),
+            FlipaClipControlRole.BLUR to setOf("blur"),
+            FlipaClipControlRole.TRANSFORM to setOf("transform"),
             FlipaClipControlRole.MORE_TOOLS to setOf("moretools"),
             FlipaClipControlRole.TIMELINE to setOf("timeline"),
             FlipaClipControlRole.LAYER_PANEL to setOf("layers", "layerpanel"),
