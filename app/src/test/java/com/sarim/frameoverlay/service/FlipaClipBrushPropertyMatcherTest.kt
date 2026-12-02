@@ -14,7 +14,7 @@ class FlipaClipBrushPropertyMatcherTest {
         current: Float = 25f,
         min: Float = 0f,
         max: Float = 100f,
-        actions: List<Int> = listOf(AccessibilityNodeInfo.ACTION_SET_PROGRESS),
+        actions: List<Int> = listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id),
         packageName: String = FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE,
         range: FlipaClipRangeInfo? = FlipaClipRangeInfo(1, min, max, current)
     ) = FlipaClipControlDescriptor(

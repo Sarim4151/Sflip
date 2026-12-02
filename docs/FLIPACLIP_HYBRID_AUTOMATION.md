@@ -93,3 +93,9 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Added a read-only matcher for exact Stabilizer, Thickness/Brush Size and Brush Opacity labels. It requires a fresh FlipaClip snapshot, a unique enabled brush-property control, the Android `ACTION_SET_PROGRESS` action and a valid numeric range.
 - Requested values are rejected if non-finite or outside the live slider range. The matcher does not tap, drag or change values.
 - This is groundwork only. The automation does not yet open the Brush panel, set a slider or verify a changed value. Do not treat slider discovery as completed brush configuration; executor wiring and a live FlipaClip test remain required.
+
+
+## Brush slider discovery compile correction (2026-12-02)
+- Run #81 for commit `667b7cf` failed during Kotlin compilation because Android exposes the set-progress action as `AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id`, not `AccessibilityNodeInfo.ACTION_SET_PROGRESS`.
+- Corrected the production matcher and its test fixture to use the public AccessibilityAction ID. No runtime slider action has been added; discovery remains read-only until a separately guarded executor verifies before/after values.
+- The failed run did not execute the test suite. The correction requires a fresh full CI build and test pass before further implementation.

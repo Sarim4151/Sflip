@@ -23,7 +23,7 @@ object FlipaClipBrushPropertyMatcher {
         maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
     ): FlipaClipControlDescriptor? {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
-        val setProgress = AccessibilityNodeInfo.ACTION_SET_PROGRESS
+        val setProgress = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
         return snapshot.controls.asSequence()
             .filter { control ->
                 control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&

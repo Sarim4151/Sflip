@@ -237,3 +237,10 @@ After each cohesive source commit:
 - This increment is discovery/validation groundwork only. It does not change slider values and does not claim Brush settings automation is complete. Next: wire a bounded `ACTION_SET_PROGRESS` executor that snapshots before/after and verifies the actual value changed to the requested target, then add bucket-specific setting support. Keep all settings fail-closed when labels/ranges/actions are missing.
 - Run #79's stale failed-test note remains historical; the fixture correction in Run #80 fixed it. The correction commit is now verified.
 - Duplicate-cel and exposure-stretch planner operations remain planning-only; do not map them to generic Copy/Paste or Add Frame without operation-specific postcondition evidence. No live FlipaClip device validation has occurred.
+
+
+## Brush slider compile failure and correction (2026-12-02)
+- Run #81 for commit `667b7cf850ebb363c3f70c196c4166b771f40ae4` failed in `compileDebugKotlin`: unresolved reference `ACTION_SET_PROGRESS`. The matcher and test fixture incorrectly referenced it directly on `AccessibilityNodeInfo`.
+- Android exposes this action as `AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id`. Updated both production matcher and test fixture to use that public action ID.
+- Run #81 failed before tests executed, so it provides no new test-count evidence. The corrected source is not verified until the next complete GitHub Actions run passes the combined build and all tests.
+- No slider mutation/executor has been wired yet. The matcher remains read-only groundwork. Do not proceed to further source changes until the corrective commit passes CI.
