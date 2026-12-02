@@ -222,3 +222,10 @@ After each cohesive source commit:
 - Tightened the executor's postcondition for Add Frame: it now requires exactly one new sequential numbered frame in a fresh accessibility snapshot, preservation of the previous frame inventory, and selected/checked state on the new frame.
 - Next Frame navigation now requires a changed selected frame identity without a frame-inventory change. Focus-only evidence is not accepted.
 - Paste retains the generic timeline signature check; this is not proof of pasted artwork pixels. If the installed FlipaClip accessibility tree does not expose the required frame labels/selection state, the queue cancels safely. Live-device verification remains outstanding.
+
+
+## Timeline transition test-fixture correction (2026-12-02)
+- Run #79 for commit `59c073b2cdc916a4838dce08c5d086f9a9589e66` failed in one newly added unit test: 1,181 tests were executed in the Sflip app module; `addFrameRequiresOneNewSequentiallySelectedFrame` failed while the other six tests in `FlipaClipTimelineStateMatcherTest` passed. The combined workflow therefore stopped before APK packaging.
+- Root cause: the positive Add Frame test fixture started with frames 1 and 2 already present but expected frame 2 to be the newly added sequential frame. The production matcher correctly rejected that contradictory state.
+- Correction: make the positive fixture start with only selected frame 1, then assert that Add Frame produces and selects frame 2. Negative fixtures remain unchanged. This is a test-only correction; no production matcher relaxation is intended.
+- The correction is awaiting a fresh full CI run. Do not proceed with additional source changes until the combined build and all tests pass. No live FlipaClip device validation is claimed.

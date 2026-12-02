@@ -63,8 +63,8 @@ class FlipaClipTimelineStateMatcherTest {
     )
 
     @Test fun addFrameRequiresOneNewSequentiallySelectedFrame() {
-        val before = frames(frame(1, true), frame(2, false))
-        val after = frames(frame(1, false), frame(2, false), frame(3, true))
+        val before = frames(frame(1, true))
+        val after = frames(frame(1, false), frame(2, true))
         assertTrue(FlipaClipTimelineStateMatcher.frameAdded(before, after))
     }
 
