@@ -8,7 +8,10 @@ import com.sarim.frameoverlay.model.StrokeLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class FlipaClipBrushStrokeColorizerTest {
     private val rectangle = NormalizedStroke(
         points = listOf(PointF(0.2f,0.2f),PointF(0.8f,0.2f),PointF(0.8f,0.8f),PointF(0.2f,0.8f),PointF(0.2f,0.2f)),
