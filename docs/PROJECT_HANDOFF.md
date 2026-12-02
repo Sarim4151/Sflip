@@ -720,3 +720,34 @@ The new source commit must complete CI #142 before any further source commit. In
 - Corrected the test action end and key-pose frame to 49. This now exercises the intended out-of-timeline action, scene/shot boundary violation and key pose outside its action.
 - Test reports were uploaded and inspected. APK upload was skipped because Gradle failed; emulator setup and smoke were skipped. No emulator or APK evidence exists for CI #142.
 - The correction commit must complete CI #143. Inspect the full XML, APK artifact, emulator screenshots/navigation/logcat and cleanup before another source commit.
+
+---
+
+## 2026-12-02 — first native Sflip animation-plan executor added
+
+### CI #143 predecessor verification
+- Corrective commit 8487efb87ac7c2e324592927384facdb76f88137 completed CI #143 (run 46914970436) successfully; all 23 workflow steps green.
+- Full test XML: 302 suites, 1,252 tests, 0 failures, 0 errors, 0 skipped.
+- APK artifact contains app-debug.apk; emulator boot/install/launch and Narration navigation smoke passed. Screenshots show no procedural placeholder preview, clear vector-draft warning, readable Narration/Kokoro UI; navigation log confirms title and download action; logcat empty; cleanup passed.
+- KinetiFrame submodule checkout was verified at exact pinned commit 397376bbcb2431b4493fd7743c8f4f9cf65103eb.
+
+### Native frame/cel executor source increment
+- Added KinetiFrameProductionPlanImporter as a direct native project adapter consuming AnimationProductionPlan; it does not automate Sflip's own editor by screen-coordinate tapping.
+- Supports original raster cel assets (PNG/JPEG/WebP), transparent aspect-preserving stage fit, arbitrary plan stage dimensions, ordered native raster layers, frame ranges and native linked-cel exposure holds.
+- Supports PCM16 mono WAV audio clips with explicit track placement and source-duration validation.
+- Copies incorporated assets into the project, saves a full Sflip animation-plan/provenance sidecar, and verifies stage/FPS/frame count/holds/audio by reopening the saved native project.
+- Uses a disk-backed 24 MiB frame cache, limits one import to 10,000 frames and a stage to 4K-class pixel count, and rejects unsupported FPS/asset formats without silent clamping.
+- Capability report: frame-by-frame cels and exposure holds SUPPORTED; audio PARTIAL; rigged actors, performance curves and semantic visual QA NOT_IMPLEMENTED; mixed rig/drawn scenes and scene checkpoints PARTIAL.
+- Rigged/hybrid actions fail closed before project creation. No silent conversion of rigged animation into static raster cels.
+- AppPrivateAnimationAssetResolver confines source resolution to app-private filesDir/animation-assets and rejects canonical path traversal/symlink escapes.
+- Strengthened shared plan validation: safe stable IDs, production rig-definition references for rigged subjects, no overlapping cels on one layer, image-only cel/key-pose assets and audio-only audio placements.
+- Added Robolectric integration coverage for portrait stage, raster cels/holds, audio placement, save/reopen, asset path traversal, aspect-preserving transparent image fit and rigged-action fail-closed behavior.
+- This source increment is awaiting CI verification; do not claim native automation is build/device certified until the next Actions run completes.
+
+### Next step
+1. Complete CI for this native executor commit and inspect full XML, APK, emulator screenshots/navigation/logcat and cleanup.
+2. Wire the native plan importer into the Sflip AI/script workflow and replace the legacy stroke-only prompt with a shared production-plan output that preserves selected FPS/stage and original artwork assets.
+3. Add a FlipaClip plan adapter using the same production plan and verified UI action contracts.
+4. Extend native rigged actors/performance authoring against the pinned KinetiFrame APIs, then add semantic rendered-frame/playback QA and cross-route golden projects.
+
+All standing repository, phone-only, animation-only and CI gates remain unchanged.

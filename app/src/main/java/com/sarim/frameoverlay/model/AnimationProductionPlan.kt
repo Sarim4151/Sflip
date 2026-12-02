@@ -58,6 +58,7 @@ data class AnimationSubjectPlan(
     val species: String? = null,
     val visualIdentity: String,
     val animationMethod: AnimationMethod,
+    val rigDefinitionAssetId: String? = null,
     val approvedModelSheetAssetIds: List<String> = emptyList(),
     val continuityLocks: List<String> = emptyList(),
 )
@@ -173,6 +174,7 @@ object AnimationProductionPlanValidator {
     const val CURRENT_SCHEMA_VERSION = 1
     private const val MAX_TOTAL_FRAMES = 1_000_000
     private const val MAX_STAGE_DIMENSION = 8_192
+    private val SAFE_ENTITY_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
     fun validate(plan: AnimationProductionPlan): List<AnimationPlanIssue> {
         val issues = mutableListOf<AnimationPlanIssue>()
@@ -185,6 +187,7 @@ object AnimationProductionPlanValidator {
 
         if (plan.schemaVersion != CURRENT_SCHEMA_VERSION) error("UNSUPPORTED_SCHEMA", "Unsupported schema version: " + plan.schemaVersion)
         if (plan.id.isBlank()) error("BLANK_PROJECT_ID", "Project ID must not be blank.")
+        else if (!SAFE_ENTITY_ID.matches(plan.id)) error("INVALID_PROJECT_ID", "Project ID contains unsupported characters.")
         if (plan.name.isBlank()) error("BLANK_PROJECT_NAME", "Project name must not be blank.")
         if (plan.fps !in 1..60) error("INVALID_FPS", "FPS must be between 1 and 60.")
         if (plan.stage.widthPx !in 1..MAX_STAGE_DIMENSION || plan.stage.heightPx !in 1..MAX_STAGE_DIMENSION) {
@@ -231,6 +234,16 @@ object AnimationProductionPlanValidator {
             if (subject.visualIdentity.isBlank()) error("MISSING_VISUAL_IDENTITY", "Subject " + subject.id + " needs an approved visual identity.")
             subject.approvedModelSheetAssetIds.forEach { assetId ->
                 if (assetId !in assets) error("UNKNOWN_MODEL_SHEET_ASSET", "Subject " + subject.id + " references unknown model-sheet asset " + assetId + ".")
+            }
+            subject.rigDefinitionAssetId?.let { assetId ->
+                val rigAsset = assets[assetId]
+                if (rigAsset == null) error("UNKNOWN_RIG_DEFINITION_ASSET", "Subject " + subject.id + " references unknown rig definition asset " + assetId + ".")
+                else if (rigAsset.referenceOnly) error("REFERENCE_USED_AS_RIG_DEFINITION", "Reference-only asset " + assetId + " cannot be used as a production rig definition.")
+            }
+            val requiresRig = subject.animationMethod == AnimationMethod.RIGGED ||
+                plan.actions.any { it.subjectId == subject.id && (it.method == AnimationMethod.RIGGED || it.method == AnimationMethod.HYBRID) }
+            if (requiresRig && subject.rigDefinitionAssetId.isNullOrBlank()) {
+                error("RIG_DEFINITION_MISSING", "Rigged subject " + subject.id + " needs a production rig definition asset.")
             }
         }
 
@@ -302,6 +315,15 @@ object AnimationProductionPlanValidator {
             }
         }
 
+        plan.cels.groupBy { it.layerId }.forEach { (layerId, layerCels) ->
+            val ordered = layerCels.sortedBy { it.startFrame }
+            ordered.zipWithNext().forEach { (previous, next) ->
+                if (next.startFrame < previous.endFrameExclusive) {
+                    error("OVERLAPPING_LAYER_CELS", "Cels " + previous.id + " and " + next.id + " overlap on layer " + layerId + ".")
+                }
+            }
+        }
+
         plan.actions.forEach { action ->
             val scene = scenes[action.sceneId]
             val subject = subjects[action.subjectId]
@@ -360,8 +382,11 @@ object AnimationProductionPlanValidator {
             validateRange(clip.startFrame, clip.endFrameExclusive, plan.totalFrames, "Audio clip " + clip.id, issues)
             val asset = assets[clip.assetId]
             if (asset == null) error("UNKNOWN_AUDIO_ASSET", "Audio clip " + clip.id + " references unknown asset " + clip.assetId + ".")
-            else if (!asset.mimeType.startsWith("audio/", ignoreCase = true)) {
-                warning("AUDIO_ASSET_MIME_MISMATCH", "Audio clip " + clip.id + " references a non-audio MIME type.")
+            else {
+                if (asset.referenceOnly) error("REFERENCE_USED_AS_AUDIO", "Reference-only asset " + clip.assetId + " cannot be used as audio.")
+                if (!asset.mimeType.startsWith("audio/", ignoreCase = true)) {
+                    error("AUDIO_ASSET_MIME_MISMATCH", "Audio clip " + clip.id + " must reference an audio MIME type.")
+                }
             }
         }
 
@@ -384,6 +409,11 @@ object AnimationProductionPlanValidator {
                     AnimationPlanIssueSeverity.ERROR,
                     "BLANK_" + entityName.uppercase().replace(' ', '_') + "_ID",
                     label + " at index " + index + " has a blank ID.",
+                )
+                !SAFE_ENTITY_ID.matches(id) -> issues += AnimationPlanIssue(
+                    AnimationPlanIssueSeverity.ERROR,
+                    "INVALID_ENTITY_ID",
+                    label + " ID contains unsupported characters.",
                 )
                 !seen.add(id) -> issues += AnimationPlanIssue(
                     AnimationPlanIssueSeverity.ERROR,
