@@ -503,9 +503,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
 
             if (drawBgNow && config.enableBucketFill && frame.backgroundFills.isNotEmpty()) {
+                if (config.enableTwoLayerMode && frame.backgroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(1))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Fill"))
                 enqueueToolSelection(FlipaClipTool.BUCKET)
-                if (config.enableTwoLayerMode && frame.backgroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(1))
                 frame.backgroundFills.forEachIndexed { drawingIndex, fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, 1, drawingIndex, "background")
@@ -526,9 +526,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
 
             if (!skipRedrawEntireFrame && config.enableBucketFill && frame.foregroundFills.isNotEmpty()) {
+                if (config.enableTwoLayerMode && frame.foregroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(2))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Fill"))
                 enqueueToolSelection(FlipaClipTool.BUCKET)
-                if (config.enableTwoLayerMode && frame.foregroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(2))
                 frame.foregroundFills.forEachIndexed { drawingIndex, fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     val layerIndex = if (config.enableTwoLayerMode) 2 else 1

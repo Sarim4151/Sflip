@@ -66,8 +66,8 @@ object FlipaClipTimelineStateMatcher {
                 !(control.selected || control.checked)) return@mapNotNull null
             val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
             frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
-        }
-        // Duplicate selected nodes are ambiguous even if they report the same frame number.
+        }.distinct()
+        // Multiple nodes agreeing on one frame still identify a single selected frame.
         return selected.singleOrNull()
     }
 

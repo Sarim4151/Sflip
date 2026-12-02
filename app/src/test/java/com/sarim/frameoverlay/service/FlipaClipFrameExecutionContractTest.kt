@@ -38,7 +38,7 @@ class FlipaClipFrameExecutionContractTest {
         assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now - 5_000L, 1, 1), now))
         assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, null, 1), now))
         assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, null), now))
-        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, 1, duplicateSelectedFrame = true), now))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, 1, ambiguousSelectedFrame = true), now))
     }
 
     @Test
@@ -58,13 +58,13 @@ class FlipaClipFrameExecutionContractTest {
         capturedAt: Long,
         selectedFrame: Int?,
         selectedLayer: Int?,
-        duplicateSelectedFrame: Boolean = false
+        ambiguousSelectedFrame: Boolean = false
     ): FlipaClipUiSnapshot {
         val controls = mutableListOf<FlipaClipControlDescriptor>()
         if (selectedFrame != null) {
             controls += control("Frame " + selectedFrame, FlipaClipControlKind.FRAME_NAVIGATION, true, "frame-" + selectedFrame)
-            if (duplicateSelectedFrame) {
-                controls += control("Frame " + selectedFrame, FlipaClipControlKind.FRAME_NAVIGATION, true, "frame-duplicate")
+            if (ambiguousSelectedFrame) {
+                controls += control("Frame " + (selectedFrame + 1), FlipaClipControlKind.FRAME_NAVIGATION, true, "frame-ambiguous")
             }
         }
         if (selectedLayer != null) {

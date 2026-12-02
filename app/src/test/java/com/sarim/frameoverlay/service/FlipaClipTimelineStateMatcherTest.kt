@@ -1,7 +1,7 @@
 package com.sarim.frameoverlay.service
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,12 +97,13 @@ class FlipaClipTimelineStateMatcherTest {
         assertFalse(FlipaClipTimelineStateMatcher.selectedFrameChanged(ambiguous, after))
     }
 
-    @Test fun selectedFrameIndexRejectsDuplicateSelectedFrameNodes() {
+    @Test fun selectedFrameIndexAcceptsDuplicateNodesThatAgreeOnFrame() {
         val duplicate = frames(frame(1, true), frame(1, true))
-        assertNull(FlipaClipTimelineStateMatcher.selectedFrameIndex(duplicate))
+        assertEquals(1, FlipaClipTimelineStateMatcher.selectedFrameIndex(duplicate))
     }
-    @Test fun selectedFrameIndexRejectsDuplicateSelectedFrameNodes() {
-        val duplicate = frames(frame(1, true), frame(1, true))
-        assertNull(FlipaClipTimelineStateMatcher.selectedFrameIndex(duplicate))
+
+    @Test fun selectedFrameIndexRejectsAmbiguousSelectedFrameNumbers() {
+        val ambiguous = frames(frame(1, true), frame(2, true))
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameIndex(ambiguous))
     }
 }

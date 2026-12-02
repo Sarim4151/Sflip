@@ -504,7 +504,7 @@ After each cohesive source commit:
 
 ### Next implementation sequence
 
-1. Frame/cel execution contract added in the pending CI #121 source increment: exact selected frame/layer checks, stable per-action drawing IDs, action outcomes and an explicit NOT_IMPLEMENTED visual-verification state. Do not duplicate this work; screenshot comparison remains a later step.
+1. Frame/cel execution contract source is in commit `a2b7ac6`, but CI #121 failed test compilation due a duplicated timeline test method. The current follow-up removes that duplicate, preserves same-frame accessibility-node de-duplication, and fixes fill-only layer-selection ordering; CI #122 must pass before this step is considered verified. Screenshot comparison remains a later step.
 2. Add a deterministic stroke geometry/timing improvement with unit tests, preserving endpoints and closed contours; do not claim this alone creates finished artwork.
 3. Build a separate reference-driven artwork input path that can accept detailed approved frame images and preserve them per cel, without loading a diffusion model on the phone. Verify supported FlipaClip import behavior before wiring automatic image insertion.
 4. Add per-cel screenshot capture/visual comparison and a review/retry workflow. OCR/icon detections remain advisory, never taps.
@@ -514,7 +514,7 @@ After each cohesive source commit:
 
 
 
-## Frame/cel execution contract implementation — awaiting CI #121 (2026-12-02)
+## Frame/cel execution contract implementation and CI #121 correction — awaiting CI #122 (2026-12-02)
 
 - CI #120 verified docs commit `fdfa11235dc0473e77ebbb6662b9622b4e85e132`: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**, emulator launch and Narration smoke succeeded, APK and smoke evidence inspected.
 - Added deterministic per-action contracts for every FlipaClip stroke and bucket fill: zero-based project frame index, expected one-based FlipaClip frame number, numbered layer index, stable drawing ID and action type. Background/foreground IDs remain distinct even when both use Layer 1.
@@ -523,4 +523,13 @@ After each cohesive source commit:
 - Each action records a distinct outcome (pending, gesture completed, blocked, dispatch rejected, cancelled or skipped) and a separate post-draw visual-verification state. A completed Android gesture is explicitly marked **NOT_IMPLEMENTED** for visual verification; it is not represented as verified artwork. The floating overlay reports gesture counts and outstanding visual review instead of saying only “Done”.
 - Screenshot-based before/after cel comparison, automated repair and true visual verification remain unimplemented. This increment does not enable uncalibrated hold/drag gestures and does not claim anime-quality drawing.
 - Added contract/target-verifier tests and duplicate-selected-frame rejection. CI #121 must validate all tests, APK build, emulator launch, Narration navigation and cleanup before another source commit.
+
+
+
+### CI #121 result and corrective follow-up
+
+- Run [CI #121](https://github.com/Sarim4151/Sflip/actions/runs/46869835136) for commit `a2b7ac6da52c4e13161a1f8dd0ce086b7b0cd1ab` failed at `:app:compileDebugUnitTestKotlin`: `FlipaClipTimelineStateMatcherTest.kt` declared `selectedFrameIndexRejectsDuplicateSelectedFrameNodes()` twice. This is a test-source compile error; no application-source compile error was reported.
+- The uploaded XML contains 1,080 tests across 274 suites with zero reported failures/errors/skips, but the run stopped before the complete app test/build sequence. APK upload and emulator launch were skipped; do not count this as a passing CI run.
+- Corrective source follow-up removes the duplicate import/test, tests that duplicate accessibility nodes agreeing on one frame are accepted while conflicting selected frame numbers are rejected, restores `.distinct()` in selected-frame extraction, and moves fill-only SwitchLayer steps before bucket tool selection.
+- CI #122 is the required gate for this correction. Do not proceed to curve/timing improvements until it completes successfully and the full XML report, APK and emulator smoke evidence are inspected.
 
