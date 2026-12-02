@@ -2,6 +2,8 @@ package com.sarim.frameoverlay.narration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 class NarrationSegmenterTest {
     @Test fun splitsSentencesAndPreservesOrder() {
         assertEquals(listOf("First sentence.", "Second sentence!", "Third sentence?"),
@@ -15,4 +17,20 @@ class NarrationSegmenterTest {
         assertEquals(text, chunks.joinToString(" "))
     }
     @Test fun blankTextReturnsNoSegments() { assertTrue(NarrationSegmenter.split(" \n ").isEmpty()) }
+
+    @Test fun cleanupDeletesOnlyGeneratedSegmentWavsInTheSegmentDirectory() {
+        val root = Files.createTempDirectory("narration-segments").toFile()
+        val segment = File(root, "segment_1_12345.wav").apply { writeText("generated") }
+        val unrelated = File(root, "keep.wav").apply { writeText("keep") }
+        val outside = File(root.parentFile, "segment_2_12345.wav").apply { writeText("outside") }
+        try {
+            NarrationChunkFileCleanup.delete(listOf(segment, unrelated, outside), root)
+            assertTrue(!segment.exists())
+            assertTrue(unrelated.exists())
+            assertTrue(outside.exists())
+        } finally {
+            root.deleteRecursively()
+            outside.delete()
+        }
+    }
 }

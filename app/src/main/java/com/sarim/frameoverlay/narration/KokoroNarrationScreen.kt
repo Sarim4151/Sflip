@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -39,12 +41,14 @@ fun KokoroNarrationScreen(
     studioScript: String,
     animationFps: Int,
     animationFrameCount: Int,
+    isImporting: Boolean = false,
     onNarrationReady: (List<NarrationSegmentFile>?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modelStore = remember(context) { KokoroModelStore(context) }
     val engine = remember(context) { KokoroNarrationEngine(context) }
+    val engineMutex = remember(engine) { Mutex() }
     val player = remember(context) { KokoroPreviewPlayer() }
 
     var variant by remember { mutableStateOf(KokoroModelVariant.GPU) }
@@ -56,6 +60,7 @@ fun KokoroNarrationScreen(
     var selectedVoiceId by remember { mutableStateOf(KokoroNarrationEngine.DEFAULT_VOICE) }
     var narrationText by remember { mutableStateOf(studioScript) }
     var isSynthesizing by remember { mutableStateOf(false) }
+    var isChunking by remember { mutableStateOf(false) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     var previewDuration by remember { mutableStateOf<Double?>(null) }
     var voiceAuditionFile by remember { mutableStateOf<File?>(null) }
@@ -143,8 +148,8 @@ fun KokoroNarrationScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = variant == KokoroModelVariant.GPU,
-                        onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning) variant = KokoroModelVariant.GPU },
-                        enabled = !isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning,
+                        onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isChunking && !isImporting) variant = KokoroModelVariant.GPU },
+                        enabled = !isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isChunking && !isImporting,
                         label = { Text("GPU") }
                     )
                     FilterChip(
@@ -199,7 +204,7 @@ fun KokoroNarrationScreen(
                 Text("2. Load and choose narrator", style = MaterialTheme.typography.titleMedium)
                 Text("Loading initializes the local inference engine. Keep one voice selected for consistent narration throughout a project.")
                 Button(
-                    enabled = modelFile != null && !isLoadingEngine && !isDownloading && !isSynthesizing && !isAuditioning,
+                    enabled = modelFile != null && !isLoadingEngine && !isDownloading && !isSynthesizing && !isAuditioning && !isChunking && !isImporting,
                     onClick = {
                         val file = modelFile ?: return@Button
                         scope.launch {
@@ -217,7 +222,7 @@ fun KokoroNarrationScreen(
                             onNarrationReady(null)
                             errorMessage = null
                             runCatching {
-                                withContext(Dispatchers.Default) { engine.initialize(file, variant) }
+                                engineMutex.withLock { withContext(Dispatchers.Default) { engine.initialize(file, variant) } }
                             }.onSuccess { available ->
                                 voices = available
                                 selectedVoiceId = available.firstOrNull {
@@ -258,14 +263,14 @@ fun KokoroNarrationScreen(
                                         onNarrationReady(null)
                                     }
                                 },
-                                enabled = !isLoadingEngine && !isSynthesizing && !isAuditioning,
+                                enabled = !isLoadingEngine && !isSynthesizing && !isAuditioning && !isChunking && !isImporting,
                                 label = { Text(voice.displayName.ifBlank { voice.voiceId }) }
                             )
                         }
                     }
                     Text("Selected voice ID: $selectedVoiceId", style = MaterialTheme.typography.bodySmall)
                     Button(
-                        enabled = voices.isNotEmpty() && !isLoadingEngine && !isAuditioning && !isSynthesizing,
+                        enabled = voices.isNotEmpty() && !isLoadingEngine && !isAuditioning && !isSynthesizing && !isChunking && !isImporting,
                         onClick = {
                             val voiceId = selectedVoiceId
                             scope.launch {
@@ -275,7 +280,7 @@ fun KokoroNarrationScreen(
                                 player.stop()
                                 isPlaying = false
                                 runCatching {
-                                    val result = engine.synthesize(KokoroNarrationEngine.VOICE_AUDITION_TEXT, voiceId)
+                                    val result = engineMutex.withLock { engine.synthesize(KokoroNarrationEngine.VOICE_AUDITION_TEXT, voiceId) }
                                     withContext(Dispatchers.IO) {
                                         val directory = File(context.filesDir, "narration/auditions").apply { mkdirs() }
                                         val safeVoiceId = voiceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
@@ -321,6 +326,7 @@ fun KokoroNarrationScreen(
                 Text("3. Prepare narration", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = narrationText,
+                    enabled = !isSynthesizing && !isAuditioning && !isChunking && !isImporting,
                     onValueChange = {
                         narrationText = it
                         previewFile = null
@@ -341,7 +347,7 @@ fun KokoroNarrationScreen(
                 )
                 Text("Review the wording before synthesis. This screen uses the Studio script as its starting text; it does not invent narration.", style = MaterialTheme.typography.bodySmall)
                 Button(
-                    enabled = voices.isNotEmpty() && narrationText.isNotBlank() && !isLoadingEngine && !isSynthesizing && !isAuditioning,
+                    enabled = voices.isNotEmpty() && narrationText.isNotBlank() && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isChunking && !isImporting,
                     onClick = {
                         scope.launch {
                             isSynthesizing = true
@@ -357,7 +363,7 @@ fun KokoroNarrationScreen(
                             frameAlignmentError = null
                             errorMessage = null
                             runCatching {
-                                val result = engine.synthesize(narrationText, selectedVoiceId)
+                                val result = engineMutex.withLock { engine.synthesize(narrationText, selectedVoiceId) }
                                 val file = withContext(Dispatchers.IO) {
                                     val directory = File(context.filesDir, "narration").apply { mkdirs() }
                                     val output = File(directory, "kokoro_preview.wav")
@@ -433,8 +439,10 @@ fun KokoroNarrationScreen(
             narrationText = narrationText,
             voiceId = selectedVoiceId,
             engine = engine,
+            engineMutex = engineMutex,
             context = context,
-            enabled = voices.isNotEmpty() && !isLoadingEngine && !isSynthesizing && !isAuditioning,
+            enabled = voices.isNotEmpty() && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isImporting,
+            onBusyChange = { isChunking = it },
             onNarrationReady = onNarrationReady
         )
 
@@ -493,8 +501,10 @@ private fun NarrationChunksCard(
     narrationText: String,
     voiceId: String,
     engine: KokoroNarrationEngine,
+    engineMutex: Mutex,
     context: android.content.Context,
     enabled: Boolean,
+    onBusyChange: (Boolean) -> Unit,
     onNarrationReady: (List<NarrationSegmentFile>?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -509,7 +519,7 @@ private fun NarrationChunksCard(
         } else onNarrationReady(null)
     }
     suspend fun synthesize(index: Int, text: String): NarrationChunkState {
-        val result = engine.synthesize(text, voiceId)
+        val result = engineMutex.withLock { engine.synthesize(text, voiceId) }
         val output = withContext(Dispatchers.IO) {
             val directory = File(context.filesDir, "narration/segments").apply { mkdirs() }
             File(directory, "segment_" + (index + 1) + "_" + System.nanoTime() + ".wav").also {
@@ -519,10 +529,14 @@ private fun NarrationChunksCard(
         return NarrationChunkState(text, output, result.durationSeconds, result.wordTimingEstimates.size)
     }
     LaunchedEffect(narrationText, voiceId) {
+        val obsolete = chunks.mapNotNull { it.file }
         chunks = emptyList()
         error = null
         player.stop()
         onNarrationReady(null)
+        withContext(Dispatchers.IO) {
+            NarrationChunkFileCleanup.delete(obsolete, File(context.filesDir, "narration/segments"))
+        }
     }
     DisposableEffect(player) { onDispose { player.close() } }
 
@@ -534,25 +548,34 @@ private fun NarrationChunksCard(
             Button(enabled = enabled && !busy && sentences.isNotEmpty(), onClick = {
                 scope.launch {
                     busy = true
-                    error = null
-                    player.stop()
-                    onNarrationReady(null)
-                    chunks = sentences.map { NarrationChunkState(it) }
-                    for (index in sentences.indices) {
-                        chunks = chunks.toMutableList().also { it[index] = it[index].copy(generating = true) }
-                        val result = runCatching { synthesize(index, sentences[index]) }
-                        if (result.isSuccess) {
-                            chunks = chunks.toMutableList().also { it[index] = result.getOrThrow() }
-                        } else {
-                            chunks = chunks.toMutableList().also {
-                                it[index] = it[index].copy(generating = false, error = result.exceptionOrNull()?.message ?: "Synthesis failed")
-                            }
-                            error = "Segment " + (index + 1) + " failed. Regenerate it before importing."
-                            break
+                    onBusyChange(true)
+                    try {
+                        error = null
+                        player.stop()
+                        onNarrationReady(null)
+                        val obsolete = chunks.mapNotNull { it.file }
+                        chunks = sentences.map { NarrationChunkState(it) }
+                        withContext(Dispatchers.IO) {
+                            NarrationChunkFileCleanup.delete(obsolete, File(context.filesDir, "narration/segments"))
                         }
+                        for (index in sentences.indices) {
+                            chunks = chunks.toMutableList().also { it[index] = it[index].copy(generating = true) }
+                            val result = runCatching { synthesize(index, sentences[index]) }
+                            if (result.isSuccess) {
+                                chunks = chunks.toMutableList().also { it[index] = result.getOrThrow() }
+                            } else {
+                                chunks = chunks.toMutableList().also {
+                                    it[index] = it[index].copy(generating = false, error = result.exceptionOrNull()?.message ?: "Synthesis failed")
+                                }
+                                error = "Segment " + (index + 1) + " failed. Regenerate it before importing."
+                                break
+                            }
+                        }
+                        publish()
+                    } finally {
+                        busy = false
+                        onBusyChange(false)
                     }
-                    busy = false
-                    publish()
                 }
             }) { if (busy) CircularProgressIndicator() else Text("Generate " + sentences.size + " separate clips") }
             chunks.forEachIndexed { index, chunk ->
@@ -573,20 +596,28 @@ private fun NarrationChunksCard(
                         OutlinedButton(enabled = enabled && !busy, onClick = {
                             scope.launch {
                                 busy = true
-                                onNarrationReady(null)
-                                player.stop()
-                                chunks = chunks.toMutableList().also { it[index] = it[index].copy(generating = true, error = null) }
-                                val result = runCatching { synthesize(index, chunk.text) }
-                                if (result.isSuccess) {
-                                    chunks = chunks.toMutableList().also { it[index] = result.getOrThrow() }
-                                    publish()
-                                } else {
-                                    chunks = chunks.toMutableList().also {
-                                        it[index] = it[index].copy(generating = false, error = result.exceptionOrNull()?.message ?: "Regeneration failed")
+                                onBusyChange(true)
+                                try {
+                                    onNarrationReady(null)
+                                    player.stop()
+                                    chunks = chunks.toMutableList().also { it[index] = it[index].copy(generating = true, error = null) }
+                                    val result = runCatching { synthesize(index, chunk.text) }
+                                    if (result.isSuccess) {
+                                        chunks = chunks.toMutableList().also { it[index] = result.getOrThrow() }
+                                        withContext(Dispatchers.IO) {
+                                            NarrationChunkFileCleanup.delete(listOfNotNull(chunk.file), File(context.filesDir, "narration/segments"))
+                                        }
+                                        publish()
+                                    } else {
+                                        chunks = chunks.toMutableList().also {
+                                            it[index] = it[index].copy(generating = false, error = result.exceptionOrNull()?.message ?: "Regeneration failed")
+                                        }
+                                        error = "Could not regenerate segment " + (index + 1)
                                     }
-                                    error = "Could not regenerate segment " + (index + 1)
+                                } finally {
+                                    busy = false
+                                    onBusyChange(false)
                                 }
-                                busy = false
                             }
                         }) { Text("Regenerate") }
                     }

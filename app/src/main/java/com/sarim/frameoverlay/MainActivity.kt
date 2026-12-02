@@ -433,6 +433,7 @@ private fun MainAppScreen() {
                             studioScript = scriptText,
                             animationFps = activeProject.fps,
                             animationFrameCount = activeProject.frames.size,
+                            isImporting = isImportingToStudio,
                             onNarrationReady = { generatedNarrationSegments = it.orEmpty() }
                         )
                     }

@@ -148,3 +148,18 @@ object NarrationSegmenter {
         return result
     }
 }
+
+/** Deletes only generated segment WAVs directly inside the dedicated segment directory. */
+object NarrationChunkFileCleanup {
+    fun delete(files: Collection<java.io.File>, segmentDirectory: java.io.File) {
+        val root = segmentDirectory.canonicalFile
+        files.forEach { candidate ->
+            runCatching {
+                val file = candidate.canonicalFile
+                if (file.parentFile == root && Regex("segment_\\d+_\\d+\\.wav").matches(file.name)) {
+                    file.delete()
+                }
+            }
+        }
+    }
+}
