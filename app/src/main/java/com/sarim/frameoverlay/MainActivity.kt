@@ -192,7 +192,7 @@ private fun MainAppScreen() {
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             FrameLoader.loadFromUri(context, uri).onSuccess { proj ->
-                activeProject = proj; previewIndex = 0; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                activeProject = proj; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
                 Toast.makeText(context, "Loaded ${proj.name} (${proj.frames.size}f)", Toast.LENGTH_SHORT).show()
             }.onFailure { err -> Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_LONG).show() }
         }
@@ -201,7 +201,7 @@ private fun MainAppScreen() {
     val imageTracePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             ImageToStrokesConverter.convertUriToProject(context, uri, "Traced Image").onSuccess { proj ->
-                activeProject = proj; previewIndex = 0; startFromFrame = 0f
+                activeProject = proj; startFromFrame = 0f
                 savedStamps = AssetBank.getAllStamps(); syncConfig()
                 Toast.makeText(context, "Traced image & auto-saved to Asset Bank!", Toast.LENGTH_SHORT).show()
             }.onFailure { err -> Toast.makeText(context, err.message ?: "Image trace failed", Toast.LENGTH_LONG).show() }
