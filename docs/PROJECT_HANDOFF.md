@@ -326,3 +326,8 @@ After each cohesive source commit:
 - Sending the animation to Full Studio now copies generated PCM16 WAV into the new project's own project-assets/audio directory, creates an AUDIO ProjectAsset and editable AudioClipPlacement on track 0 at frame 0, stores waveform peaks, and extends the project timeline to cover the narration if it is longer than the visual frame sequence.
 - WAV metadata inspection validates the generated RIFF/PCM16 mono file before import. The source preview remains separate in Sflip; Full Studio owns a copied project asset.
 - This is continuous narration-track placement at frame zero, not automatic word-to-mouth lip-sync. Word timestamps remain provisional estimates and require independent verification before frame-accurate use.
+
+
+## Narration timeline import test compile correction (2026-12-02)
+- Run #92 for commit a74917daf425f6fea39e93b5dc3a0f316e2ca25d compiled the main application sources, then failed while compiling unit-test sources because the new narration import test referenced java.io.File without importing it.
+- Add the missing java.io.File import. This is a test-source compile fix; the new importer and screen implementation had no main-source Kotlin compiler errors in this run. Full CI must pass after correction.

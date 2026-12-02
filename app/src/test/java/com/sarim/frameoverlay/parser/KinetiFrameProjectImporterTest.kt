@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.parser
 
+import java.io.File
 import android.graphics.Color
 import android.graphics.PointF
 import com.sarim.frameoverlay.model.AnimationFrame
