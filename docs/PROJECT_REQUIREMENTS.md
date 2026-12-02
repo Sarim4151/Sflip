@@ -47,7 +47,7 @@ Legacy roles: `OUTLINE`, `SKY_BG`, `GROUND_PROP`, `CHARACTER`, `ACCENT`. Evolve 
 ## References and assets
 Search/download public references/assets when useful or requested; not limited to preinstalled local assets. Prefer public-domain, permissively licensed or user-authorized content; track restrictions. Record source URL, creator, license/license URL, retrieval date, checksum, transformations, cache path, and reference-only versus incorporated status. Never silently replace a missing asset with a placeholder. Tell the user when a fallback is used. Reference images are distinct from final artwork; uploading does not authorize persistent saving.
 
-## Reference library and visual quality assurance
+## Reference Library + Animation Knowledge architecture\n\nSee [ANIMATION_KNOWLEDGE.md](ANIMATION_KNOWLEDGE.md) for the dedicated architecture and staged implementation plan. The governing rule is: references are analyzed to learn general visual and motion principles; Sflip then creates original artwork for the user's approved characters and scenes. Reference assets are not automatically pasted, traced or reused as production art.\n\n## Reference library and visual quality assurance
 
 Reference collections are guides for original artwork, not guarantees of automatically generated quality. A successful download, parsed sprite sheet, unit test or build does not certify an image or animation. Actual rendered frames and playback require visual inspection and frame-to-frame quality checks.
 

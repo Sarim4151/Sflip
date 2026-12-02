@@ -2,7 +2,7 @@
 
 Last checked: 2 December 2026. Links are research sources, not blanket endorsements. See [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md) and [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md).
 
-## Project and editor
+## Sflip reference and animation knowledge architecture\n- [ANIMATION_KNOWLEDGE.md](ANIMATION_KNOWLEDGE.md) — Reference Library + Animation Knowledge design: analyze references, generalize construction/motion principles, create original project artwork, and validate continuity.\n\n## Project and editor
 - [Sflip](https://github.com/Sarim4151/Sflip) — this repository; `main` only.
 - [KinetiFrame](https://github.com/DonnC/kinetiframe) — selected embedded Android 2D editor; Apache-2.0. Frame drawing, layers/onion skin, rigged actors, recorded performances, audio/video and MP4 export. See [ENGINE_SELECTION.md](ENGINE_SELECTION.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [KinetiFrame releases](https://github.com/DonnC/kinetiframe/releases) — upstream release notes; don't change pinned revision without compatibility review.

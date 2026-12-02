@@ -44,3 +44,4 @@ The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs ed
 - Product roadmap: docs/HYBRID_INTEGRATION_PLAN.md
 
 Sflip does not modify the separate Sarim4151/Studio repository. The previous Studio library integration has been removed from the Sflip build.
+\n\nSee [docs/ANIMATION_KNOWLEDGE.md](docs/ANIMATION_KNOWLEDGE.md) for the Reference Library + Animation Knowledge architecture.\n
