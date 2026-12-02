@@ -42,6 +42,7 @@ fun KokoroNarrationScreen(
     animationFps: Int,
     animationFrameCount: Int,
     isImporting: Boolean = false,
+    onChunkingChanged: (Boolean) -> Unit = {},
     onNarrationReady: (List<NarrationSegmentFile>?) -> Unit
 ) {
     val context = LocalContext.current
@@ -442,7 +443,10 @@ fun KokoroNarrationScreen(
             engineMutex = engineMutex,
             context = context,
             enabled = voices.isNotEmpty() && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isImporting,
-            onBusyChange = { isChunking = it },
+            onBusyChange = {
+                isChunking = it
+                onChunkingChanged(it)
+            },
             onNarrationReady = onNarrationReady
         )
 

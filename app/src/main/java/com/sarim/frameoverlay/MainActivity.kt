@@ -130,6 +130,7 @@ private fun MainAppScreen() {
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
     var isImportingToStudio by remember { mutableStateOf(false) }
+    var isNarrationGenerating by remember { mutableStateOf(false) }
     var studioImportProgress by remember { mutableIntStateOf(0) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
@@ -298,7 +299,7 @@ private fun MainAppScreen() {
                         }
 
                         OutlinedButton(
-                            enabled = !isImportingToStudio && activeProject.frames.isNotEmpty(),
+                            enabled = !isImportingToStudio && !isNarrationGenerating && activeProject.frames.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isImportingToStudio = true
@@ -434,6 +435,7 @@ private fun MainAppScreen() {
                             animationFps = activeProject.fps,
                             animationFrameCount = activeProject.frames.size,
                             isImporting = isImportingToStudio,
+                            onChunkingChanged = { isNarrationGenerating = it },
                             onNarrationReady = { generatedNarrationSegments = it.orEmpty() }
                         )
                     }

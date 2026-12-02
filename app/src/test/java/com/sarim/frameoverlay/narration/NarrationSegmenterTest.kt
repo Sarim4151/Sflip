@@ -22,7 +22,8 @@ class NarrationSegmenterTest {
         val root = Files.createTempDirectory("narration-segments").toFile()
         val segment = File(root, "segment_1_12345.wav").apply { writeText("generated") }
         val unrelated = File(root, "keep.wav").apply { writeText("keep") }
-        val outside = File(root.parentFile, "segment_2_12345.wav").apply { writeText("outside") }
+        val outsideDirectory = Files.createTempDirectory("narration-outside").toFile()
+        val outside = File(outsideDirectory, "segment_2_12345.wav").apply { writeText("outside") }
         try {
             NarrationChunkFileCleanup.delete(listOf(segment, unrelated, outside), root)
             assertTrue(!segment.exists())
@@ -30,7 +31,7 @@ class NarrationSegmenterTest {
             assertTrue(outside.exists())
         } finally {
             root.deleteRecursively()
-            outside.delete()
+            outsideDirectory.deleteRecursively()
         }
     }
 }
