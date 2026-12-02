@@ -71,6 +71,7 @@ import com.sarim.frameoverlay.model.FlipaClipTool
 import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
+import com.sarim.frameoverlay.narration.KokoroNarrationScreen
 import com.sarim.frameoverlay.parser.AiScriptClient
 import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
@@ -221,6 +222,7 @@ private fun MainAppScreen() {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Studio") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip") })
+                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Narration") })
                 Tab(selected = false, onClick = {
                     context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
                 }, text = { Text("Animation Studio") })
@@ -421,7 +423,11 @@ private fun MainAppScreen() {
                         }
                     }
 
-                    else -> {
+                    3 -> {
+                        KokoroNarrationScreen(studioScript = scriptText)
+                    }
+
+                    2 -> {
                         FlipaClipInventoryCard(
                             snapshot = uiSnapshot,
                             accessibilityEnabled = hasAccessibility,

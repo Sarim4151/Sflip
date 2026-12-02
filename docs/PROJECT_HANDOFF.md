@@ -311,3 +311,10 @@ After each cohesive source commit:
 ## Kokoro API compatibility correction (2026-12-02)
 - Run #89 for commit 6a77dd994263e00e3c4986b56c59897d17789a6a failed at Kotlin compilation only: MediaPipe Tasks Audio 1.2.2 exposes the constructor parameter as cacheDirectory, not cacheDir. The build log identified one compiler error in KokoroNarrationEngine.kt.
 - Correct the named argument to cacheDirectory to match the pinned dependency and official Android sample. No tests ran to completion in the failed run; full CI must pass after correction.
+
+
+## Kokoro Android runtime verification and preview UI (2026-12-02)
+- Run #90 for commit 21ec5c8b0e4c2fc11d1b9e92201f4c5cb5a8c128 succeeded: 1,202 tests across 294 suites; zero failures, errors or skipped tests. Combined build succeeded; APK and test-report artifacts uploaded.
+- Run #89 exposed one MediaPipe 1.2.2 constructor mismatch; corrected cacheDir to cacheDirectory in commit 21ec5c8. No other compiler diagnostics remained in the failed run.
+- Current implementation includes the pinned MediaPipe dependency, Kokoro model downloader/store, GPU and CPU variants, offline synthesis adapter and provisional word-timing estimates. Model itself is not bundled in the APK.
+- Next UI stage adds an explicit model download/load flow, voice selection, editable narration text seeded from Studio's script, WAV preview and timing-estimate display. It does not yet integrate the generated audio into the animation's final timeline.
