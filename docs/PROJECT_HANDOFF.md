@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `9bcbcb25b2628b38f1d07d154a83c510748c3002` (run #114 succeeded; 1,215 tests across 296 suites, zero failures/errors/skips; Android emulator launch and Narration-screen smoke test passed).  
+**Latest fully verified commit:** `282af7093e3f9faad6ccf8e5b2db8338fe9f457a` (run #116 succeeded; 1,221 tests across 297 suites, zero failures/errors/skips; Android emulator launch and Narration-screen smoke test passed).  
 
 ## Read this first in a new chat
 
@@ -401,3 +401,17 @@ After each cohesive source commit:
 - Debug APK and test-report artifacts were uploaded in run #114. Do not inspect or report APK size.
 - **Still pending on the CMF Phone 1:** installation and first-run permissions; Kokoro model download/checksum; GPU initialization and CPU fallback; actual English voice audition and quality; chunk synthesis/regeneration; WAV playback and multiple clip timeline import; RAM, thermal and offline operation. Emulator success does not substitute for this phone validation.
 - Next work: preserve this smoke evidence in CI and continue independent source-level improvements. When the user can install the APK, run the phone acceptance checklist above. Keep FlipaClip gesture-dependent validation paused until the promised screen recording is available.
+
+
+## Narration operation lifecycle guards — CI #116 (2026-12-02)
+
+- Source commit: `282af7093e3f9faad6ccf8e5b2db8338fe9f457a` — “Guard narration operations against navigation and model switches”.
+- Run #116: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46862168726) completed successfully. Build, test, APK upload, test-report upload, Android emulator setup, APK install/launch, Narration navigation, smoke evidence upload and cleanup all succeeded.
+- Full downloaded XML report independently parsed: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**.
+- Emulator evidence independently inspected: the app launched and the Narration screen screenshot shows the GPU model choice, CPU fallback, “Model not installed” state, “Download Kokoro model” button, and the beginning of narrator selection. The navigation debug log confirms the live accessibility bounds were used and both required UI strings were found.
+- New interaction policy centralizes when the model can be switched and when the user can leave Narration. Both GPU and CPU choices now share the same busy gate; model changes are blocked during download, engine initialization, audition, synthesis, chunk generation and import.
+- Narration reports long-operation busy state to MainActivity. Navigation to other Sflip tabs / Animation Studio and timeline import are disabled while narration work or Studio import is active.
+- Engine close on model change and deferred disposal now serialize through the same mutex as inference, preventing teardown from racing an active synthesis operation.
+- Six unit tests cover idle availability and blocked model switching/navigation conditions.
+- This is emulator UI smoke coverage, not an end-to-end Kokoro test. Model download, LiteRT initialization, actual inference/voice quality, playback, and timeline import remain to be verified on the CMF Phone 1.
+- Current next implementation focus remains independent sentence/phrase chunk generation, per-chunk regeneration and aligned timeline clips. Review the existing chunk-generation code before changing it; do not claim it is complete merely because the operation lifecycle is now guarded.
