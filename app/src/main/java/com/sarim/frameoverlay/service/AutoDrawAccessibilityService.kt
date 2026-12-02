@@ -1,0 +1,1339 @@
+package com.sarim.frameoverlay.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.graphics.Bitmap
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
+import android.view.WindowManager
+import android.util.DisplayMetrics
+import android.view.accessibility.AccessibilityEvent
+import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.model.BackgroundMode
+import com.sarim.frameoverlay.model.ColorRole
+import com.sarim.frameoverlay.model.FillTarget
+import com.sarim.frameoverlay.model.FlipaClipDrawConfig
+import com.sarim.frameoverlay.model.FlipaClipTool
+import com.sarim.frameoverlay.model.FlipaClipUiTargets
+import com.sarim.frameoverlay.model.NormalizedStroke
+
+class AutoDrawAccessibilityService : AccessibilityService() {
+
+    companion object {
+        private const val FLIPACLIP_PACKAGE = "com.vblast.flipaclip"
+        private const val SCREENSHOT_MIN_INTERVAL_MS = 1_000L
+        private const val MAX_SCREENSHOT_DIMENSION = 640
+        @Volatile
+        var instance: AutoDrawAccessibilityService? = null
+            private set
+
+        @Volatile
+        var latestUiSnapshot: FlipaClipUiSnapshot? = null
+            private set
+
+        /** Short-lived, downscaled diagnostic capture; never written to disk. */
+        @Volatile
+        var latestFlipaClipScreenshot: Bitmap? = null
+            private set
+
+        @Volatile
+        var latestScreenshotCapturedAtEpochMs: Long? = null
+            private set
+
+        @Volatile
+        var latestVisualTextDetections: List<FlipaClipVisualTextDetection> = emptyList()
+            private set
+
+        @Volatile
+        var latestVisualUiProfile: FlipaClipVisualUiProfile? = null
+            private set
+
+        @Volatile
+        var latestFrameExecutionResults: List<FlipaClipFrameExecutionResult> = emptyList()
+            private set
+
+        @Volatile
+        var latestExecutionFailureReason: String? = null
+            private set
+    }
+
+    private sealed interface DrawStep {
+        data class SelectTool(val tool: FlipaClipTool) : DrawStep
+        data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
+        data class SetBrushProperty(val property: FlipaClipBrushPropertyMatcher.Property, val value: Float) : DrawStep
+        data class SwitchEditorMode(val destination: String) : DrawStep
+        data class EnsureLayerCount(val requiredCount: Int) : DrawStep
+        data class SwitchLayer(val layerIndex: Int) : DrawStep
+        data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
+        data class DrawStroke(val contract: FlipaClipFrameExecutionContract, val stroke: NormalizedStroke) : DrawStep
+        data class BucketFill(val contract: FlipaClipFrameExecutionContract, val fill: FillTarget) : DrawStep
+        data class ClickRole(val role: FlipaClipControlRole, val delayAfterMs: Long, val requireTimelineChange: Boolean) : DrawStep
+        data class ReportProgress(val frameIndex: Int, val totalFrames: Int, val sceneTitle: String, val phase: String) : DrawStep
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val catalogRefresh = Runnable { refreshUiCatalog() }
+    private val visualCapture = Runnable { captureFlipaClipDisplay() }
+    private var lastScreenshotRequestAtMs = 0L
+    private var textRecognizer: com.google.mlkit.vision.text.TextRecognizer? = null
+    @Volatile private var isCancelled = false
+    private var isDrawingActive = false
+    private val pauseGate = DrawingPauseGate()
+    private var activeTool: FlipaClipTool? = null
+    private var activeColor: ColorRole? = null
+    private var activeLayer: Int? = null
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        refreshUiCatalog()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        handler.removeCallbacks(catalogRefresh)
+        handler.removeCallbacks(visualCapture)
+        instance = null
+        latestUiSnapshot = null
+        latestFlipaClipScreenshot?.recycle()
+        latestFlipaClipScreenshot = null
+        latestScreenshotCapturedAtEpochMs = null
+        latestVisualTextDetections = emptyList()
+        latestVisualUiProfile = null
+        latestFrameExecutionResults = emptyList()
+        latestExecutionFailureReason = null
+        textRecognizer?.close()
+        textRecognizer = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        // FlipaClip can emit several hierarchy events for one gesture. Debounce them
+        // so the complete window tree is rescanned after the UI settles.
+        handler.removeCallbacks(catalogRefresh)
+        handler.postDelayed(catalogRefresh, 90L)
+        // FlipaClip renders many toolbar/timeline controls directly into its canvas.
+        // Capture only its own foreground accessibility events, at a strict rate limit.
+        if (event.packageName?.toString() == FLIPACLIP_PACKAGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            handler.removeCallbacks(visualCapture)
+            handler.postDelayed(visualCapture, 320L)
+        }
+    }
+
+    /** Captures the current live hierarchy; this never clicks or changes a control. */
+    fun refreshUiCatalog(): FlipaClipUiSnapshot {
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        return FlipaClipUiCatalog.scanRoots(roots).also { latestUiSnapshot = it }
+    }
+
+    /**
+     * Captures a temporary, downscaled screenshot after FlipaClip emits a UI event.
+     * This is a visual-inspection fallback only: it does not click, OCR, upload, or save
+     * the screen. The hardware buffer and intermediate bitmaps are released immediately.
+     */
+    private fun captureFlipaClipDisplay() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val now = System.currentTimeMillis()
+        if (now - lastScreenshotRequestAtMs < SCREENSHOT_MIN_INTERVAL_MS) return
+        lastScreenshotRequestAtMs = now
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val buffer = screenshot.hardwareBuffer
+                    var wrapped: Bitmap? = null
+                    try {
+                        wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                        val source = wrapped ?: return
+                        val scale = minOf(1f, MAX_SCREENSHOT_DIMENSION.toFloat() /
+                            maxOf(source.width, source.height).coerceAtLeast(1))
+                        val scaled = if (scale < 1f) {
+                            Bitmap.createScaledBitmap(source,
+                                (source.width * scale).toInt().coerceAtLeast(1),
+                                (source.height * scale).toInt().coerceAtLeast(1), true)
+                        } else source
+                        val diagnosticCopy = scaled.copy(Bitmap.Config.ARGB_8888, false)
+                        if (scaled !== source) scaled.recycle()
+                        source.recycle()
+                        val previous = latestFlipaClipScreenshot
+                        latestFlipaClipScreenshot = diagnosticCopy
+                        latestScreenshotCapturedAtEpochMs = System.currentTimeMillis()
+                        latestVisualUiProfile = FlipaClipReferenceIconRecognizer.recognize(diagnosticCopy)
+                        analyzeScreenshotText(diagnosticCopy)
+                        if (previous != null && previous !== diagnosticCopy && !previous.isRecycled) previous.recycle()
+                    } catch (_: RuntimeException) {
+                        // Screenshot capture is best-effort; secure/unsupported surfaces
+                        // must never interrupt the normal accessibility inventory.
+                    } finally {
+                        wrapped?.let { if (!it.isRecycled) it.recycle() }
+                        buffer.close()
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    // Retain the last successful diagnostic image and keep scanning nodes.
+                }
+            })
+        } catch (_: RuntimeException) {
+            // API/device restrictions are expected on some displays.
+        }
+    }
+
+    /**
+     * Takes an isolated, downscaled FlipaClip screenshot for before/after canvas comparison.
+     * It never saves or uploads the image and never uses visual recognition to authorize taps.
+     */
+    private fun captureStrokeVerificationImage(onCaptured: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onCaptured(null)
+            return
+        }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val buffer = screenshot.hardwareBuffer
+                    var wrapped: Bitmap? = null
+                    var result: Bitmap? = null
+                    try {
+                        wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                        val source = wrapped
+                        if (source != null) {
+                            val scale = minOf(1f, MAX_SCREENSHOT_DIMENSION.toFloat() /
+                                maxOf(source.width, source.height).coerceAtLeast(1))
+                            val scaled = if (scale < 1f) {
+                                Bitmap.createScaledBitmap(
+                                    source,
+                                    (source.width * scale).toInt().coerceAtLeast(1),
+                                    (source.height * scale).toInt().coerceAtLeast(1),
+                                    true
+                                )
+                            } else source
+                            result = scaled.copy(Bitmap.Config.ARGB_8888, false)
+                            if (scaled !== source) scaled.recycle()
+                        }
+                    } catch (_: RuntimeException) {
+                        result?.recycle()
+                        result = null
+                    } finally {
+                        wrapped?.let { if (!it.isRecycled) it.recycle() }
+                        buffer.close()
+                    }
+                    onCaptured(result)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    onCaptured(null)
+                }
+            })
+        } catch (_: RuntimeException) {
+            onCaptured(null)
+        }
+    }
+
+    private fun verifyVisibleCanvasChange(
+        before: Bitmap?,
+        after: Bitmap?,
+        canvasRect: RectF
+    ): FlipaClipPostDrawVisualVerificationState {
+        if (before == null || after == null || before.isRecycled || after.isRecycled ||
+            before.width != after.width || before.height != after.height
+        ) return FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
+            return FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+        }
+        val normalized = FlipaClipNormalizedCanvasBounds(
+            left = canvasRect.left / metrics.widthPixels,
+            top = canvasRect.top / metrics.heightPixels,
+            right = canvasRect.right / metrics.widthPixels,
+            bottom = canvasRect.bottom / metrics.heightPixels
+        )
+        val beforePixels = IntArray(before.width * before.height)
+        val afterPixels = IntArray(after.width * after.height)
+        before.getPixels(beforePixels, 0, before.width, 0, 0, before.width, before.height)
+        after.getPixels(afterPixels, 0, after.width, 0, 0, after.width, after.height)
+        val changed = FlipaClipCanvasChangeVerifier.hasVisibleChange(
+            beforePixels, afterPixels, before.width, before.height, normalized
+        )
+        return if (changed) FlipaClipPostDrawVisualVerificationState.VERIFIED
+        else FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+    }
+
+    /**
+     * Runs bundled, on-device OCR on a private bitmap copy. Results remain read-only:
+     * OCR text is shown with screenshot-pixel bounds and a heuristic quality score,
+     * never converted into taps or automatic control actions.
+     */
+    private fun analyzeScreenshotText(bitmap: Bitmap) {
+        val analysisBitmap = try {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } catch (_: RuntimeException) {
+            return
+        } ?: return
+        val recognizer = textRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            .also { textRecognizer = it }
+        try {
+            recognizer.process(InputImage.fromBitmap(analysisBitmap, 0))
+                .addOnSuccessListener(mainExecutor) { result ->
+                    val detections = result.textBlocks.flatMap { block ->
+                        block.lines.mapNotNull { line ->
+                            val text = line.text.trim().take(100)
+                            val box = line.boundingBox ?: return@mapNotNull null
+                            if (text.isBlank() || box.width() <= 0 || box.height() <= 0) return@mapNotNull null
+                            val bounds = IntRect(box.left, box.top, box.right, box.bottom)
+                            val match = FlipaClipVisualTextHeuristics.matchAccessibilityLabel(
+                                text,
+                                latestUiSnapshot?.controls.orEmpty()
+                            )
+                            FlipaClipVisualTextDetection(
+                                text = text,
+                                bounds = bounds,
+                                category = FlipaClipVisualTextHeuristics.category(text),
+                                qualityScore = FlipaClipVisualTextHeuristics.qualityScore(text, bounds),
+                                accessibilityMatchLabel = match?.first,
+                                accessibilityMatchScore = match?.second
+                            )
+                        }
+                    }.sortedWith(compareBy<FlipaClipVisualTextDetection> { it.bounds.top }.thenBy { it.bounds.left })
+                    latestVisualTextDetections = detections
+                    val screenshot = latestFlipaClipScreenshot
+                    val displayMetrics = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    (getSystemService(WINDOW_SERVICE) as? WindowManager)
+                        ?.defaultDisplay
+                        ?.getRealMetrics(displayMetrics)
+                    val mode = FlipaClipEditorModeDetector.detect(
+                        snapshot = latestUiSnapshot,
+                        textDetections = detections,
+                        accessibilityScreenWidth = displayMetrics.widthPixels,
+                        accessibilityScreenHeight = displayMetrics.heightPixels,
+                        visualScreenWidth = screenshot?.width ?: 0,
+                        visualScreenHeight = screenshot?.height ?: 0
+                    )
+                    latestVisualUiProfile = latestVisualUiProfile?.copy(editorMode = mode)
+                }
+                .addOnFailureListener(mainExecutor) {
+                    // Keep the last successful OCR result; accessibility scanning continues.
+                }
+                .addOnCompleteListener {
+                    if (!analysisBitmap.isRecycled) analysisBitmap.recycle()
+                }
+        } catch (_: RuntimeException) {
+            if (!analysisBitmap.isRecycled) analysisBitmap.recycle()
+        }
+    }
+
+    /** Re-resolves a discovered control immediately before performing its advertised action. */
+    fun performDetectedAction(controlKey: String, actionId: Int): Boolean {
+        val snapshot = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return false
+        val descriptor = snapshot.controls.filter { it.key == controlKey }.singleOrNull() ?: return false
+        if (!descriptor.enabled || actionId !in descriptor.actionIds) return false
+        val path = descriptor.hierarchyPath.split("/")
+        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        var node = roots.getOrNull(windowIndex) ?: return false
+        for (part in path.drop(1)) {
+            node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+        }
+        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser ||
+            !node.isEnabled || node.actionList.none { it.id == actionId }) return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
+            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom) return false
+        return node.performAction(actionId)
+    }
+    override fun onInterrupt() { cancelDrawing() }
+
+    /** Pause at the next safe drawing-step boundary without discarding the queue. */
+    fun pauseDrawing(): Boolean {
+        if (!isDrawingActive || isCancelled) return false
+        return pauseGate.pause()
+    }
+
+    /** Resume the saved queue continuation, or let the current step finish first. */
+    fun resumeDrawing(): Boolean {
+        if (!isDrawingActive || isCancelled) return false
+        return pauseGate.resume()
+    }
+
+    fun cancelDrawing() {
+        isCancelled = true
+        isDrawingActive = false
+        latestExecutionFailureReason = "Drawing cancelled by user."
+        latestFrameExecutionResults = latestFrameExecutionResults.map { result ->
+            if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING) {
+                result.copy(
+                    actionOutcome = FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                    postDrawVisualVerificationState = FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                    detail = "Cancelled before the gesture completed."
+                )
+            } else result
+        }
+        pauseGate.clear()
+    }
+
+    private fun finishDrawing(onFinished: () -> Unit) {
+        val pending = latestFrameExecutionResults.filter { it.actionOutcome == FlipaClipFrameActionOutcome.PENDING }
+        if (pending.isNotEmpty()) {
+            val outcome = if (isCancelled) FlipaClipFrameActionOutcome.GESTURE_CANCELLED else FlipaClipFrameActionOutcome.BLOCKED
+            latestFrameExecutionResults = latestFrameExecutionResults.map { result ->
+                if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING) {
+                    result.copy(
+                        actionOutcome = outcome,
+                        postDrawVisualVerificationState = FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                        detail = "Execution stopped before this action received a completion callback."
+                    )
+                } else result
+            }
+        }
+        if (isCancelled && latestExecutionFailureReason == null) {
+            latestExecutionFailureReason = "A required FlipaClip UI action failed verification; drawing stopped."
+        }
+        isDrawingActive = false
+        pauseGate.clear()
+        onFinished()
+    }
+
+    fun drawFrames(
+        frames: List<AnimationFrame>,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig,
+        onProgress: (frameIndex: Int, totalFrames: Int, sceneTitle: String, phase: String) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        isCancelled = false
+        isDrawingActive = true
+        pauseGate.clear()
+        activeTool = null; activeColor = null; activeLayer = null
+        latestFrameExecutionResults = emptyList()
+        latestExecutionFailureReason = null
+        if (frames.isEmpty()) {
+            latestExecutionFailureReason = "No animation frames were supplied."
+            finishDrawing(onFinished)
+            return
+        }
+
+        // A calibrated target set is not safe to use until the top-centre Studio /
+        // Classic selector has been identified without conflicting evidence. The
+        // profile is selected from the detector's latest read-only result; Unknown
+        // deliberately stops instead of guessing which editor layout is active.
+        val currentSnapshot = refreshUiCatalog()
+        val now = System.currentTimeMillis()
+        val shotAt = latestScreenshotCapturedAtEpochMs
+        val shotFresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        val currentMode = FlipaClipEditorModeDetector.detect(
+            currentSnapshot, if (shotFresh) latestVisualTextDetections else emptyList(),
+            metrics.widthPixels, metrics.heightPixels,
+            if (shotFresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
+            if (shotFresh) latestFlipaClipScreenshot?.height ?: 0 else 0
+        )
+        if (currentSnapshot.packageName != FLIPACLIP_PACKAGE || currentSnapshot.truncated || currentMode != "Studio") {
+            latestExecutionFailureReason = "A fresh FlipaClip Studio editor state could not be verified."
+            finishDrawing(onFinished)
+            return
+        }
+        val expectedInitialFrame = config.startFromFrame.coerceIn(0, frames.lastIndex) + 1
+        val selectedInitialFrame = FlipaClipTimelineStateMatcher.selectedFrameIndex(currentSnapshot, now)
+        if (selectedInitialFrame != expectedInitialFrame) {
+            latestExecutionFailureReason = "Expected selected frame " + expectedInitialFrame +
+                " before drawing, but found " + (selectedInitialFrame?.toString() ?: "unknown") + "."
+            finishDrawing(onFinished)
+            return
+        }
+
+        val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
+        val steps = buildExecutionQueue(frames, resolvedTargets, config)
+        executeStep(steps, 0, resolvedTargets, config, onProgress, onFinished)
+    }
+
+    private fun buildExecutionQueue(
+        frames: List<AnimationFrame>,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig
+    ): List<DrawStep> {
+        val queue = mutableListOf<DrawStep>()
+        val configuredToolOptions = mutableSetOf<FlipaClipTool>()
+        var brushPropertiesQueued = false
+        if (config.brushProperties.any { (key, value) ->
+                FlipaClipBrushPropertyMatcher.Property.fromConfigKey(key) == null || !value.isFinite()
+            }) return emptyList()
+        fun enqueueToolSelection(tool: FlipaClipTool) {
+            queue.add(DrawStep.SelectTool(tool))
+            config.toolOptions[tool]?.trim()?.takeIf { it.isNotEmpty() }?.let { option ->
+                if (configuredToolOptions.add(tool)) queue.add(DrawStep.SelectToolOption(tool, option))
+            }
+            if (tool == FlipaClipTool.BRUSH && !brushPropertiesQueued) {
+                config.brushProperties.toSortedMap().forEach { (key, value) ->
+                    val property = FlipaClipBrushPropertyMatcher.Property.fromConfigKey(key) ?: return@forEach
+                    queue.add(DrawStep.SetBrushProperty(property, value))
+                }
+                brushPropertiesQueued = true
+            }
+        }
+        val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
+
+        // Explicit layerIndex projects use the numbered FlipaClip layer stack directly.
+        // Legacy projects keep their existing backgroundMode copy/paste behavior.
+        val hasExplicitLayerRouting = FlipaClipLayerRouting.hasExplicitLayerRouting(frames)
+        if (hasExplicitLayerRouting) {
+            val requiredLayerCount = FlipaClipLayerRouting.requiredLayerCount(frames)
+            if (requiredLayerCount !in 1..128) return emptyList()
+            if (requiredLayerCount > 1) {
+                queue.add(DrawStep.SwitchEditorMode("Classic"))
+                queue.add(DrawStep.EnsureLayerCount(requiredLayerCount))
+                queue.add(DrawStep.SwitchEditorMode("Studio"))
+            }
+            for (idx in startIdx until frames.size) {
+                val frame = frames[idx]
+                for (layerIndex in 1..requiredLayerCount) {
+                    val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+                    val strokes = content.strokes
+                    val fills = content.fills
+                    if (strokes.isEmpty() && fills.isEmpty()) continue
+                    val colorization = FlipaClipBrushStrokeColorizer.colorize(strokes, fills)
+                    val orderedStrokes = colorization.strokes + strokes
+                    queue.add(DrawStep.SwitchLayer(layerIndex))
+                    if (orderedStrokes.isNotEmpty()) {
+                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Brush Coloring + Linework"))
+                        enqueueToolSelection(FlipaClipTool.BRUSH)
+                        orderedStrokes.forEachIndexed { drawingIndex, stroke ->
+                            if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                            val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex)
+                            queue.add(DrawStep.DrawStroke(contract, stroke))
+                        }
+                    }
+                    if (config.enableBucketFill && colorization.unmatchedFills.isNotEmpty()) {
+                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Optional Bucket Fallback"))
+                        enqueueToolSelection(FlipaClipTool.BUCKET)
+                        colorization.unmatchedFills.forEachIndexed { drawingIndex, fill ->
+                            if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
+                            val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, layerIndex, drawingIndex)
+                            queue.add(DrawStep.BucketFill(contract, fill))
+                        }
+                    }
+                }
+                if (idx + 1 < frames.size) {
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Add Frame"))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.ADD_FRAME, config.nextFrameDelayMs, true))
+                }
+            }
+            return queue
+        }
+        if (config.enableTwoLayerMode && frames.isNotEmpty()) {
+            // Layer setup is a separate Classic-mode operation. Return to Studio only
+            // after the second layer is visible in the live layer inventory.
+            queue.add(DrawStep.SwitchEditorMode("Classic"))
+            queue.add(DrawStep.EnsureLayerCount(2))
+            queue.add(DrawStep.SwitchEditorMode("Studio"))
+        } else if (frames.drop(startIdx).any { frame ->
+                frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
+                    frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
+            }) {
+            queue.add(DrawStep.SwitchLayer(1))
+        }
+
+        for (idx in startIdx until frames.size) {
+            val frame = frames[idx]
+            val isFirstOfScene = idx == startIdx || frames[idx - 1].sceneIndex != frame.sceneIndex
+
+            // In COPY_PASTE_ENTIRE_FRAME mode, draw BG + FG on Frame 1 of each scene,
+            // then Copy -> + -> Paste the entire frame for subsequent frames in that scene!
+            val prevFrame = if (!isFirstOfScene) frames[idx - 1] else null
+            val sameBgAsPrev = prevFrame != null && prevFrame.backgroundStrokes == frame.backgroundStrokes
+            val sameWholeFrameAsPrev = sameBgAsPrev && prevFrame != null && prevFrame.foregroundStrokes == frame.foregroundStrokes
+
+            val skipRedrawEntireFrame = when (config.backgroundMode) {
+                BackgroundMode.COPY_PASTE_ENTIRE_FRAME -> !isFirstOfScene
+                BackgroundMode.SMART_AUTO -> sameWholeFrameAsPrev
+                else -> false
+            }
+
+            val drawBgNow = !skipRedrawEntireFrame && when (config.backgroundMode) {
+                BackgroundMode.SMART_AUTO -> !sameBgAsPrev
+                BackgroundMode.EVERY_FRAME -> true
+                BackgroundMode.FIRST_FRAME_ONLY,
+                BackgroundMode.COPY_PASTE_LAYER,
+                BackgroundMode.COPY_PASTE_ENTIRE_FRAME -> isFirstOfScene
+            }
+
+            val backgroundColorization = if (drawBgNow) FlipaClipBrushStrokeColorizer.colorize(frame.backgroundStrokes, frame.backgroundFills)
+                else BrushStrokeColorizationResult(emptyList(), emptyList())
+            val backgroundPaintStrokes = backgroundColorization.strokes + if (drawBgNow) frame.backgroundStrokes else emptyList()
+            if (backgroundPaintStrokes.isNotEmpty()) {
+                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(1))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Brush Coloring + Linework"))
+                enqueueToolSelection(FlipaClipTool.BRUSH)
+                backgroundPaintStrokes.forEachIndexed { drawingIndex, stroke ->
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, 1, drawingIndex, "background")
+                    queue.add(DrawStep.DrawStroke(contract, stroke))
+                }
+            }
+            if (drawBgNow && config.enableBucketFill && backgroundColorization.unmatchedFills.isNotEmpty()) {
+                if (config.enableTwoLayerMode && frame.backgroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(1))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Optional BG Bucket Fallback"))
+                enqueueToolSelection(FlipaClipTool.BUCKET)
+                backgroundColorization.unmatchedFills.forEachIndexed { drawingIndex, fill ->
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
+                    val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, 1, drawingIndex, "background")
+                    queue.add(DrawStep.BucketFill(contract, fill))
+                }
+            }
+
+            val foregroundColorization = if (!skipRedrawEntireFrame) FlipaClipBrushStrokeColorizer.colorize(frame.foregroundStrokes, frame.foregroundFills)
+                else BrushStrokeColorizationResult(emptyList(), emptyList())
+            val foregroundPaintStrokes = foregroundColorization.strokes + if (!skipRedrawEntireFrame) frame.foregroundStrokes else emptyList()
+            if (foregroundPaintStrokes.isNotEmpty()) {
+                if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(2))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Brush Coloring + Linework"))
+                enqueueToolSelection(FlipaClipTool.BRUSH)
+                foregroundPaintStrokes.forEachIndexed { drawingIndex, stroke ->
+                    val layerIndex = if (config.enableTwoLayerMode) 2 else 1
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex, "foreground")
+                    queue.add(DrawStep.DrawStroke(contract, stroke))
+                }
+            }
+            if (!skipRedrawEntireFrame && config.enableBucketFill && foregroundColorization.unmatchedFills.isNotEmpty()) {
+                if (config.enableTwoLayerMode && frame.foregroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(2))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Optional FG Bucket Fallback"))
+                enqueueToolSelection(FlipaClipTool.BUCKET)
+                foregroundColorization.unmatchedFills.forEachIndexed { drawingIndex, fill ->
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
+                    val layerIndex = if (config.enableTwoLayerMode) 2 else 1
+                    val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, layerIndex, drawingIndex, "foreground")
+                    queue.add(DrawStep.BucketFill(contract, fill))
+                }
+            }
+
+            if (idx + 1 < frames.size) {
+                val nextSameScene = frames[idx + 1].sceneIndex == frame.sceneIndex
+                val nextFrame = frames[idx + 1]
+                val nextReusesBg = nextSameScene && nextFrame.backgroundStrokes == frame.backgroundStrokes
+                val shouldCopyPaste = nextSameScene && (
+                    config.backgroundMode == BackgroundMode.COPY_PASTE_LAYER ||
+                        config.backgroundMode == BackgroundMode.COPY_PASTE_ENTIRE_FRAME ||
+                        (config.backgroundMode == BackgroundMode.SMART_AUTO && nextReusesBg)
+                    )
+                if (shouldCopyPaste) {
+                    if (config.enableTwoLayerMode && config.backgroundMode != BackgroundMode.COPY_PASTE_ENTIRE_FRAME) {
+                        queue.add(DrawStep.SwitchLayer(1))
+                    }
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Copy+Add Frame+Paste"))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.COPY, 150L, false))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.ADD_FRAME, config.nextFrameDelayMs, true))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.PASTE, 180L, true))
+                } else {
+                    queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Add Frame"))
+                    queue.add(DrawStep.ClickRole(FlipaClipControlRole.ADD_FRAME, config.nextFrameDelayMs, true))
+                }
+            }
+        }
+        return queue
+    }
+
+    private fun executeStep(
+        steps: List<DrawStep>,
+        index: Int,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig,
+        onProgress: (Int, Int, String, String) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        if (isCancelled) { finishDrawing(onFinished); return }
+        if (pauseGate.holdIfPaused {
+                executeStep(steps, index, targets, config, onProgress, onFinished)
+            }) return
+        if (index >= steps.size) { finishDrawing(onFinished); return }
+
+        when (val step = steps[index]) {
+            is DrawStep.ReportProgress -> {
+                onProgress(step.frameIndex, step.totalFrames, step.sceneTitle, step.phase)
+                executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+            }
+            is DrawStep.SwitchEditorMode -> {
+                switchEditorMode(step.destination) { switched ->
+                    if (switched) {
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    } else {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                }
+            }
+            is DrawStep.EnsureLayerCount -> {
+                ensureLayerCountLive(step.requiredCount) { ensured ->
+                    if (ensured) {
+                        activeLayer = null
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    } else {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                }
+            }
+            is DrawStep.SwitchLayer -> {
+                val layerIndex = step.layerIndex
+                selectStudioLayerLive(layerIndex) { selected ->
+                    if (selected) {
+                        activeLayer = step.layerIndex
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    } else {
+                        latestExecutionFailureReason = "Could not prove that FlipaClip layer " + layerIndex + " was selected."
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                }
+            }
+            is DrawStep.SelectTool -> {
+                if (activeTool == step.tool) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                } else {
+                    activeTool = step.tool
+                    val isMoreToolsSelection = step.tool == FlipaClipTool.SMUDGE || step.tool == FlipaClipTool.BLUR
+                    if (!isMoreToolsSelection) {
+                        val role = when (step.tool) {
+                            FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+                            FlipaClipTool.ERASER -> FlipaClipControlRole.ERASER
+                            FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+                            FlipaClipTool.LASSO -> FlipaClipControlRole.LASSO
+                            FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
+                            FlipaClipTool.MORE_TOOLS -> FlipaClipControlRole.MORE_TOOLS
+                            FlipaClipTool.LAYER_PANEL -> FlipaClipControlRole.LAYER_PANEL
+                            FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
+                        }
+                        if (role == null || !clickLiveRole("Studio", role)) {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else handler.postDelayed({
+                            val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
+                                .resolve(role, refreshUiCatalog())?.descriptor
+                                ?.let { it.selected || it.checked } == true
+                            if (selected) {
+                                activeTool = step.tool
+                                executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                            } else {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            }
+                        }, config.toolSwitchDelayMs)
+                    } else {
+                        // Smudge and Blur are nested in More Tools; use live semantic controls only.
+                        val expectedLabel = if (step.tool == FlipaClipTool.SMUDGE) "smudge" else "blur"
+                        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                        val toggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
+                        if (toggle == null || !performDetectedAction(toggle.key, click)) {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else handler.postDelayed({
+                            val item = FlipaClipMoreToolsMatcher.findToolItem(refreshUiCatalog(), expectedLabel)
+                            if (item == null || !performDetectedAction(item.key, click)) {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            } else handler.postDelayed({
+                                val menuStillVisible = FlipaClipMoreToolsMatcher.findToolItem(
+                                    refreshUiCatalog(), expectedLabel
+                                ) != null
+                                if (!menuStillVisible) {
+                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                } else {
+                                    val liveToggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
+                                    if (liveToggle == null || !performDetectedAction(liveToggle.key, click)) {
+                                        isCancelled = true
+                                        finishDrawing(onFinished)
+                                    } else handler.postDelayed({
+                                        val stillOpen = FlipaClipMoreToolsMatcher.findToolItem(
+                                            refreshUiCatalog(), expectedLabel
+                                        ) != null
+                                        if (stillOpen) {
+                                            isCancelled = true
+                                            finishDrawing(onFinished)
+                                        } else {
+                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                        }
+                                    }, config.toolSwitchDelayMs)
+                                }
+                            }, config.toolSwitchDelayMs + 120L)
+                        }, config.toolSwitchDelayMs + 100L)
+                    }
+                }
+            }
+            is DrawStep.SelectToolOption -> {
+                // Double-tap the semantic parent to open options; choose the option;
+                // tap the SAME parent again to close, then verify the panel is dismissed.
+                val parentRole = when (step.parentTool) {
+                    FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+                    FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+                    FlipaClipTool.ERASER -> FlipaClipControlRole.ERASER
+                    FlipaClipTool.LASSO -> FlipaClipControlRole.LASSO
+                    FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
+                    FlipaClipTool.MORE_TOOLS -> FlipaClipControlRole.MORE_TOOLS
+                    FlipaClipTool.LAYER_PANEL -> FlipaClipControlRole.LAYER_PANEL
+                    FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
+                }
+                val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                if (parentRole == null || !clickLiveRole("Studio", parentRole)) {
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                } else handler.postDelayed({
+                    if (!clickLiveRole("Studio", parentRole)) {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    } else handler.postDelayed({
+                        val option = FlipaClipToolOptionMatcher.findEnabledOption(
+                            refreshUiCatalog(), step.optionLabel
+                        )
+                        if (option == null || !performDetectedAction(option.key, click)) {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else handler.postDelayed({
+                            if (!clickLiveRole("Studio", parentRole)) {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            } else handler.postDelayed({
+                                val stillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
+                                    refreshUiCatalog(), step.optionLabel
+                                ) != null
+                                if (stillOpen) {
+                                    isCancelled = true
+                                    finishDrawing(onFinished)
+                                } else {
+                                    activeTool = step.parentTool
+                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                }
+                            }, config.toolSwitchDelayMs)
+                        }, config.toolSwitchDelayMs + 120L)
+                    }, config.toolSwitchDelayMs + 120L)
+                }, 130L)
+            }
+            is DrawStep.SetBrushProperty -> {
+                setBrushPropertyLive(step.property, step.value, config.toolSwitchDelayMs) { applied ->
+                    if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    else { isCancelled = true; finishDrawing(onFinished) }
+                }
+            }
+            is DrawStep.SelectColor -> {
+                if (activeColor == step.role) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                } else if (activeTool != step.tool) {
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                } else {
+                    selectColorLive(step.role, config.toolSwitchDelayMs) { selected ->
+                        if (selected) {
+                            activeColor = step.role
+                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                        } else {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        }
+                    }
+                }
+            }
+            is DrawStep.DrawStroke -> {
+                val targetFailure = verifyFrameExecutionTarget(step.contract)
+                if (targetFailure != null) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, targetFailure)
+                    latestExecutionFailureReason = targetFailure
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                    return
+                }
+                recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.PENDING,
+                    FlipaClipPostDrawVisualVerificationState.NOT_RUN, null)
+                val stroke = step.stroke
+                if (stroke.points.size < 2) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.SKIPPED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, "Stroke has fewer than two points.")
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    return
+                }
+                val geometry = FlipaClipStrokeGeometryBuilder.build(
+                    stroke.points.map { FlipaClipStrokePoint(it.x, it.y) }
+                )
+                if (geometry.segments.isEmpty()) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.SKIPPED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, "Stroke collapsed to fewer than two distinct points.")
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    return
+                }
+                val path = FlipaClipStrokePathRenderer.toPath(geometry, targets.canvasRect)
+                val duration = FlipaClipStrokeTiming.durationMs(
+                    geometry = geometry,
+                    canvasWidthPx = targets.canvasRect.width(),
+                    canvasHeightPx = targets.canvasRect.height(),
+                    requestedDurationMs = stroke.durationMs,
+                    speedScale = config.strokeSpeedScale
+                )
+                val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
+                // Capture immediately before the gesture. After completion, compare only the
+                // canvas pixels; a changed canvas is evidence of a visible write, not of art quality.
+                captureStrokeVerificationImage { beforeImage ->
+                    val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            handler.postDelayed({
+                                captureStrokeVerificationImage { afterImage ->
+                                    val verification = verifyVisibleCanvasChange(
+                                        beforeImage, afterImage, targets.canvasRect
+                                    )
+                                    beforeImage?.recycle()
+                                    afterImage?.recycle()
+                                    val detail = when (verification) {
+                                        FlipaClipPostDrawVisualVerificationState.VERIFIED ->
+                                            "Visible pixel change detected inside the active canvas. This verifies a canvas write only, not drawing accuracy or illustration quality."
+                                        else ->
+                                            "Gesture callback completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                                    }
+                                    recordFrameExecutionResult(
+                                        step.contract,
+                                        FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                                        verification,
+                                        detail
+                                    )
+                                    handler.postDelayed({
+                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                    }, config.strokeGapMs)
+                                }
+                            }, 140L)
+                        }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        val reason = "Android cancelled the stroke gesture."
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                        latestExecutionFailureReason = reason
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                    }, null)
+                    if (!accepted) {
+                        beforeImage?.recycle()
+                        val reason = "Android rejected the stroke gesture dispatch."
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                    latestExecutionFailureReason = reason
+                    isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                }
+            }
+            is DrawStep.BucketFill -> {
+                val targetFailure = verifyFrameExecutionTarget(step.contract)
+                if (targetFailure != null) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, targetFailure)
+                    latestExecutionFailureReason = targetFailure
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                    return
+                }
+                recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.PENDING,
+                    FlipaClipPostDrawVisualVerificationState.NOT_RUN, null)
+                tapPoint(
+                    mapPoint(step.fill.point, targets.canvasRect),
+                    onDone = {
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED,
+                            "Fill tap completed; rendered artwork was not visually verified.")
+                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
+                    },
+                    onCancelled = {
+                        val reason = "Android cancelled the fill tap."
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                        latestExecutionFailureReason = reason
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    },
+                    onRejected = {
+                        val reason = "Android rejected the fill tap dispatch."
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                        latestExecutionFailureReason = reason
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                )
+            }
+            is DrawStep.ClickRole -> {
+                val before = refreshUiCatalog()
+                val beforeTimeline = FlipaClipTimelineStateMatcher.signature(before)
+                if (!clickLiveRole("Studio", step.role)) {
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                } else handler.postDelayed({
+                    val after = refreshUiCatalog()
+                    val editorStillStudio = detectCurrentEditorMode() == "Studio"
+                    val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
+                        .resolve(step.role, after) != null
+                    val timelineTransitionValid = when (step.role) {
+                        FlipaClipControlRole.ADD_FRAME ->
+                            FlipaClipTimelineStateMatcher.frameAdded(before, after)
+                        FlipaClipControlRole.NEXT_FRAME ->
+                            FlipaClipTimelineStateMatcher.selectedFrameChanged(before, after)
+                        else -> FlipaClipTimelineStateMatcher.changed(beforeTimeline, after)
+                    }
+                    if (!editorStillStudio || !controlStillUnique ||
+                        (step.requireTimelineChange && !timelineTransitionValid)) {
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    } else {
+                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    }
+                }, step.delayAfterMs)
+            }
+        }
+    }
+
+    private fun verifyFrameExecutionTarget(contract: FlipaClipFrameExecutionContract): String? {
+        if (!isFreshStudioSession()) return "FlipaClip Studio session could not be verified immediately before drawing."
+        val snapshot = refreshUiCatalog()
+        return FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot)
+    }
+
+    private fun recordFrameExecutionResult(
+        contract: FlipaClipFrameExecutionContract,
+        outcome: FlipaClipFrameActionOutcome,
+        visualVerification: FlipaClipPostDrawVisualVerificationState,
+        detail: String?
+    ) {
+        val updated = latestFrameExecutionResults.filterNot { it.contract.drawingId == contract.drawingId } +
+            FlipaClipFrameExecutionResult(contract, outcome, visualVerification, detail)
+        latestFrameExecutionResults = updated
+    }
+
+    private fun detectCurrentEditorMode(): String? {
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return null
+        val now = System.currentTimeMillis()
+        val shotAt = latestScreenshotCapturedAtEpochMs
+        val fresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        return FlipaClipEditorModeDetector.detect(
+            snapshot, if (fresh) latestVisualTextDetections else emptyList(),
+            metrics.widthPixels, metrics.heightPixels,
+            if (fresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
+            if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
+        )
+    }
+
+    /** Clicks only one freshly resolved, enabled accessibility control in the expected mode. */
+    private fun clickLiveRole(mode: String, role: FlipaClipControlRole): Boolean {
+        if (detectCurrentEditorMode() != mode) return false
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
+        val descriptor = FlipaClipEditorLayoutProfile.forMode(mode)
+            .resolve(role, snapshot)?.descriptor ?: return false
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        return click in descriptor.actionIds && performDetectedAction(descriptor.key, click)
+    }
+
+    private fun switchEditorMode(destination: String, onResult: (Boolean) -> Unit) {
+        if (destination !in setOf("Classic", "Studio")) { onResult(false); return }
+        if (detectCurrentEditorMode() == destination) { onResult(true); return }
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
+        val normalized = destination.lowercase()
+        val matches = snapshot.controls.filter {
+            it.enabled && it.packageName == FLIPACLIP_PACKAGE &&
+                it.label.lowercase().filter(Char::isLetterOrDigit) == normalized &&
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK in it.actionIds
+        }
+        val selector = matches.singleOrNull()
+        if (selector == null || !performDetectedAction(
+                selector.key, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+            )) { onResult(false); return }
+        // Wait for FlipaClip's mode transition and a fresh screenshot/OCR observation.
+        handler.postDelayed({ onResult(detectCurrentEditorMode() == destination) }, 1_250L)
+    }
+
+    /**
+     * Creates the requested numbered layer inventory in Classic mode.
+     * Premium permits unlimited layers; every addition is still verified from a
+     * fresh, contiguous accessibility inventory before the next action.
+     */
+    private fun ensureLayerCountLive(requiredCount: Int, onResult: (Boolean) -> Unit) {
+        if (requiredCount < 1 || detectCurrentEditorMode() != "Classic") {
+            onResult(false)
+            return
+        }
+
+        val profile = FlipaClipEditorLayoutProfile.forMode("Classic")
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+
+        fun closePanelAndVerify() {
+            if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
+                onResult(false)
+                return
+            }
+            handler.postDelayed({
+                val closed = refreshUiCatalog()
+                val panelDismissed = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
+                    profile.resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
+                    detectCurrentEditorMode() == "Classic"
+                onResult(panelDismissed)
+            }, configSafeDelay())
+        }
+
+        fun ensureIndex(index: Int) {
+            val snapshot = refreshUiCatalog()
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
+                onResult(false)
+                return
+            }
+            if (FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot, index)) {
+                if (index >= requiredCount) closePanelAndVerify() else ensureIndex(index + 1)
+                return
+            }
+
+            // A gap in the numbered inventory is ambiguous; never create a layer
+            // on top of an incomplete or partially visible inventory.
+            if (!FlipaClipLayerRowMatcher.hasContiguousLayers(snapshot, index - 1)) {
+                onResult(false)
+                return
+            }
+            val addLayer = profile.resolve(FlipaClipControlRole.ADD_LAYER, snapshot)?.descriptor
+            if (addLayer == null || click !in addLayer.actionIds ||
+                !performDetectedAction(addLayer.key, click)
+            ) {
+                onResult(false)
+                return
+            }
+            handler.postDelayed({
+                val afterAdd = refreshUiCatalog()
+                val created = FlipaClipUiSnapshotGuard.isFreshFlipaClip(afterAdd) &&
+                    FlipaClipLayerRowMatcher.hasContiguousLayers(afterAdd, index)
+                if (!created) {
+                    onResult(false)
+                } else if (index >= requiredCount) {
+                    closePanelAndVerify()
+                } else {
+                    ensureIndex(index + 1)
+                }
+            }, configSafeDelay())
+        }
+
+        fun openPanelIfNeeded() {
+            val snapshot = refreshUiCatalog()
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
+                onResult(false)
+                return
+            }
+            if (profile.resolve(FlipaClipControlRole.ADD_LAYER, snapshot) != null) {
+                ensureIndex(1)
+            } else {
+                if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
+                    onResult(false)
+                    return
+                }
+                handler.postDelayed({ ensureIndex(1) }, configSafeDelay())
+            }
+        }
+
+        openPanelIfNeeded()
+    }
+
+    /** Applies a numeric Brush setting only inside the verified Brush options panel. */
+    private fun setBrushPropertyLive(
+        property: FlipaClipBrushPropertyMatcher.Property, requestedValue: Float,
+        delayMs: Long, onResult: (Boolean) -> Unit
+    ) {
+        if (activeTool != FlipaClipTool.BRUSH || detectCurrentEditorMode() != "Studio") { onResult(false); return }
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val baseline = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline)) { onResult(false); return }
+        val baselineBrush = profile.resolve(FlipaClipControlRole.BRUSH, baseline)?.descriptor
+            ?: run { onResult(false); return }
+        val progressAction = 0x01020001
+        fun fail() { isCancelled = true; onResult(false) }
+        fun applyFromOpenPanel() {
+            val before = refreshUiCatalog()
+            val slider = FlipaClipBrushPropertyMatcher.findSlider(before, property)
+            val value = slider?.let { FlipaClipBrushPropertyMatcher.validatedValue(it, requestedValue) }
+            if (slider == null || value == null || progressAction !in slider.actionIds ||
+                !performBrushProgressAction(slider.key, property, value)) { fail(); return }
+            handler.postDelayed({
+                val after = refreshUiCatalog()
+                if (!FlipaClipBrushPropertyMatcher.hasAppliedValue(before, after, property, value)) {
+                    fail(); return@postDelayed
+                }
+                if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
+                handler.postDelayed({
+                    val closed = refreshUiCatalog()
+                    val restored = profile.resolve(FlipaClipControlRole.BRUSH, closed)?.descriptor
+                    val sliderGone = FlipaClipBrushPropertyMatcher.findSlider(closed, property) == null
+                    val baselineRestored = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) && restored != null &&
+                        restored.key == baselineBrush.key && restored.bounds == baselineBrush.bounds &&
+                        restored.actionIds == baselineBrush.actionIds
+                    onResult(sliderGone && baselineRestored && detectCurrentEditorMode() == "Studio")
+                }, delayMs)
+            }, delayMs)
+        }
+        // FlipaClip's tool-options workflow is a double tap; close with the same parent.
+        if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { onResult(false); return }
+        handler.postDelayed({
+            if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
+            handler.postDelayed({ applyFromOpenPanel() }, delayMs)
+        }, 130L)
+    }
+
+    /** Re-resolves slider identity, hierarchy and bounds before ACTION_SET_PROGRESS. */
+    private fun performBrushProgressAction(
+        controlKey: String, property: FlipaClipBrushPropertyMatcher.Property, value: Float
+    ): Boolean {
+        val snapshot = refreshUiCatalog()
+        val descriptor = FlipaClipBrushPropertyMatcher.findSlider(snapshot, property) ?: return false
+        if (descriptor.key != controlKey || FlipaClipBrushPropertyMatcher.validatedValue(descriptor, value) == null) return false
+        val path = descriptor.hierarchyPath.split("/")
+        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        var node = roots.getOrNull(windowIndex) ?: return false
+        for (part in path.drop(1)) node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser || !node.isEnabled ||
+            node.actionList.none { it.id == 0x01020001 }) return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
+            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom) return false
+        val args = android.os.Bundle().apply {
+            putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value)
+        }
+        return node.performAction(0x01020001, args)
+    }
+
+    /**
+     * Changes color only through a verified accessibility sequence:
+     * open picker -> observe picker -> select unique named swatch -> verify selection
+     * -> observe automatic dismissal or close via the semantic Color control ->
+     * verify the original Color and Brush controls have returned.
+     */
+    private fun selectColorLive(role: ColorRole, delayMs: Long, onResult: (Boolean) -> Unit) {
+        if (detectCurrentEditorMode() != "Studio") { onResult(false); return }
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val baseline = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline) ||
+            FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(baseline)
+        ) { onResult(false); return }
+        val baselineColor = profile.resolve(FlipaClipControlRole.COLOR, baseline)?.descriptor
+        val baselineBrush = profile.resolve(FlipaClipControlRole.BRUSH, baseline)?.descriptor
+        if (baselineColor == null || baselineBrush == null) { onResult(false); return }
+
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in baselineColor.actionIds || !performDetectedAction(baselineColor.key, click)) {
+            onResult(false); return
+        }
+        handler.postDelayed({
+            val opened = refreshUiCatalog()
+            if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(opened)) {
+                onResult(false); return@postDelayed
+            }
+            val swatch = FlipaClipPaletteColorMatcher.findSwatch(opened, role)
+            if (swatch == null || !performDetectedAction(swatch.key, click)) {
+                onResult(false); return@postDelayed
+            }
+            handler.postDelayed({
+                val afterSelection = refreshUiCatalog()
+                if (!FlipaClipPaletteColorMatcher.isSelected(afterSelection, role)) {
+                    onResult(false); return@postDelayed
+                }
+                if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(afterSelection)) {
+                    onResult(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+                        baseline, afterSelection
+                    ))
+                    return@postDelayed
+                }
+
+                val closeControl = profile.resolve(FlipaClipControlRole.COLOR, afterSelection)?.descriptor
+                if (closeControl == null || click !in closeControl.actionIds ||
+                    !performDetectedAction(closeControl.key, click)
+                ) { onResult(false); return@postDelayed }
+                handler.postDelayed({
+                    val closed = refreshUiCatalog()
+                    onResult(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
+                        baseline, closed
+                    ))
+                }, delayMs.coerceAtLeast(120L))
+            }, 180L)
+        }, delayMs.coerceAtLeast(180L))
+    }
+
+    private fun selectStudioLayerLive(layerIndex: Int, onResult: (Boolean) -> Unit) {
+        if (detectCurrentEditorMode() != "Studio") { onResult(false); return }
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
+        val row = FlipaClipLayerRowMatcher.findLayer(snapshot, layerIndex)
+        if (row == null) { onResult(false); return }
+        if (FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot, layerIndex)) { onResult(true); return }
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in row.actionIds || !performDetectedAction(row.key, click)) { onResult(false); return }
+        handler.postDelayed({
+            val after = refreshUiCatalog()
+            val selected = FlipaClipLayerRowMatcher.hasOnlySelectedLayer(after, layerIndex) &&
+                detectCurrentEditorMode() == "Studio"
+            onResult(selected)
+        }, configSafeDelay())
+    }
+
+    private fun configSafeDelay(): Long = 420L
+
+    private fun isFreshStudioSession(): Boolean {
+        val snapshot = refreshUiCatalog()
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return false
+        val now = System.currentTimeMillis()
+        val shotAt = latestScreenshotCapturedAtEpochMs
+        val fresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        return FlipaClipEditorModeDetector.detect(
+            snapshot, if (fresh) latestVisualTextDetections else emptyList(),
+            metrics.widthPixels, metrics.heightPixels,
+            if (fresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
+            if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
+        ) == "Studio"
+    }
+
+    private fun tapPoint(
+        point: PointF,
+        onDone: () -> Unit,
+        onCancelled: () -> Unit,
+        onRejected: () -> Unit
+    ) {
+        val path = Path().apply { moveTo(point.x, point.y) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 55L)).build()
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = onDone()
+            override fun onCancelled(gestureDescription: GestureDescription?) = onCancelled()
+        }, null)
+        if (!accepted) onRejected()
+    }
+
+    private fun mapPoint(norm: PointF, rect: RectF): PointF = PointF(
+        rect.left + norm.x.coerceIn(0f, 1f) * rect.width(),
+        rect.top + norm.y.coerceIn(0f, 1f) * rect.height()
+    )
+}

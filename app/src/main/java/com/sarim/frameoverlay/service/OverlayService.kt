@@ -1,0 +1,360 @@
+package com.sarim.frameoverlay.service
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.graphics.PointF
+import android.graphics.RectF
+import android.os.Build
+import android.os.IBinder
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.sarim.frameoverlay.model.FlipaClipUiTargets
+import com.sarim.frameoverlay.parser.FrameLoader
+import kotlin.math.roundToInt
+
+class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
+
+    companion object {
+        private const val CHANNEL_ID = "frame_overlay_channel"
+        private const val NOTIFICATION_ID = 101
+        private const val PREFS_NAME = "flipaclip_calibration_prefs"
+        @Volatile var isRunning: Boolean = false
+            private set
+    }
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var panelView: ComposeView
+    private lateinit var panelParams: WindowManager.LayoutParams
+    private lateinit var guideView: ComposeView
+    private lateinit var guideParams: WindowManager.LayoutParams
+
+    private var isCalibrating by mutableStateOf(false)
+    private var isDrawing by mutableStateOf(false)
+    private var isPaused by mutableStateOf(false)
+    private var currentFrame by mutableIntStateOf(0)
+    private var totalFrames by mutableIntStateOf(0)
+    private var statusTag by mutableStateOf("")
+
+    private lateinit var baseTargets: FlipaClipUiTargets
+    private var boxLeft by mutableFloatStateOf(0f)
+    private var boxTop by mutableFloatStateOf(0f)
+    private var boxWidth by mutableFloatStateOf(0f)
+    private var boxHeight by mutableFloatStateOf(0f)
+    private var nextBtnX by mutableFloatStateOf(0f)
+    private var nextBtnY by mutableFloatStateOf(0f)
+    private var brushX by mutableFloatStateOf(0f)
+    private var brushY by mutableFloatStateOf(0f)
+    private var bucketX by mutableFloatStateOf(0f)
+    private var bucketY by mutableFloatStateOf(0f)
+    private var copyX by mutableFloatStateOf(0f)
+    private var copyY by mutableFloatStateOf(0f)
+    private var pasteX by mutableFloatStateOf(0f)
+    private var pasteY by mutableFloatStateOf(0f)
+    private var layerX by mutableFloatStateOf(0f)
+    private var layerY by mutableFloatStateOf(0f)
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        isRunning = true
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        initScreenTargets()
+        startAsForeground()
+        attachGuideOverlay()
+        attachControlPanel()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun initScreenTargets() {
+        val metrics = DisplayMetrics()
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        baseTargets = FlipaClipUiTargets.defaultForScreen(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        boxLeft = prefs.getFloat("boxLeft", baseTargets.canvasRect.left)
+        boxTop = prefs.getFloat("boxTop", baseTargets.canvasRect.top)
+        boxWidth = prefs.getFloat("boxWidth", baseTargets.canvasRect.width())
+        boxHeight = prefs.getFloat("boxHeight", baseTargets.canvasRect.height())
+        nextBtnX = prefs.getFloat("nextBtnX", baseTargets.nextFramePlus.x)
+        nextBtnY = prefs.getFloat("nextBtnY", baseTargets.nextFramePlus.y)
+        brushX = prefs.getFloat("brushX", baseTargets.brushTool.x)
+        brushY = prefs.getFloat("brushY", baseTargets.brushTool.y)
+        bucketX = prefs.getFloat("bucketX", baseTargets.bucketTool.x)
+        bucketY = prefs.getFloat("bucketY", baseTargets.bucketTool.y)
+        copyX = prefs.getFloat("copyX", baseTargets.copyButton.x)
+        copyY = prefs.getFloat("copyY", baseTargets.copyButton.y)
+        pasteX = prefs.getFloat("pasteX", baseTargets.pasteButton.x)
+        pasteY = prefs.getFloat("pasteY", baseTargets.pasteButton.y)
+        layerX = prefs.getFloat("layerX", baseTargets.layerButton.x)
+        layerY = prefs.getFloat("layerY", baseTargets.layerButton.y)
+    }
+
+    private fun saveCalibration() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putFloat("boxLeft", boxLeft).putFloat("boxTop", boxTop)
+            .putFloat("boxWidth", boxWidth).putFloat("boxHeight", boxHeight)
+            .putFloat("nextBtnX", nextBtnX).putFloat("nextBtnY", nextBtnY)
+            .putFloat("brushX", brushX).putFloat("brushY", brushY)
+            .putFloat("bucketX", bucketX).putFloat("bucketY", bucketY)
+            .putFloat("copyX", copyX).putFloat("copyY", copyY)
+            .putFloat("pasteX", pasteX).putFloat("pasteY", pasteY)
+            .putFloat("layerX", layerX).putFloat("layerY", layerY)
+            .apply()
+    }
+
+    private fun startAsForeground() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Frame Overlay Service", NotificationManager.IMPORTANCE_LOW))
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("FrameOverlayDrawer Active")
+            .setContentText("Ready to draw on FlipaClip")
+            .setSmallIcon(android.R.drawable.ic_menu_edit)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun attachGuideOverlay() {
+        guideParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        guideView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@OverlayService); setViewTreeSavedStateRegistryOwner(this@OverlayService)
+            setContent { CalibrationOverlay() }
+        }
+        windowManager.addView(guideView, guideParams)
+    }
+
+    private fun attachControlPanel() {
+        panelParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 120; y = 48 }
+        panelView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@OverlayService); setViewTreeSavedStateRegistryOwner(this@OverlayService)
+            setContent { FloatingControlBar() }
+        }
+        windowManager.addView(panelView, panelParams)
+    }
+
+    private fun setGuidePassthrough(passthrough: Boolean) {
+        guideParams.flags = if (passthrough) guideParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else guideParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        windowManager.updateViewLayout(guideView, guideParams)
+    }
+
+    private fun toggleDrawing() {
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            Toast.makeText(this, "Enable FrameOverlay Auto-Drawer in Accessibility Settings first", Toast.LENGTH_LONG).show(); return
+        }
+        if (isDrawing) {
+            service.cancelDrawing()
+            isDrawing = false
+            isPaused = false
+            statusTag = ""
+            return
+        }
+        if (isCalibrating) { saveCalibration(); isCalibrating = false; setGuidePassthrough(true) }
+        isDrawing = true
+        isPaused = false
+
+        val project = FrameLoader.currentProject
+        val updatedTargets = baseTargets.copy(
+            canvasRect = RectF(boxLeft, boxTop, boxLeft + boxWidth, boxTop + boxHeight),
+            nextFramePlus = PointF(nextBtnX, nextBtnY),
+            brushTool = PointF(brushX, brushY),
+            bucketTool = PointF(bucketX, bucketY),
+            copyButton = PointF(copyX, copyY),
+            pasteButton = PointF(pasteX, pasteY),
+            layerButton = PointF(layerX, layerY)
+        )
+        service.drawFrames(
+            frames = project.frames, targets = updatedTargets, config = FrameLoader.drawConfig,
+            onProgress = { idx, total, sceneTitle, phase -> currentFrame = idx + 1; totalFrames = total; statusTag = phase },
+            onFinished = {
+                isDrawing = false
+                isPaused = false
+                val results = AutoDrawAccessibilityService.latestFrameExecutionResults
+                val completed = results.count { it.actionOutcome == FlipaClipFrameActionOutcome.GESTURE_COMPLETED }
+                val unverified = results.count {
+                    it.postDrawVisualVerificationState == FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED
+                }
+                val failure = AutoDrawAccessibilityService.latestExecutionFailureReason
+                statusTag = when {
+                    failure != null && completed > 0 -> "Stopped after " + completed + ": " + failure.take(56)
+                    failure != null -> "Blocked: " + failure.take(72)
+                    completed > 0 -> "Sent " + completed + " gestures; " + unverified + " need visual review"
+                    else -> "No drawing actions completed"
+                }
+            }
+        )
+    }
+
+    private fun togglePauseResume() {
+        val service = AutoDrawAccessibilityService.instance ?: return
+        if (!isDrawing) return
+        if (isPaused) {
+            if (service.resumeDrawing()) {
+                isPaused = false
+                statusTag = "Continuing"
+            }
+        } else if (service.pauseDrawing()) {
+            isPaused = true
+            statusTag = "Paused"
+        }
+    }
+
+    @Composable
+    private fun FloatingControlBar() {
+        MaterialTheme {
+            Surface(
+                shape = RoundedCornerShape(24.dp), color = Color(0xEA181C24), tonalElevation = 6.dp,
+                modifier = Modifier.pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        panelParams.x += dragAmount.x.roundToInt(); panelParams.y += dragAmount.y.roundToInt()
+                        windowManager.updateViewLayout(panelView, panelParams)
+                    }
+                }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    IconButton(onClick = { toggleDrawing() }) {
+                        Icon(if (isDrawing) Icons.Default.Stop else Icons.Default.PlayArrow, null, tint = if (isDrawing) Color(0xFFFF6B6B) else Color(0xFF4ADE80))
+                    }
+                    if (isDrawing) {
+                        IconButton(onClick = { togglePauseResume() }) {
+                            Icon(
+                                if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                if (isPaused) "Continue drawing" else "Pause drawing",
+                                tint = if (isPaused) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+                            )
+                        }
+                    }
+                    IconButton(onClick = {
+                        if (!isDrawing) { if (isCalibrating) saveCalibration(); isCalibrating = !isCalibrating; setGuidePassthrough(!isCalibrating) }
+                    }) {
+                        Icon(Icons.Default.CropFree, null, tint = if (isCalibrating) Color(0xFF60A5FA) else Color.White)
+                    }
+                    val label = if (isDrawing && totalFrames > 0) {
+                        "$currentFrame/$totalFrames (${if (isPaused) "Paused" else statusTag})"
+                    } else "${FrameLoader.currentProject.frames.size}f @${FrameLoader.currentProject.fps}"
+                    Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                    IconButton(onClick = { stopSelf() }) { Icon(Icons.Default.Close, null, tint = Color(0xFF9CA3AF)) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CalibrationOverlay() {
+        if (!isCalibrating) return
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(Color(0x333B82F6), Offset(boxLeft, boxTop), Size(boxWidth, boxHeight))
+                drawRect(Color(0xFF60A5FA), Offset(boxLeft, boxTop), Size(boxWidth, boxHeight), style = Stroke(width = 4f))
+            }
+            Surface(color = Color(0xCC111827), shape = RoundedCornerShape(12.dp), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp)) {
+                Text("B=Brush · F=Bucket · L=Layer · +=Next · C=Copy · P=Paste", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+            PinHandle(boxLeft, boxTop, Color(0xFF3B82F6), "") { dx, dy -> boxLeft += dx; boxTop += dy }
+            PinHandle(boxLeft + boxWidth, boxTop + boxHeight, Color(0xFF10B981), "") { dx, dy -> boxWidth = (boxWidth + dx).coerceAtLeast(160f); boxHeight = (boxHeight + dy).coerceAtLeast(160f) }
+            PinHandle(brushX, brushY, Color(0xFFEC4899), "B") { dx, dy -> brushX += dx; brushY += dy }
+            PinHandle(bucketX, bucketY, Color(0xFF8B5CF6), "F") { dx, dy -> bucketX += dx; bucketY += dy }
+            PinHandle(nextBtnX, nextBtnY, Color(0xFFF59E0B), "+") { dx, dy -> nextBtnX += dx; nextBtnY += dy }
+            PinHandle(copyX, copyY, Color(0xFF06B6D4), "C") { dx, dy -> copyX += dx; copyY += dy }
+            PinHandle(pasteX, pasteY, Color(0xFF14B8A6), "P") { dx, dy -> pasteX += dx; pasteY += dy }
+            PinHandle(layerX, layerY, Color(0xFF6366F1), "L") { dx, dy -> layerX += dx; layerY += dy }
+        }
+    }
+
+    @Composable
+    private fun PinHandle(x: Float, y: Float, color: Color, label: String, onDrag: (Float, Float) -> Unit) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .offset { IntOffset((x - 18f).roundToInt(), (y - 18f).roundToInt()) }
+                .size(36.dp).background(color, CircleShape).border(2.dp, Color.White, CircleShape)
+                .pointerInput(Unit) { detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) } }
+        ) { if (label.isNotEmpty()) Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall) }
+    }
+
+    override fun onDestroy() {
+        saveCalibration(); isRunning = false
+        AutoDrawAccessibilityService.instance?.cancelDrawing()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        runCatching { windowManager.removeView(panelView) }; runCatching { windowManager.removeView(guideView) }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
