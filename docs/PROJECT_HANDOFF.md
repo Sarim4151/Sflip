@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `4918799aa69ea37dd5387765c4e6fbb272a077e3` (run #71 succeeded; 1,170 tests across 290 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `42f8e8320f782b8c05aecf02278d52cc0dca22ec` (run #96 succeeded; 1,209 tests across 295 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -18,7 +18,7 @@
 
 ## Product intent
 
-Sflip is an Android-first, local-first 2D drawing, animation and motion-graphics studio. Its native editor is the primary creation environment; AI/script tools, asset discovery and FlipaClip automation are optional enhancements. FlipaClip must not be required to edit or export a Sflip project.
+Sflip is an Android-first, local-first **2D animation studio only**. Its focus is character, object and environment animation through frame-by-frame drawing and skeletal/mesh workflows. Do not expand the product into a motion-graphics studio or prioritize title cards, kinetic typography, infographics, templates or generic animated graphic compositions. FlipaClip is an optional companion; it must not be required to edit or export a Sflip project.
 
 The user values genuinely appealing anime-quality artwork, expressive faces/hair/clothing, organic linework and natural motion. Do not present polygon/straight-line placeholders as finished art. Support real frame-by-frame drawing and animation plus rig/mesh workflows where available. Preserve temporal character/style consistency. Do not use copyrighted sounds.
 
@@ -352,3 +352,15 @@ After each cohesive source commit:
 - A newer lightweight candidate was verified directly from its Hugging Face model repository: KittenTTS 2 Nano English ONNX is 17.36 MB int8 or 8.83 MB int4. Its English voice pack is 5.22 MB; English CMU lexicon is 3.42 MB; BART G2P model is about 3.01 MB, plus small config/vocab assets. Practical complete English package is roughly 29 MB int8 or 20.5 MB int4.
 - KittenTTS 2 Nano is CPU/ONNX-first and has a Python package implementation; it does not have the same direct MediaPipe Android TextToSpeech integration. The English G2P fallback currently loads a small BART model through PyTorch/Transformers, so a native Android port needs additional frontend/runtime work.
 - Its published metrics compare int8/int4 quantization to its own FP32 model, not subjective naturalness against Kokoro. Keep Kokoro as the primary Android implementation because its official MediaPipe Android integration is already in place and natural voice quality is the priority. Keep KittenTTS 2 Nano as the small-footprint challenger if Kokoro proves too heavy or slow on CMF Phone 1; don't switch based on file size alone.
+
+
+## Verified continuation — 2026-12-02 (Run #96)
+
+- Current `main` HEAD: `42f8e8320f782b8c05aecf02278d52cc0dca22ec` — “Guard Kokoro voice audition state and record smaller TTS candidate”.
+- Run #96: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46841594847) completed successfully. Build, test, debug APK upload and test-report upload steps all succeeded.
+- Complete XML report: **1,209 tests / 295 suites / 0 failures / 0 errors / 0 skipped**.
+- Debug APK and test-report artifacts were both uploaded. Do not inspect or report APK size.
+- Kokoro voice selection now invalidates audition and generated narration previews when the selected voice changes; engine reload invalidates prior audio and stops playback. Loading is guarded against concurrent synthesis/audition, and voice/model controls are disabled during incompatible operations.
+- These changes are CI-verified only. Actual Kokoro sound quality, initialization, memory, thermal behavior and offline synthesis still require installation/testing on the CMF Phone 1.
+- KittenTTS 2 Nano is documented as a smaller challenger (~20.5–29 MB complete English asset set); it is not selected over Kokoro without comparative listening and Android integration evidence.
+- FlipaClip gesture calibration and live UI verification remain paused until the user's screen recording arrives. Do not guess gesture coordinates or implement the threshold hold-drag without that evidence.

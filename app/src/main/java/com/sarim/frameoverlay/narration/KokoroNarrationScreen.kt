@@ -143,13 +143,13 @@ fun KokoroNarrationScreen(
                     FilterChip(
                         selected = variant == KokoroModelVariant.GPU,
                         onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning) variant = KokoroModelVariant.GPU },
-                        enabled = !isSynthesizing && !isAuditioning,
+                        enabled = !isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning,
                         label = { Text("GPU") }
                     )
                     FilterChip(
                         selected = variant == KokoroModelVariant.CPU,
                         onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning) variant = KokoroModelVariant.CPU },
-                        enabled = !isSynthesizing && !isAuditioning,
+                        enabled = !isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning,
                         label = { Text("CPU fallback") }
                     )
                 }
@@ -198,11 +198,22 @@ fun KokoroNarrationScreen(
                 Text("2. Load and choose narrator", style = MaterialTheme.typography.titleMedium)
                 Text("Loading initializes the local inference engine. Keep one voice selected for consistent narration throughout a project.")
                 Button(
-                    enabled = modelFile != null && !isLoadingEngine && !isDownloading,
+                    enabled = modelFile != null && !isLoadingEngine && !isDownloading && !isSynthesizing && !isAuditioning,
                     onClick = {
                         val file = modelFile ?: return@Button
                         scope.launch {
                             isLoadingEngine = true
+                            player.stop()
+                            isPlaying = false
+                            voiceAuditionFile = null
+                            previewFile = null
+                            previewDuration = null
+                            wordTimings = emptyList()
+                            audioSampleRateHz = 0
+                            audioSampleCount = 0L
+                            alignedWordFrames = emptyList()
+                            frameAlignmentError = null
+                            onNarrationReady(null)
                             errorMessage = null
                             runCatching {
                                 withContext(Dispatchers.Default) { engine.initialize(file, variant) }
@@ -230,15 +241,30 @@ fun KokoroNarrationScreen(
                         voices.forEach { voice ->
                             FilterChip(
                                 selected = selectedVoiceId == voice.voiceId,
-                                onClick = { selectedVoiceId = voice.voiceId; voiceAuditionFile = null; player.stop(); isPlaying = false },
-                                enabled = !isSynthesizing && !isAuditioning,
+                                onClick = {
+                                    if (selectedVoiceId != voice.voiceId) {
+                                        selectedVoiceId = voice.voiceId
+                                        voiceAuditionFile = null
+                                        previewFile = null
+                                        previewDuration = null
+                                        wordTimings = emptyList()
+                                        audioSampleRateHz = 0
+                                        audioSampleCount = 0L
+                                        alignedWordFrames = emptyList()
+                                        frameAlignmentError = null
+                                        player.stop()
+                                        isPlaying = false
+                                        onNarrationReady(null)
+                                    }
+                                },
+                                enabled = !isLoadingEngine && !isSynthesizing && !isAuditioning,
                                 label = { Text(voice.displayName.ifBlank { voice.voiceId }) }
                             )
                         }
                     }
                     Text("Selected voice ID: $selectedVoiceId", style = MaterialTheme.typography.bodySmall)
                     Button(
-                        enabled = voices.isNotEmpty() && !isAuditioning && !isSynthesizing,
+                        enabled = voices.isNotEmpty() && !isLoadingEngine && !isAuditioning && !isSynthesizing,
                         onClick = {
                             val voiceId = selectedVoiceId
                             scope.launch {
@@ -314,7 +340,7 @@ fun KokoroNarrationScreen(
                 )
                 Text("Review the wording before synthesis. This screen uses the Studio script as its starting text; it does not invent narration.", style = MaterialTheme.typography.bodySmall)
                 Button(
-                    enabled = voices.isNotEmpty() && narrationText.isNotBlank() && !isSynthesizing && !isAuditioning,
+                    enabled = voices.isNotEmpty() && narrationText.isNotBlank() && !isLoadingEngine && !isSynthesizing && !isAuditioning,
                     onClick = {
                         scope.launch {
                             isSynthesizing = true
