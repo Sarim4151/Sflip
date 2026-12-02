@@ -112,7 +112,7 @@ jobs:
               descendants = list(node.iter("node"))
               labels = " ".join((child.attrib.get("text", "") + " " + child.attrib.get("content-desc", "")).lower() for child in descendants)
               bounds = node.attrib.get("bounds", "")
-              match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+              match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
               if "narration" in labels and match:
                   x1, y1, x2, y2 = map(int, match.groups())
                   print((x1 + x2) // 2, (y1 + y2) // 2)
@@ -177,11 +177,8 @@ jobs:
             ${{ runner.temp }}/sflip-home.png
             ${{ runner.temp }}/sflip-home.xml
             ${{ runner.temp }}/sflip-narration.png
-            ${{ runner.temp }}/sflip-narration.xml
-            ${{ runner.temp }}/sflip-uiautomator.txt
             ${{ runner.temp }}/sflip-narration-tab-coordinates.txt
             ${{ runner.temp }}/sflip-navigation-debug.log
             ${{ runner.temp }}/sflip-navigation-logcat.txt
-            ${{ runner.temp }}/sflip-narration.xml
           if-no-files-found: warn
           retention-days: 7
