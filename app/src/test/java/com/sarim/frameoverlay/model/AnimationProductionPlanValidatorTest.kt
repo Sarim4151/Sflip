@@ -174,8 +174,8 @@ class AnimationProductionPlanValidatorTest {
             cels = listOf(original.cels.single().copy(endFrameExclusive = 49)),
             actions = listOf(
                 original.actions.first().copy(
-                    endFrameExclusive = 25,
-                    keyPoses = listOf(AnimationKeyPosePlan(25, "Outside action")),
+                    endFrameExclusive = 49,
+                    keyPoses = listOf(AnimationKeyPosePlan(49, "Outside action")),
                 ),
             ),
         )

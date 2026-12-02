@@ -709,3 +709,14 @@ All standing Sflip restrictions remain unchanged: only `Sarim4151/Sflip` on `mai
 4. Connect original artwork generation and Reference Library + Animation Knowledge to both adapters, then add semantic visual QA and cross-route golden projects.
 
 The new source commit must complete CI #142 before any further source commit. Inspect full XML reports, APK/test artifacts, emulator screenshots/navigation/logcat and every cleanup step. Preserve all standing Sflip constraints.
+
+---
+
+## CI #142 correction — shared plan validator test assertion
+
+- CI #142 run 46914400857 for commit 42a750c395cfd68f19cba1646ca774cf98f891e7 failed in Gradle verify/build due one test assertion error; this was not a Kotlin compilation failure.
+- Full XML report: 302 suites, 1,252 tests, 1 failure, 0 errors, 0 skipped.
+- The sole failure was AnimationProductionPlanValidatorTest.rejectsOutOfRangeCelActionAndKeyPoseFrames. The test expected ACTION_OUTSIDE_SCENE but used action endFrameExclusive=25 while its scene ended at frame 48.
+- Corrected the test action end and key-pose frame to 49. This now exercises the intended out-of-timeline action, scene/shot boundary violation and key pose outside its action.
+- Test reports were uploaded and inspected. APK upload was skipped because Gradle failed; emulator setup and smoke were skipped. No emulator or APK evidence exists for CI #142.
+- The correction commit must complete CI #143. Inspect the full XML, APK artifact, emulator screenshots/navigation/logcat and cleanup before another source commit.
