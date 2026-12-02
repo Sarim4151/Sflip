@@ -40,7 +40,16 @@ data class FlipaClipControlDescriptor(
     val password: Boolean,
     val multiline: Boolean,
     val actionIds: List<Int>,
-    val actionLabels: List<String>
+    val actionLabels: List<String>,
+    /** Live Android RangeInfo for sliders; null when the node exposes no numeric range. */
+    val rangeInfo: FlipaClipRangeInfo? = null
+)
+
+data class FlipaClipRangeInfo(
+    val type: Int,
+    val min: Float,
+    val max: Float,
+    val current: Float
 )
 
 data class IntRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -161,7 +170,10 @@ object FlipaClipUiCatalog {
                         password = node.isPassword,
                         multiline = node.isMultiLine,
                         actionIds = node.actionList.map { it.id }.distinct(),
-                        actionLabels = actionLabels
+                        actionLabels = actionLabels,
+                        rangeInfo = node.rangeInfo?.let { range ->
+                            FlipaClipRangeInfo(range.type, range.min, range.max, range.current)
+                        }
                     )
                 }
             }

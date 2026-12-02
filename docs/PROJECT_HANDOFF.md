@@ -229,3 +229,11 @@ After each cohesive source commit:
 - Root cause: the positive Add Frame test fixture started with frames 1 and 2 already present but expected frame 2 to be the newly added sequential frame. The production matcher correctly rejected that contradictory state.
 - Correction: make the positive fixture start with only selected frame 1, then assert that Add Frame produces and selects frame 2. Negative fixtures remain unchanged. This is a test-only correction; no production matcher relaxation is intended.
 - The correction is awaiting a fresh full CI run. Do not proceed with additional source changes until the combined build and all tests pass. No live FlipaClip device validation is claimed.
+
+
+## Brush slider discovery groundwork (2026-12-02)
+- Run #80 for commit `d563beaaa2c56102eb496817a9dfdbdd2115d9f4` completed successfully: combined build and artifact uploads passed; parsed reports show **1,181 tests across 290 suites, zero failures, zero errors and zero skipped**.
+- Added numeric range metadata to the read-only FlipaClip accessibility catalog and a strict brush-property matcher for Stabilizer, Thickness/Brush Size and Brush Opacity. It requires fresh FlipaClip origin, unique enabled brush-property control, `ACTION_SET_PROGRESS`, finite valid range metadata and in-range requested values.
+- This increment is discovery/validation groundwork only. It does not change slider values and does not claim Brush settings automation is complete. Next: wire a bounded `ACTION_SET_PROGRESS` executor that snapshots before/after and verifies the actual value changed to the requested target, then add bucket-specific setting support. Keep all settings fail-closed when labels/ranges/actions are missing.
+- Run #79's stale failed-test note remains historical; the fixture correction in Run #80 fixed it. The correction commit is now verified.
+- Duplicate-cel and exposure-stretch planner operations remain planning-only; do not map them to generic Copy/Paste or Add Frame without operation-specific postcondition evidence. No live FlipaClip device validation has occurred.

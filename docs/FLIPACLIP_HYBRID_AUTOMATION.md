@@ -86,3 +86,10 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Next Frame navigation requires a changed selected-frame identity while the numbered frame inventory remains unchanged. Focus-only state is rejected.
 - Paste continues to require a timeline signature change; it does not yet prove that the expected artwork pixels were pasted.
 - If FlipaClip does not expose numbered frame/cel labels and selected/checked state in its accessibility tree, these operations intentionally fail closed. The matcher is unit-tested but still needs a live-device check against the installed FlipaClip version.
+
+
+## Numeric Brush property discovery (2026-12-02)
+- The accessibility catalog now preserves Android slider range metadata (type, minimum, maximum and current value) when FlipaClip exposes it.
+- Added a read-only matcher for exact Stabilizer, Thickness/Brush Size and Brush Opacity labels. It requires a fresh FlipaClip snapshot, a unique enabled brush-property control, the Android `ACTION_SET_PROGRESS` action and a valid numeric range.
+- Requested values are rejected if non-finite or outside the live slider range. The matcher does not tap, drag or change values.
+- This is groundwork only. The automation does not yet open the Brush panel, set a slider or verify a changed value. Do not treat slider discovery as completed brush configuration; executor wiring and a live FlipaClip test remain required.
