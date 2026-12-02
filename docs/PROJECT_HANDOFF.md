@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `fdfa11235dc0473e77ebbb6662b9622b4e85e132` (run #120 succeeded; 1,221 tests across 297 suites, zero failures/errors/skips; Android emulator launch and Narration-screen smoke test passed).  
+**Latest fully verified commit:** `3f916587611dee9c03646f74f06291202c7ede20` (CI #122 retry passed; 1,227 tests across 298 suites, zero failures/errors/skips; APK artifact verified; Android emulator launch and Narration-screen smoke test passed).  
 
 ## Read this first in a new chat
 
@@ -504,7 +504,7 @@ After each cohesive source commit:
 
 ### Next implementation sequence
 
-1. Frame/cel execution contract source is in commit `a2b7ac6`, but CI #121 failed test compilation due a duplicated timeline test method. The current follow-up removes that duplicate, preserves same-frame accessibility-node de-duplication, and fixes fill-only layer-selection ordering; CI #122 must pass before this step is considered verified. Screenshot comparison remains a later step.
+1. Frame/cel execution contract is verified by CI #122 retry: exact selected frame/layer checks, stable per-action drawing IDs, action outcomes and explicit NOT_IMPLEMENTED visual-verification state. The retry completed 1,227 tests / 298 suites with zero failures/errors/skips. Screenshot comparison remains a later step.
 2. Add a deterministic stroke geometry/timing improvement with unit tests, preserving endpoints and closed contours; do not claim this alone creates finished artwork.
 3. Build a separate reference-driven artwork input path that can accept detailed approved frame images and preserve them per cel, without loading a diffusion model on the phone. Verify supported FlipaClip import behavior before wiring automatic image insertion.
 4. Add per-cel screenshot capture/visual comparison and a review/retry workflow. OCR/icon detections remain advisory, never taps.
@@ -514,7 +514,7 @@ After each cohesive source commit:
 
 
 
-## Frame/cel execution contract implementation and CI #121 correction — awaiting CI #122 (2026-12-02)
+## Frame/cel execution contract implementation — verified by CI #122 retry (2026-12-02)
 
 - CI #120 verified docs commit `fdfa11235dc0473e77ebbb6662b9622b4e85e132`: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**, emulator launch and Narration smoke succeeded, APK and smoke evidence inspected.
 - Added deterministic per-action contracts for every FlipaClip stroke and bucket fill: zero-based project frame index, expected one-based FlipaClip frame number, numbered layer index, stable drawing ID and action type. Background/foreground IDs remain distinct even when both use Layer 1.
@@ -531,5 +531,18 @@ After each cohesive source commit:
 - Run [CI #121](https://github.com/Sarim4151/Sflip/actions/runs/46869835136) for commit `a2b7ac6da52c4e13161a1f8dd0ce086b7b0cd1ab` failed at `:app:compileDebugUnitTestKotlin`: `FlipaClipTimelineStateMatcherTest.kt` declared `selectedFrameIndexRejectsDuplicateSelectedFrameNodes()` twice. This is a test-source compile error; no application-source compile error was reported.
 - The uploaded XML contains 1,080 tests across 274 suites with zero reported failures/errors/skips, but the run stopped before the complete app test/build sequence. APK upload and emulator launch were skipped; do not count this as a passing CI run.
 - Corrective source follow-up removes the duplicate import/test, tests that duplicate accessibility nodes agreeing on one frame are accepted while conflicting selected frame numbers are rejected, restores `.distinct()` in selected-frame extraction, and moves fill-only SwitchLayer steps before bucket tool selection.
-- CI #122 is the required gate for this correction. Do not proceed to curve/timing improvements until it completes successfully and the full XML report, APK and emulator smoke evidence are inspected.
+- CI #122 first attempt failed transiently when two Robolectric tests could not fetch the Maven artifact `org.robolectric:android-all-instrumented:7.0.0_r1-robolectric-r1-i7`. Rerunning only the failed job succeeded; the final retry has 1,227 tests / 298 suites / zero failures/errors/skips, a verified APK artifact, and successful emulator install/launch plus Narration navigation. The smoke logcat is empty of fatal exceptions.
+- This emulator smoke validates app launch and Narration navigation only; it does not exercise FlipaClip drawing on a physical device. The frame/layer execution contract is source- and unit-tested, not live-device certified.
+- Next implementation step: deterministic curve geometry and stroke timing that preserve open endpoints and closed contours. Do not move to reference-driven image input or visual repair until this stroke execution improvement is tested.
+
+
+
+### CI #122 final retry evidence
+
+- Run: [CI #122](https://github.com/Sarim4151/Sflip/actions/runs/46870404293), retry job `143423939046`, commit `3f916587611dee9c03646f74f06291202c7ede20`.
+- All 23 job steps completed successfully, including Gradle test/build, APK and report upload, Android emulator image installation, APK install/launch, smoke evidence upload and cleanup.
+- Complete XML report: **1,227 tests / 298 suites / 0 failures / 0 errors / 0 skipped**.
+- APK archive verified to contain `app-debug.apk`.
+- Smoke evidence inspected: `sflip-narration.png` shows the Offline English Narration screen, Kokoro-82M model card, GPU/CPU selection and Download Kokoro model action; navigation log confirms the Narration title and download action. `sflip-logcat.txt` is empty.
+- The initial attempt's two Robolectric Maven fetch failures were environmental and disappeared on retry; no code change was made between attempts.
 
