@@ -1,0 +1,111 @@
+package com.sarim.frameoverlay.service
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class FlipaClipFrameExecutionContractTest {
+    @Test
+    fun mapsProjectFrameToOneBasedFlipaClipNumberAndStableDrawingIdentity() {
+        val stroke = FlipaClipFrameExecutionContractFactory.forStroke(4, 2, 3)
+        val fill = FlipaClipFrameExecutionContractFactory.forFill(4, 2, 0)
+        val backgroundStroke = FlipaClipFrameExecutionContractFactory.forStroke(4, 1, 0, "background")
+        val foregroundStroke = FlipaClipFrameExecutionContractFactory.forStroke(4, 1, 0, "foreground")
+        assertEquals(4, stroke.projectFrameIndex)
+        assertEquals(5, stroke.expectedFrameNumber)
+        assertEquals(2, stroke.expectedLayerIndex)
+        assertEquals("frame-5-layer-2-layer-stroke-4", stroke.drawingId)
+        assertEquals(FlipaClipFrameActionType.BUCKET_FILL, fill.actionType)
+        assertFalse(stroke.drawingId == fill.drawingId)
+        assertFalse(backgroundStroke.drawingId == foregroundStroke.drawingId)
+    }
+
+    @Test
+    fun targetVerifierAcceptsOnlyTheExactFreshSelectedFrameAndLayer() {
+        val now = System.currentTimeMillis()
+        val contract = FlipaClipFrameExecutionContractFactory.forStroke(0, 1, 0)
+        assertNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, 1), now))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 2, 1), now))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, 2), now))
+    }
+
+    @Test
+    fun targetVerifierRejectsStaleMissingAndAmbiguousEvidence() {
+        val now = System.currentTimeMillis()
+        val contract = FlipaClipFrameExecutionContractFactory.forStroke(0, 1, 0)
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now - 5_000L, 1, 1), now))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, null, 1), now))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, null), now))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot(now, 1, 1, duplicateSelectedFrame = true), now))
+    }
+
+    @Test
+    fun gestureCompletionDoesNotClaimVisualVerification() {
+        val contract = FlipaClipFrameExecutionContractFactory.forStroke(2, 1, 0)
+        val result = FlipaClipFrameExecutionResult(
+            contract,
+            FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+            FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED,
+            "Gesture callback completed; rendered pixels were not compared."
+        )
+        assertEquals(FlipaClipFrameActionOutcome.GESTURE_COMPLETED, result.actionOutcome)
+        assertEquals(FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED, result.postDrawVisualVerificationState)
+    }
+
+    private fun snapshot(
+        capturedAt: Long,
+        selectedFrame: Int?,
+        selectedLayer: Int?,
+        duplicateSelectedFrame: Boolean = false
+    ): FlipaClipUiSnapshot {
+        val controls = mutableListOf<FlipaClipControlDescriptor>()
+        if (selectedFrame != null) {
+            controls += control("Frame " + selectedFrame, FlipaClipControlKind.FRAME_NAVIGATION, true, "frame-" + selectedFrame)
+            if (duplicateSelectedFrame) {
+                controls += control("Frame " + selectedFrame, FlipaClipControlKind.FRAME_NAVIGATION, true, "frame-duplicate")
+            }
+        }
+        if (selectedLayer != null) {
+            controls += control("Layer " + selectedLayer, FlipaClipControlKind.UNKNOWN, true, "layer-" + selectedLayer)
+        }
+        val otherLayer = if (selectedLayer == 1) 2 else 1
+        controls += control("Layer " + otherLayer, FlipaClipControlKind.UNKNOWN, false, "layer-" + otherLayer)
+        return FlipaClipUiSnapshot(
+            capturedAtEpochMs = capturedAt,
+            packageName = FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE,
+            controls = controls,
+            visitedNodeCount = controls.size,
+            truncated = false
+        )
+    }
+
+    private fun control(label: String, kind: FlipaClipControlKind, selected: Boolean, key: String) =
+        FlipaClipControlDescriptor(
+            key = key,
+            label = label,
+            resourceId = null,
+            className = "android.widget.Button",
+            packageName = FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE,
+            hierarchyPath = "window[0]/" + key,
+            kind = kind,
+            bounds = IntRect(0, 0, 80, 40),
+            clickable = true,
+            longClickable = false,
+            checkable = true,
+            checked = selected,
+            scrollable = false,
+            enabled = true,
+            focusable = false,
+            focused = false,
+            selected = selected,
+            editable = false,
+            contextClickable = false,
+            dismissable = false,
+            password = false,
+            multiline = false,
+            actionIds = emptyList(),
+            actionLabels = emptyList()
+        )
+}

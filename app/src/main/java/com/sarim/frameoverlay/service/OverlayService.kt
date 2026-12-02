@@ -241,7 +241,22 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         service.drawFrames(
             frames = project.frames, targets = updatedTargets, config = FrameLoader.drawConfig,
             onProgress = { idx, total, sceneTitle, phase -> currentFrame = idx + 1; totalFrames = total; statusTag = phase },
-            onFinished = { isDrawing = false; isPaused = false; statusTag = "Done" }
+            onFinished = {
+                isDrawing = false
+                isPaused = false
+                val results = AutoDrawAccessibilityService.latestFrameExecutionResults
+                val completed = results.count { it.actionOutcome == FlipaClipFrameActionOutcome.GESTURE_COMPLETED }
+                val unverified = results.count {
+                    it.postDrawVisualVerificationState == FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED
+                }
+                val failure = AutoDrawAccessibilityService.latestExecutionFailureReason
+                statusTag = when {
+                    failure != null && completed > 0 -> "Stopped after " + completed + ": " + failure.take(56)
+                    failure != null -> "Blocked: " + failure.take(72)
+                    completed > 0 -> "Sent " + completed + " gestures; " + unverified + " need visual review"
+                    else -> "No drawing actions completed"
+                }
+            }
         )
     }
 

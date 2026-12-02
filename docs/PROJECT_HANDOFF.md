@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `282af7093e3f9faad6ccf8e5b2db8338fe9f457a` (run #116 succeeded; 1,221 tests across 297 suites, zero failures/errors/skips; Android emulator launch and Narration-screen smoke test passed).  
+**Latest fully verified commit:** `fdfa11235dc0473e77ebbb6662b9622b4e85e132` (run #120 succeeded; 1,221 tests across 297 suites, zero failures/errors/skips; Android emulator launch and Narration-screen smoke test passed).  
 
 ## Read this first in a new chat
 
@@ -504,11 +504,23 @@ After each cohesive source commit:
 
 ### Next implementation sequence
 
-1. Add a frame/cel execution contract that records expected frame index, layer, drawing identity, action outcome and a post-draw visual verification state. It must fail closed if the selected frame/layer cannot be proven.
+1. Frame/cel execution contract added in the pending CI #121 source increment: exact selected frame/layer checks, stable per-action drawing IDs, action outcomes and an explicit NOT_IMPLEMENTED visual-verification state. Do not duplicate this work; screenshot comparison remains a later step.
 2. Add a deterministic stroke geometry/timing improvement with unit tests, preserving endpoints and closed contours; do not claim this alone creates finished artwork.
 3. Build a separate reference-driven artwork input path that can accept detailed approved frame images and preserve them per cel, without loading a diffusion model on the phone. Verify supported FlipaClip import behavior before wiring automatic image insertion.
 4. Add per-cel screenshot capture/visual comparison and a review/retry workflow. OCR/icon detections remain advisory, never taps.
 5. Connect the hybrid workflow planner to the live executor for frame creation and cel duplication/exposure only after live UI semantics are established. Keep duplicate/exposure separate from drawing.
 6. When the user supplies the FlipaClip screen recording, calibrate the actual installed build's controls and continuous gestures. Until then, keep gesture-dependent threshold automation disabled.
 7. Maintain CI after each cohesive commit and separately track emulator smoke, FlipaClip live-session evidence and CMF Phone 1 acceptance. Never merge those evidence categories.
+
+
+
+## Frame/cel execution contract implementation — awaiting CI #121 (2026-12-02)
+
+- CI #120 verified docs commit `fdfa11235dc0473e77ebbb6662b9622b4e85e132`: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**, emulator launch and Narration smoke succeeded, APK and smoke evidence inspected.
+- Added deterministic per-action contracts for every FlipaClip stroke and bucket fill: zero-based project frame index, expected one-based FlipaClip frame number, numbered layer index, stable drawing ID and action type. Background/foreground IDs remain distinct even when both use Layer 1.
+- Before dispatching each stroke/fill, the executor first rechecks the Studio session and then requires a fresh FlipaClip snapshot proving the exact selected frame and exactly one selected numbered layer. Ambiguous, stale, missing or mismatched evidence blocks the action and stops the queue.
+- The initial selected FlipaClip frame must match `startFromFrame + 1`; the legacy single-layer path explicitly selects Layer 1. Background/foreground fill-only frames explicitly select the correct layer too.
+- Each action records a distinct outcome (pending, gesture completed, blocked, dispatch rejected, cancelled or skipped) and a separate post-draw visual-verification state. A completed Android gesture is explicitly marked **NOT_IMPLEMENTED** for visual verification; it is not represented as verified artwork. The floating overlay reports gesture counts and outstanding visual review instead of saying only “Done”.
+- Screenshot-based before/after cel comparison, automated repair and true visual verification remain unimplemented. This increment does not enable uncalibrated hold/drag gestures and does not claim anime-quality drawing.
+- Added contract/target-verifier tests and duplicate-selected-frame rejection. CI #121 must validate all tests, APK build, emulator launch, Narration navigation and cleanup before another source commit.
 

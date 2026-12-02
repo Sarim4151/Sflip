@@ -55,14 +55,19 @@ object FlipaClipTimelineStateMatcher {
      * Selected frame evidence excludes focus-only nodes: keyboard/accessibility focus
      * is not proof that the timeline selection changed.
      */
-    fun selectedFrameIndex(snapshot: FlipaClipUiSnapshot): Int? {
-        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return null
+    fun selectedFrameIndex(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Int? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
         val selected = snapshot.controls.mapNotNull { control ->
             if (control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
                 !(control.selected || control.checked)) return@mapNotNull null
             val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
             frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
-        }.distinct()
+        }
+        // Duplicate selected nodes are ambiguous even if they report the same frame number.
         return selected.singleOrNull()
     }
 

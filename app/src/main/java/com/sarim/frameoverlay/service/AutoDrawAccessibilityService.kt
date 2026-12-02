@@ -56,6 +56,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         @Volatile
         var latestVisualUiProfile: FlipaClipVisualUiProfile? = null
             private set
+
+        @Volatile
+        var latestFrameExecutionResults: List<FlipaClipFrameExecutionResult> = emptyList()
+            private set
+
+        @Volatile
+        var latestExecutionFailureReason: String? = null
+            private set
     }
 
     private sealed interface DrawStep {
@@ -66,8 +74,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class EnsureLayerCount(val requiredCount: Int) : DrawStep
         data class SwitchLayer(val layerIndex: Int) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
-        data class DrawStroke(val stroke: NormalizedStroke) : DrawStep
-        data class BucketFill(val fill: FillTarget) : DrawStep
+        data class DrawStroke(val contract: FlipaClipFrameExecutionContract, val stroke: NormalizedStroke) : DrawStep
+        data class BucketFill(val contract: FlipaClipFrameExecutionContract, val fill: FillTarget) : DrawStep
         data class ClickRole(val role: FlipaClipControlRole, val delayAfterMs: Long, val requireTimelineChange: Boolean) : DrawStep
         data class ReportProgress(val frameIndex: Int, val totalFrames: Int, val sceneTitle: String, val phase: String) : DrawStep
     }
@@ -100,6 +108,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         latestScreenshotCapturedAtEpochMs = null
         latestVisualTextDetections = emptyList()
         latestVisualUiProfile = null
+        latestFrameExecutionResults = emptyList()
+        latestExecutionFailureReason = null
         textRecognizer?.close()
         textRecognizer = null
         return super.onUnbind(intent)
@@ -282,10 +292,36 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     fun cancelDrawing() {
         isCancelled = true
         isDrawingActive = false
+        latestExecutionFailureReason = "Drawing cancelled by user."
+        latestFrameExecutionResults = latestFrameExecutionResults.map { result ->
+            if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING) {
+                result.copy(
+                    actionOutcome = FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                    postDrawVisualVerificationState = FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                    detail = "Cancelled before the gesture completed."
+                )
+            } else result
+        }
         pauseGate.clear()
     }
 
     private fun finishDrawing(onFinished: () -> Unit) {
+        val pending = latestFrameExecutionResults.filter { it.actionOutcome == FlipaClipFrameActionOutcome.PENDING }
+        if (pending.isNotEmpty()) {
+            val outcome = if (isCancelled) FlipaClipFrameActionOutcome.GESTURE_CANCELLED else FlipaClipFrameActionOutcome.BLOCKED
+            latestFrameExecutionResults = latestFrameExecutionResults.map { result ->
+                if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING) {
+                    result.copy(
+                        actionOutcome = outcome,
+                        postDrawVisualVerificationState = FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                        detail = "Execution stopped before this action received a completion callback."
+                    )
+                } else result
+            }
+        }
+        if (isCancelled && latestExecutionFailureReason == null) {
+            latestExecutionFailureReason = "A required FlipaClip UI action failed verification; drawing stopped."
+        }
         isDrawingActive = false
         pauseGate.clear()
         onFinished()
@@ -302,6 +338,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         isDrawingActive = true
         pauseGate.clear()
         activeTool = null; activeColor = null; activeLayer = null
+        latestFrameExecutionResults = emptyList()
+        latestExecutionFailureReason = null
+        if (frames.isEmpty()) {
+            latestExecutionFailureReason = "No animation frames were supplied."
+            finishDrawing(onFinished)
+            return
+        }
 
         // A calibrated target set is not safe to use until the top-centre Studio /
         // Classic selector has been identified without conflicting evidence. The
@@ -321,6 +364,15 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (shotFresh) latestFlipaClipScreenshot?.height ?: 0 else 0
         )
         if (currentSnapshot.packageName != FLIPACLIP_PACKAGE || currentSnapshot.truncated || currentMode != "Studio") {
+            latestExecutionFailureReason = "A fresh FlipaClip Studio editor state could not be verified."
+            finishDrawing(onFinished)
+            return
+        }
+        val expectedInitialFrame = config.startFromFrame.coerceIn(0, frames.lastIndex) + 1
+        val selectedInitialFrame = FlipaClipTimelineStateMatcher.selectedFrameIndex(currentSnapshot, now)
+        if (selectedInitialFrame != expectedInitialFrame) {
+            latestExecutionFailureReason = "Expected selected frame " + expectedInitialFrame +
+                " before drawing, but found " + (selectedInitialFrame?.toString() ?: "unknown") + "."
             finishDrawing(onFinished)
             return
         }
@@ -379,17 +431,19 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     if (strokes.isNotEmpty()) {
                         queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Draw"))
                         enqueueToolSelection(FlipaClipTool.BRUSH)
-                        strokes.forEach { stroke ->
+                        strokes.forEachIndexed { drawingIndex, stroke ->
                             if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
-                            queue.add(DrawStep.DrawStroke(stroke))
+                            val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex)
+                            queue.add(DrawStep.DrawStroke(contract, stroke))
                         }
                     }
                     if (config.enableBucketFill && fills.isNotEmpty()) {
                         queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Fill"))
                         enqueueToolSelection(FlipaClipTool.BUCKET)
-                        fills.forEach { fill ->
+                        fills.forEachIndexed { drawingIndex, fill ->
                             if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
-                            queue.add(DrawStep.BucketFill(fill))
+                            val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, layerIndex, drawingIndex)
+                            queue.add(DrawStep.BucketFill(contract, fill))
                         }
                     }
                 }
@@ -406,6 +460,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             queue.add(DrawStep.SwitchEditorMode("Classic"))
             queue.add(DrawStep.EnsureLayerCount(2))
             queue.add(DrawStep.SwitchEditorMode("Studio"))
+        } else if (frames.drop(startIdx).any { frame ->
+                frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
+                    frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
+            }) {
+            queue.add(DrawStep.SwitchLayer(1))
         }
 
         for (idx in startIdx until frames.size) {
@@ -437,15 +496,20 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
                 enqueueToolSelection(FlipaClipTool.BRUSH)
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
-                frame.backgroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
+                frame.backgroundStrokes.forEachIndexed { drawingIndex, stroke ->
+                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, 1, drawingIndex, "background")
+                    queue.add(DrawStep.DrawStroke(contract, stroke))
+                }
             }
 
             if (drawBgNow && config.enableBucketFill && frame.backgroundFills.isNotEmpty()) {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Fill"))
                 enqueueToolSelection(FlipaClipTool.BUCKET)
-                frame.backgroundFills.forEach { fill ->
+                if (config.enableTwoLayerMode && frame.backgroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(1))
+                frame.backgroundFills.forEachIndexed { drawingIndex, fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
-                    queue.add(DrawStep.BucketFill(fill))
+                    val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, 1, drawingIndex, "background")
+                    queue.add(DrawStep.BucketFill(contract, fill))
                 }
             }
 
@@ -454,15 +518,22 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Draw"))
                 enqueueToolSelection(FlipaClipTool.BRUSH)
                 if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
-                frame.foregroundStrokes.forEach { queue.add(DrawStep.DrawStroke(it)) }
+                frame.foregroundStrokes.forEachIndexed { drawingIndex, stroke ->
+                    val layerIndex = if (config.enableTwoLayerMode) 2 else 1
+                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex, "foreground")
+                    queue.add(DrawStep.DrawStroke(contract, stroke))
+                }
             }
 
             if (!skipRedrawEntireFrame && config.enableBucketFill && frame.foregroundFills.isNotEmpty()) {
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Fill"))
                 enqueueToolSelection(FlipaClipTool.BUCKET)
-                frame.foregroundFills.forEach { fill ->
+                if (config.enableTwoLayerMode && frame.foregroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(2))
+                frame.foregroundFills.forEachIndexed { drawingIndex, fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
-                    queue.add(DrawStep.BucketFill(fill))
+                    val layerIndex = if (config.enableTwoLayerMode) 2 else 1
+                    val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, layerIndex, drawingIndex, "foreground")
+                    queue.add(DrawStep.BucketFill(contract, fill))
                 }
             }
 
@@ -539,6 +610,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         activeLayer = step.layerIndex
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     } else {
+                        latestExecutionFailureReason = "Could not prove that FlipaClip layer " + layerIndex + " was selected."
                         isCancelled = true
                         finishDrawing(onFinished)
                     }
@@ -690,10 +762,23 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.DrawStroke -> {
-                if (!isFreshStudioSession()) { finishDrawing(onFinished); return }
+                val targetFailure = verifyFrameExecutionTarget(step.contract)
+                if (targetFailure != null) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, targetFailure)
+                    latestExecutionFailureReason = targetFailure
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                    return
+                }
+                recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.PENDING,
+                    FlipaClipPostDrawVisualVerificationState.NOT_RUN, null)
                 val stroke = step.stroke
                 if (stroke.points.size < 2) {
-                    executeStep(steps, index + 1, targets, config, onProgress, onFinished); return
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.SKIPPED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, "Stroke has fewer than two points.")
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    return
                 }
                 val path = Path().apply {
                     val start = mapPoint(stroke.points.first(), targets.canvasRect)
@@ -717,17 +802,66 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
                 val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED,
+                            "Android gesture callback completed; rendered artwork was not visually verified.")
                         handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
                     }
-                    override fun onCancelled(gestureDescription: GestureDescription?) { finishDrawing(onFinished) }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        val reason = "Android cancelled the stroke gesture."
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                        latestExecutionFailureReason = reason
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
                 }, null)
-                if (!accepted) finishDrawing(onFinished)
+                if (!accepted) {
+                    val reason = "Android rejected the stroke gesture dispatch."
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                    latestExecutionFailureReason = reason
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                }
             }
             is DrawStep.BucketFill -> {
-                if (!isFreshStudioSession()) { finishDrawing(onFinished); return }
-                tapPoint(mapPoint(step.fill.point, targets.canvasRect)) {
-                    handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
+                val targetFailure = verifyFrameExecutionTarget(step.contract)
+                if (targetFailure != null) {
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
+                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, targetFailure)
+                    latestExecutionFailureReason = targetFailure
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                    return
                 }
+                recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.PENDING,
+                    FlipaClipPostDrawVisualVerificationState.NOT_RUN, null)
+                tapPoint(
+                    mapPoint(step.fill.point, targets.canvasRect),
+                    onDone = {
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED,
+                            "Fill tap completed; rendered artwork was not visually verified.")
+                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
+                    },
+                    onCancelled = {
+                        val reason = "Android cancelled the fill tap."
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                        latestExecutionFailureReason = reason
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    },
+                    onRejected = {
+                        val reason = "Android rejected the fill tap dispatch."
+                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                        latestExecutionFailureReason = reason
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
+                )
             }
             is DrawStep.ClickRole -> {
                 val before = refreshUiCatalog()
@@ -757,6 +891,23 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }, step.delayAfterMs)
             }
         }
+    }
+
+    private fun verifyFrameExecutionTarget(contract: FlipaClipFrameExecutionContract): String? {
+        if (!isFreshStudioSession()) return "FlipaClip Studio session could not be verified immediately before drawing."
+        val snapshot = refreshUiCatalog()
+        return FlipaClipFrameExecutionTargetVerifier.failureReason(contract, snapshot)
+    }
+
+    private fun recordFrameExecutionResult(
+        contract: FlipaClipFrameExecutionContract,
+        outcome: FlipaClipFrameActionOutcome,
+        visualVerification: FlipaClipPostDrawVisualVerificationState,
+        detail: String?
+    ) {
+        val updated = latestFrameExecutionResults.filterNot { it.contract.drawingId == contract.drawingId } +
+            FlipaClipFrameExecutionResult(contract, outcome, visualVerification, detail)
+        latestFrameExecutionResults = updated
     }
 
     private fun detectCurrentEditorMode(): String? {
@@ -1054,14 +1205,19 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         ) == "Studio"
     }
 
-    private fun tapPoint(point: PointF, onDone: () -> Unit) {
+    private fun tapPoint(
+        point: PointF,
+        onDone: () -> Unit,
+        onCancelled: () -> Unit,
+        onRejected: () -> Unit
+    ) {
         val path = Path().apply { moveTo(point.x, point.y) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 55L)).build()
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) = onDone()
-            override fun onCancelled(gestureDescription: GestureDescription?) = finishDrawing { /* cancelled: stop queue */ }
+            override fun onCancelled(gestureDescription: GestureDescription?) = onCancelled()
         }, null)
-        if (!accepted) finishDrawing { /* rejected: stop queue */ }
+        if (!accepted) onRejected()
     }
 
     private fun mapPoint(norm: PointF, rect: RectF): PointF = PointF(
