@@ -6,6 +6,13 @@ import org.junit.Test
 
 class FlipaClipToolOptionsTest {
     @Test
+    fun brushColoringIsDefaultAndBucketFillIsOptIn() {
+        val config = FlipaClipDrawConfig()
+        assertEquals(false, config.enableBucketFill)
+        assertEquals(true, config.enableAutoColorSwitch)
+    }
+
+    @Test
     fun blankLabelsDoNotScheduleToolSettingsPanels() {
         assertTrue(buildFlipaClipToolOptions("", "   ").isEmpty())
     }

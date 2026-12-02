@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `389429e4614c7833a4197e61c4d4fbc4bb6cf93b` (CI #124 passed; 1,232 tests across 299 suites, zero failures/errors/skips; APK artifact verified; Android emulator launch and Narration-screen smoke test passed).  
+**Latest fully verified commit:** `46b0bf7b5b69bf18705d47f0ce08888ab9b6773c` (CI #127 passed; 1,236 tests across 300 suites, zero failures/errors/skips; APK artifact verified; Android emulator launch and Narration-screen smoke test passed).  
 
 ## Read this first in a new chat
 
@@ -584,3 +584,15 @@ After each cohesive source commit:
 - This is a narrow visible-write check, not a semantic drawing/quality verifier. Inconclusive screenshot comparisons are UNAVAILABLE, never silently marked as successful.
 - Added pure unit tests for canvas-region filtering, antialiasing noise and invalid image dimensions.
 - Next: physical CMF Phone 1 acceptance for screenshot availability/mapping, then semantic artwork QA and repair. Do not claim FlipaClip is "perfect" or anime-quality merely because gestures and canvas pixel changes are verified.
+
+
+## Brush-painted coloring and Narration contrast — awaiting CI #128 (2026-12-02)
+
+- CI #127 passed for `46b0bf7b5b69bf18705d47f0ce08888ab9b6773c`: 1,236 tests / 300 XML suites / 0 failures / 0 errors / 0 skipped; APK archive verified; emulator launch and Narration navigation/download-action smoke passed; logcat empty; all workflow steps and cleanup succeeded.
+- Screenshot review confirms the home Liquid Glass shell is readable, but the Narration heading and introductory paragraph remain black on the dark backdrop. CI #128 adds explicit Scaffold and Narration-screen content colors; its screenshot must verify the correction.
+- FlipaClip drawing now defaults to brush-painted coloring, with automatic semantic swatch selection enabled and Bucket Fill off by default.
+- Added a closed-contour brush colorizer. Each fill seed must lie inside a matching closed contour on the same semantic layer; it generates clipped interior brush passes and then redraws the original linework above them. Concave contours are handled by paired scanline intervals.
+- Optional Bucket Fill remains only as an explicitly enabled fallback for unmatched fills. The colorizer does not guess when no closed contour contains a fill seed.
+- Current color roles remain broad (outline, sky/background, ground/props, character, accent), and color selection still depends on FlipaClip exposing uniquely labeled, selected accessibility swatches. Rich per-material palettes (skin, hair, fabric, foliage, metal, shadows, highlights) and arbitrary custom color entry are not yet implemented or live-device validated. Do not claim arbitrary hex colors are selectable.
+- CI #128 must pass before any further source commit. Actual brush color rendering and swatch selection still require FlipaClip phone testing.
+

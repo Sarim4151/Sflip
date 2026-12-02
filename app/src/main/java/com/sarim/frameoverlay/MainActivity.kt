@@ -231,7 +231,10 @@ private fun MainAppScreen() {
         isImportingToStudio = isImportingToStudio
     )
 
-    Scaffold(containerColor = Color.Transparent) { innerPadding ->
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) { innerPadding ->
         Column(
             modifier = Modifier.fillMaxSize()
                 .background(SflipBackdrop)
@@ -531,12 +534,12 @@ private fun MainAppScreen() {
                                     Switch(checked = enableTwoLayerMode, onCheckedChange = { enableTwoLayerMode = it; syncConfig() })
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) { Text("Auto Paint Bucket Fill"); Text("Fills closed shapes with Bucket tool", style = MaterialTheme.typography.bodySmall) }
+                                    Column(modifier = Modifier.weight(1f)) { Text("Optional Bucket Fill"); Text("Off by default — brush strokes paint inside detected closed contours", style = MaterialTheme.typography.bodySmall) }
                                     Switch(checked = enableBucketFill, onCheckedChange = { enableBucketFill = it; syncConfig() })
                                 }
 
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) { Text("Auto Switch Color Swatches"); Text("Switches Sky/Ground/Hero swatches", style = MaterialTheme.typography.bodySmall) }
+                                    Column(modifier = Modifier.weight(1f)) { Text("Auto-select Brush Colors"); Text("Selects the semantic swatch for each stroke role: outline, sky, ground, character or accent", style = MaterialTheme.typography.bodySmall) }
                                     Switch(checked = enableAutoColorSwitch, onCheckedChange = { enableAutoColorSwitch = it; syncConfig() })
                                 }
 

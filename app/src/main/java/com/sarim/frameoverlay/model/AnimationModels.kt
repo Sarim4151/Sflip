@@ -123,8 +123,8 @@ data class AnimationProject(
 
 data class FlipaClipDrawConfig(
     val backgroundMode: BackgroundMode = BackgroundMode.SMART_AUTO,
-    val enableBucketFill: Boolean = true,
-    val enableAutoColorSwitch: Boolean = false,
+    val enableBucketFill: Boolean = false,
+    val enableAutoColorSwitch: Boolean = true,
     val enableTwoLayerMode: Boolean = true,
     val startFromFrame: Int = 0,
     val strokeGapMs: Long = 130L,

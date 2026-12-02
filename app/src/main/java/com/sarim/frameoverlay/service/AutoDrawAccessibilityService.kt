@@ -510,20 +510,22 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     val strokes = content.strokes
                     val fills = content.fills
                     if (strokes.isEmpty() && fills.isEmpty()) continue
+                    val colorization = FlipaClipBrushStrokeColorizer.colorize(strokes, fills)
+                    val orderedStrokes = colorization.strokes + strokes
                     queue.add(DrawStep.SwitchLayer(layerIndex))
-                    if (strokes.isNotEmpty()) {
-                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Draw"))
+                    if (orderedStrokes.isNotEmpty()) {
+                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Brush Coloring + Linework"))
                         enqueueToolSelection(FlipaClipTool.BRUSH)
-                        strokes.forEachIndexed { drawingIndex, stroke ->
+                        orderedStrokes.forEachIndexed { drawingIndex, stroke ->
                             if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
                             val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex)
                             queue.add(DrawStep.DrawStroke(contract, stroke))
                         }
                     }
-                    if (config.enableBucketFill && fills.isNotEmpty()) {
-                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Fill"))
+                    if (config.enableBucketFill && colorization.unmatchedFills.isNotEmpty()) {
+                        queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Optional Bucket Fallback"))
                         enqueueToolSelection(FlipaClipTool.BUCKET)
-                        fills.forEachIndexed { drawingIndex, fill ->
+                        colorization.unmatchedFills.forEachIndexed { drawingIndex, fill ->
                             if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                             val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, layerIndex, drawingIndex)
                             queue.add(DrawStep.BucketFill(contract, fill))
@@ -574,45 +576,49 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 BackgroundMode.COPY_PASTE_ENTIRE_FRAME -> isFirstOfScene
             }
 
-            if (drawBgNow && frame.backgroundStrokes.isNotEmpty()) {
+            val backgroundColorization = if (drawBgNow) FlipaClipBrushStrokeColorizer.colorize(frame.backgroundStrokes, frame.backgroundFills)
+                else BrushStrokeColorizationResult(emptyList(), emptyList())
+            val backgroundPaintStrokes = backgroundColorization.strokes + if (drawBgNow) frame.backgroundStrokes else emptyList()
+            if (backgroundPaintStrokes.isNotEmpty()) {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(1))
-                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Draw"))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Brush Coloring + Linework"))
                 enqueueToolSelection(FlipaClipTool.BRUSH)
-                if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
-                frame.backgroundStrokes.forEachIndexed { drawingIndex, stroke ->
+                backgroundPaintStrokes.forEachIndexed { drawingIndex, stroke ->
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
                     val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, 1, drawingIndex, "background")
                     queue.add(DrawStep.DrawStroke(contract, stroke))
                 }
             }
-
-            if (drawBgNow && config.enableBucketFill && frame.backgroundFills.isNotEmpty()) {
+            if (drawBgNow && config.enableBucketFill && backgroundColorization.unmatchedFills.isNotEmpty()) {
                 if (config.enableTwoLayerMode && frame.backgroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(1))
-                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Fill"))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Optional BG Bucket Fallback"))
                 enqueueToolSelection(FlipaClipTool.BUCKET)
-                frame.backgroundFills.forEachIndexed { drawingIndex, fill ->
+                backgroundColorization.unmatchedFills.forEachIndexed { drawingIndex, fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, 1, drawingIndex, "background")
                     queue.add(DrawStep.BucketFill(contract, fill))
                 }
             }
 
-            if (!skipRedrawEntireFrame && frame.foregroundStrokes.isNotEmpty()) {
+            val foregroundColorization = if (!skipRedrawEntireFrame) FlipaClipBrushStrokeColorizer.colorize(frame.foregroundStrokes, frame.foregroundFills)
+                else BrushStrokeColorizationResult(emptyList(), emptyList())
+            val foregroundPaintStrokes = foregroundColorization.strokes + if (!skipRedrawEntireFrame) frame.foregroundStrokes else emptyList()
+            if (foregroundPaintStrokes.isNotEmpty()) {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(2))
-                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Draw"))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Brush Coloring + Linework"))
                 enqueueToolSelection(FlipaClipTool.BRUSH)
-                if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, ColorRole.OUTLINE))
-                frame.foregroundStrokes.forEachIndexed { drawingIndex, stroke ->
+                foregroundPaintStrokes.forEachIndexed { drawingIndex, stroke ->
                     val layerIndex = if (config.enableTwoLayerMode) 2 else 1
+                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
                     val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex, "foreground")
                     queue.add(DrawStep.DrawStroke(contract, stroke))
                 }
             }
-
-            if (!skipRedrawEntireFrame && config.enableBucketFill && frame.foregroundFills.isNotEmpty()) {
+            if (!skipRedrawEntireFrame && config.enableBucketFill && foregroundColorization.unmatchedFills.isNotEmpty()) {
                 if (config.enableTwoLayerMode && frame.foregroundStrokes.isEmpty()) queue.add(DrawStep.SwitchLayer(2))
-                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Fill"))
+                queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Optional FG Bucket Fallback"))
                 enqueueToolSelection(FlipaClipTool.BUCKET)
-                frame.foregroundFills.forEachIndexed { drawingIndex, fill ->
+                foregroundColorization.unmatchedFills.forEachIndexed { drawingIndex, fill ->
                     if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BUCKET, fill.colorRole))
                     val layerIndex = if (config.enableTwoLayerMode) 2 else 1
                     val contract = FlipaClipFrameExecutionContractFactory.forFill(idx, layerIndex, drawingIndex, "foreground")
