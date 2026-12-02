@@ -93,8 +93,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AssetBank.init(this)
+        window.statusBarColor = android.graphics.Color.rgb(9, 12, 22)
+        window.navigationBarColor = android.graphics.Color.rgb(9, 12, 22)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent {
-            MaterialTheme {
+            SflipTheme {
                 MainAppScreen()
             }
         }
@@ -225,16 +231,31 @@ private fun MainAppScreen() {
         isImportingToStudio = isImportingToStudio
     )
 
-    Scaffold { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
-                Tab(selected = selectedTab == 0, enabled = canNavigateAway, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
-                Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
-                Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
-                Tab(selected = selectedTab == 3, enabled = canNavigateAway, onClick = { selectedTab = 3 }, text = { Text("Narration", maxLines = 1, softWrap = false) })
-                Tab(selected = false, enabled = canNavigateAway, onClick = {
-                    context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
-                }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
+    Scaffold(containerColor = Color.Transparent) { innerPadding ->
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .background(SflipBackdrop)
+                .padding(innerPadding)
+        ) {
+            SflipGlassSurface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(26.dp)
+            ) {
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    edgePadding = 8.dp,
+                    containerColor = Color.Transparent,
+                    divider = {},
+                    indicator = {}
+                ) {
+                    Tab(selected = selectedTab == 0, enabled = canNavigateAway, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
+                    Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
+                    Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
+                    Tab(selected = selectedTab == 3, enabled = canNavigateAway, onClick = { selectedTab = 3 }, text = { Text("Narration", maxLines = 1, softWrap = false) })
+                    Tab(selected = false, enabled = canNavigateAway, onClick = {
+                        context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
+                    }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
+                }
             }
 
             Column(
