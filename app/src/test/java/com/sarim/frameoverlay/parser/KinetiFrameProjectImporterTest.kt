@@ -155,6 +155,30 @@ class KinetiFrameProjectImporterTest {
         }
     }
 
+    @Test
+    fun multipleNarrationSegmentsBecomeSeparateAdjacentTimelineClips() {
+        val root = java.nio.file.Files.createTempDirectory("sflip-narration-segments").toFile()
+        val first = File(root, "first.wav")
+        val second = File(root, "second.wav")
+        try {
+            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(first, FloatArray(24_000) { 0.25f }, 24_000)
+            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(second, FloatArray(12_000) { -0.25f }, 24_000)
+            val tracks = KinetiFrameProjectImporter.createNarrationAudioTracks(
+                listOf(
+                    com.sarim.frameoverlay.narration.NarrationSegmentFile("First sentence.", first),
+                    com.sarim.frameoverlay.narration.NarrationSegmentFile("Second sentence.", second)
+                ), File(root, "project-audio"), fps = 24
+            )
+            assertEquals(2, tracks.size)
+            assertEquals(listOf(0, 24), tracks.map { it.placement.startFrame })
+            assertEquals(listOf(24, 12), tracks.map { it.placement.durationFrames })
+            assertEquals(2, tracks.map { it.asset.id }.distinct().size)
+            assertEquals(2, tracks.map { it.placement.clipId }.distinct().size)
+            assertEquals("Narration 1: First sentence.", tracks.first().placement.label)
+            assertTrue(tracks.all { it.copiedFile.isFile })
+        } finally { root.deleteRecursively() }
+    }
+
     private fun assertImportRejected(project: AnimationProject) {
         try {
             KinetiFrameProjectImporter.buildImportLayerStack(project)

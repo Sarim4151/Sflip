@@ -72,6 +72,7 @@ import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
 import com.sarim.frameoverlay.narration.KokoroNarrationScreen
+import com.sarim.frameoverlay.narration.NarrationSegmentFile
 import com.sarim.frameoverlay.parser.AiScriptClient
 import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
@@ -120,7 +121,7 @@ private fun MainAppScreen() {
     var isPreviewPlaying by remember { mutableStateOf(false) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
-    var generatedNarrationFile by remember { mutableStateOf<java.io.File?>(null) }
+    var generatedNarrationSegments by remember { mutableStateOf<List<NarrationSegmentFile>>(emptyList()) }
     var fps by remember { mutableIntStateOf(24) }
     var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
 
@@ -253,7 +254,7 @@ private fun MainAppScreen() {
                         }
 
                         OutlinedTextField(
-                            value = scriptText, onValueChange = { scriptText = it; generatedNarrationFile = null },
+                            value = scriptText, onValueChange = { scriptText = it; generatedNarrationSegments = null },
                             label = { Text("Scene Script (use saved characters & 50+ objects)") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
@@ -303,7 +304,7 @@ private fun MainAppScreen() {
                                 isImportingToStudio = true
                                 studioImportProgress = 0
                                 val projectToImport = activeProject
-                                val narrationToImport = generatedNarrationFile
+                                val narrationToImport = generatedNarrationSegments
                                 scope.launch {
                                     val result = runCatching {
                                         KinetiFrameProjectImporter.importProject(context, projectToImport, narrationToImport) { completed, total ->
@@ -314,8 +315,8 @@ private fun MainAppScreen() {
                                     }
                                     isImportingToStudio = false
                                     result.onSuccess {
-                                        generatedNarrationFile = null
-                                        val narrationSuffix = if (narrationToImport != null) " with narration on the audio timeline" else ""
+                                        generatedNarrationSegments = null
+                                        val narrationSuffix = if (narrationToImport.isNotEmpty()) " with ${narrationToImport.size} editable narration clips" else ""
                                         Toast.makeText(
                                             context,
                                             "Imported ${projectToImport.frames.size} frames$narrationSuffix into Full Studio.",
@@ -338,7 +339,7 @@ private fun MainAppScreen() {
                                 CircularProgressIndicator(modifier = Modifier.height(18.dp))
                                 Text(" Importing $studioImportProgress/${activeProject.frames.size} frames")
                             } else {
-                                Text(if (generatedNarrationFile != null) "Send Animation + Narration to Full Studio" else "Send Generated Animation to Full Studio")
+                                Text(if (generatedNarrationSegments.isNotEmpty()) "Send Animation + ${generatedNarrationSegments.size} Narration Clips to Full Studio" else "Send Generated Animation to Full Studio")
                             }
                         }
 
@@ -432,7 +433,7 @@ private fun MainAppScreen() {
                             studioScript = scriptText,
                             animationFps = activeProject.fps,
                             animationFrameCount = activeProject.frames.size,
-                            onNarrationReady = { generatedNarrationFile = it }
+                            onNarrationReady = { generatedNarrationSegments = it.orEmpty() }
                         )
                     }
 

@@ -118,3 +118,33 @@ fun alignModelWordTimingsToFrames(
         animationFrameCount = timelineFrames
     )
 }
+
+ 
+/** One generated sentence/phrase, retained as an independently editable WAV. */
+data class NarrationSegmentFile(val text: String, val file: java.io.File)
+
+/** Sentence-aware segmentation with safe whitespace splitting for unusually long sentences. */
+object NarrationSegmenter {
+    fun split(text: String, maxCharacters: Int = 360): List<String> {
+        require(maxCharacters >= 40) { "Narration segment limit must be at least 40 characters" }
+        val normalized = text.replace("\r\n", "\n").trim()
+        if (normalized.isEmpty()) return emptyList()
+        val sentences = normalized.split(Regex("(?<=[.!?])\\s+|\\n+")).map { it.trim() }.filter { it.isNotEmpty() }
+        val result = mutableListOf<String>()
+        sentences.forEach { sentence ->
+            if (sentence.length <= maxCharacters) result += sentence
+            else {
+                var remaining = sentence
+                while (remaining.length > maxCharacters) {
+                    var splitAt = remaining.lastIndexOf(' ', maxCharacters)
+                    if (splitAt < maxCharacters / 2) splitAt = remaining.indexOf(' ', maxCharacters)
+                    require(splitAt > 0) { "A long narration token cannot be split safely" }
+                    result += remaining.substring(0, splitAt).trim()
+                    remaining = remaining.substring(splitAt).trim()
+                }
+                if (remaining.isNotEmpty()) result += remaining
+            }
+        }
+        return result
+    }
+}

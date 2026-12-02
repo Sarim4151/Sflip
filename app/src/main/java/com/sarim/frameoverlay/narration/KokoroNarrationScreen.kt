@@ -38,7 +38,7 @@ fun KokoroNarrationScreen(
     studioScript: String,
     animationFps: Int,
     animationFrameCount: Int,
-    onNarrationReady: (File?) -> Unit
+    onNarrationReady: (List<NarrationSegmentFile>?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -366,7 +366,7 @@ fun KokoroNarrationScreen(
                                 result to file
                             }.onSuccess { (result, file) ->
                                 previewFile = file
-                                onNarrationReady(file)
+                                onNarrationReady(listOf(NarrationSegmentFile(narrationText, file)))
                                 previewDuration = result.durationSeconds
                                 wordTimings = result.wordTimingEstimates
                                 audioSampleRateHz = result.sampleRateHz
@@ -428,6 +428,15 @@ fun KokoroNarrationScreen(
             }
         }
 
+        NarrationChunksCard(
+            narrationText = narrationText,
+            voiceId = selectedVoiceId,
+            engine = engine,
+            context = context,
+            enabled = voices.isNotEmpty() && !isLoadingEngine && !isSynthesizing && !isAuditioning,
+            onNarrationReady = onNarrationReady
+        )
+
         errorMessage?.let { message ->
             Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
@@ -466,4 +475,125 @@ private class KokoroPreviewPlayer : AutoCloseable {
     }
 
     override fun close() = stop()
+}
+
+
+private data class NarrationChunkState(
+    val text: String,
+    val file: File? = null,
+    val durationSeconds: Double? = null,
+    val wordTimingCount: Int = 0,
+    val generating: Boolean = false,
+    val error: String? = null
+)
+
+@Composable
+private fun NarrationChunksCard(
+    narrationText: String,
+    voiceId: String,
+    engine: KokoroNarrationEngine,
+    context: android.content.Context,
+    enabled: Boolean,
+    onNarrationReady: (List<NarrationSegmentFile>?) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val player = remember { KokoroPreviewPlayer() }
+    var chunks by remember { mutableStateOf(emptyList<NarrationChunkState>()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun publish() {
+        if (chunks.isNotEmpty() && chunks.all { it.file?.isFile == true }) {
+            onNarrationReady(chunks.map { NarrationSegmentFile(it.text, requireNotNull(it.file)) })
+        } else onNarrationReady(null)
+    }
+    suspend fun synthesize(index: Int, text: String): NarrationChunkState {
+        val result = engine.synthesize(text, voiceId)
+        val output = withContext(Dispatchers.IO) {
+            val directory = File(context.filesDir, "narration/segments").apply { mkdirs() }
+            File(directory, "segment_" + (index + 1) + "_" + System.nanoTime() + ".wav").also {
+                Pcm16WavWriter.write(it, result.samples, result.sampleRateHz)
+            }
+        }
+        return NarrationChunkState(text, output, result.durationSeconds, result.wordTimingEstimates.size)
+    }
+    LaunchedEffect(narrationText, voiceId) {
+        chunks = emptyList()
+        error = null
+        player.stop()
+        onNarrationReady(null)
+    }
+    DisposableEffect(player) { onDispose { player.close() } }
+
+    val sentences = NarrationSegmenter.split(narrationText)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Sentence-by-sentence generation", style = MaterialTheme.typography.titleMedium)
+            Text(sentences.size.toString() + " segments detected. Each becomes a separate editable audio clip.")
+            Button(enabled = enabled && !busy && sentences.isNotEmpty(), onClick = {
+                scope.launch {
+                    busy = true
+                    error = null
+                    player.stop()
+                    onNarrationReady(null)
+                    chunks = sentences.map { NarrationChunkState(it) }
+                    for (index in sentences.indices) {
+                        chunks = chunks.toMutableList().also { it[index] = it[index].copy(generating = true) }
+                        val result = runCatching { synthesize(index, sentences[index]) }
+                        if (result.isSuccess) {
+                            chunks = chunks.toMutableList().also { it[index] = result.getOrThrow() }
+                        } else {
+                            chunks = chunks.toMutableList().also {
+                                it[index] = it[index].copy(generating = false, error = result.exceptionOrNull()?.message ?: "Synthesis failed")
+                            }
+                            error = "Segment " + (index + 1) + " failed. Regenerate it before importing."
+                            break
+                        }
+                    }
+                    busy = false
+                    publish()
+                }
+            }) { if (busy) CircularProgressIndicator() else Text("Generate " + sentences.size + " separate clips") }
+            chunks.forEachIndexed { index, chunk ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Segment " + (index + 1), style = MaterialTheme.typography.titleSmall)
+                    Text(chunk.text)
+                    when {
+                        chunk.generating -> Text("Generating…")
+                        chunk.file != null -> Text("Ready • " + "%.2f".format(chunk.durationSeconds ?: 0.0) + " s • " + chunk.wordTimingCount + " provisional word timings", style = MaterialTheme.typography.bodySmall)
+                        chunk.error != null -> Text(chunk.error, color = MaterialTheme.colorScheme.error)
+                        else -> Text("Not generated", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = chunk.file != null && !busy, onClick = {
+                            val file = chunk.file ?: return@OutlinedButton
+                            runCatching { player.play(file) {} }.onFailure { error = it.message ?: "Playback failed" }
+                        }) { Text("Play") }
+                        OutlinedButton(enabled = enabled && !busy, onClick = {
+                            scope.launch {
+                                busy = true
+                                onNarrationReady(null)
+                                player.stop()
+                                chunks = chunks.toMutableList().also { it[index] = it[index].copy(generating = true, error = null) }
+                                val result = runCatching { synthesize(index, chunk.text) }
+                                if (result.isSuccess) {
+                                    chunks = chunks.toMutableList().also { it[index] = result.getOrThrow() }
+                                    publish()
+                                } else {
+                                    chunks = chunks.toMutableList().also {
+                                        it[index] = it[index].copy(generating = false, error = result.exceptionOrNull()?.message ?: "Regeneration failed")
+                                    }
+                                    error = "Could not regenerate segment " + (index + 1)
+                                }
+                                busy = false
+                            }
+                        }) { Text("Regenerate") }
+                    }
+                }
+                if (index != chunks.lastIndex) HorizontalDivider()
+            }
+            Text("Word timings are model estimates, not verified lip-sync. Regenerating one segment leaves the other segment WAVs unchanged.", style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
 }
