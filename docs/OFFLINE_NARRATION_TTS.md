@@ -1,86 +1,94 @@
 # Sflip — Offline Model-Generated Narration
 
-**Status:** Product requirement / architecture proposal. Not implemented or device-verified yet.  
-**Scope:** Sflip Android 2D animation studio only.
+**Status:** Kokoro Android runtime integration in progress; not yet device-verified.  
+**Scope:** Sflip Android 2D animation studio only.  
+**Target language:** English.
 
 ## Product requirement
 
-Sflip must be able to create narration entirely offline using locally stored neural models. It must also align the generated narration accurately to an imported FlipaClip animation and preserve the relationship when the animation is edited or re-imported.
+Sflip generates natural, expressive English narration offline from approved project text. Narration must be editable, traceable to the source script and animation scenes, and accurately synchronized to the imported animation.
 
-Cloud TTS, paid speech APIs, account-gated synthesis and network-required generation are not acceptable. Internet may be used to obtain a model with the user's consent; after download and verification, synthesis must work offline.
+Cloud TTS, paid speech APIs, account-gated synthesis and network-required generation are not acceptable. Internet may be used to download a model with the user's consent; after installation, synthesis must work with network access disabled.
 
-## Proposed pipeline
+## Model decision after lightweight-model research
 
-1. **Import and inspect animation**
-   - Import the supported FlipaClip project/export.
-   - Preserve exact FPS, frame count, scene boundaries where available, and audio/video duration.
-   - Do not infer timing from a rounded display duration when frame timing is available.
+**Primary model: Kokoro-82M LiteRT-LM, kokoro_int8_gpu_fp16.litertlm (~295 MB).**
 
-2. **Prepare narration text**
-   - Prefer the user's script, shot notes, scene descriptions and storyboard metadata.
-   - Optionally provide offline script drafting using a local language model, grounded only in available project information.
-   - Never invent actions, visual details, scientific facts or dialogue that are not supported by supplied material.
-   - Show the complete editable text for approval before synthesis.
+Why:
+- It is dramatically smaller than Amphion MaskGCT's multi-component checkpoint stack (roughly 8.9 GB of weights including W2V-BERT 2.0).
+- Google provides an official MediaPipe Tasks Audio Kotlin/Android TTS API and a runnable Android sample for Kokoro.
+- The GPU bundle uses an INT8 acoustic model and FP16 GPU vocoder; the upstream model card reports roughly 0.35–0.5 GB peak memory on tested phones. These are not CMF Phone 1 measurements.
+- It returns 24 kHz mono PCM, supports clause streaming, 54 built-in voice embeddings and word-timing estimates. Keep one selected English voice stable for each project.
+- English voices include US and UK options. Default candidate: af_heart; final narrator choice should be selected by listening tests.
 
-3. **Synthesize locally**
-   - Primary quality target: Amphion MaskGCT English zero-shot TTS, using one consistent narrator reference sample and exact transcript.
-   - Evaluate Vevo-TTS later for timbre/style controls.
-   - MaskGCT is a multi-component CUDA/Python research pipeline, not an Android-ready library. Export each component and validate numerical parity before selecting an Android runtime.
-   - Do not claim phone support until the converted pipeline runs on the CMF Phone 1 (6 GB RAM).
-   - Download/import model files separately from the APK; verify checksums and store them locally.
-   - Record model identifier/revision, voice, language, licence, source and checksum.
-   - No internet connection may be required after the selected model is installed.
+**Secondary low-resource candidate: KittenTTS Nano INT8 (~25 MB).** It has a community Android/ONNX implementation and is useful as an emergency low-storage/low-memory fallback. Its much smaller footprint does not prove equivalent naturalness; do not replace Kokoro as the default unless listening tests show acceptable expressive quality.
 
-4. **Create timing-aware audio segments**
-   - Synthesize sentence/phrase chunks independently, retaining text-to-audio provenance.
-   - Record actual sample rate, sample count, exact audio duration and chunk boundaries.
-   - Where the TTS model exposes reliable phoneme/word duration data, retain it.
-   - Otherwise run an offline forced aligner against the generated audio and approved text.
-   - Sentence-level duration is not proof of word-level timing. Never fabricate word timestamps.
-   - Keep alignment confidence and mark low-confidence chunks for review.
+**Other candidate: Pocket TTS English LiteRT (~163 MB).** It supports reference-audio voice cloning and CPU synthesis, but the official Android API/sample path is less established than Kokoro. Keep it as a later challenger if voice cloning becomes more important than the simplest native integration.
 
-5. **Align to animation**
-   - Map narration segments to actual scene/frame ranges and the imported FPS/timebase.
-   - Place speech at the intended scene/action, not merely at the start of the video.
-   - Use frame-accurate offsets and retain the source frame range for each segment.
-   - If speech does not fit, present safe choices: edit/rewrite text, regenerate at a natural speaking rate, adjust pauses, or deliberately change scene timing. Do not silently speed up, truncate, overlap or shift animation.
-   - Preserve natural pitch/formants; pitch-shifting must not be the default speed adjustment.
-   - After animation edits, identify affected narration segments and realign/regenerate only those segments.
+**Amphion MaskGCT is no longer the default implementation target.** Retain it as a future quality benchmark only if Kokoro fails the listening-quality requirement and a phone-feasible port becomes realistic. Do not build its large CUDA/Python research stack into the Android app.
 
-6. **Editing and mixing**
-   - Provide non-destructive sentence/phrase editing, individual regeneration, trim, offset, gap and waveform review.
-   - Narration, background music and sound effects are independent tracks with separate gain and timing.
-   - Optional automatic music ducking under narration is allowed; it must not alter the source music destructively.
-   - Keep the original generated audio and timing metadata so the user can revise later.
+## Runtime and model delivery
 
-## Runtime/model evaluation
+- Runtime: com.google.mediapipe:tasks-audio, pinned to the version verified against the official Android sample.
+- Inference: MediaPipe TextToSpeech with LiteRT-LM and GPU delegate for the GPU bundle.
+- Model files are downloaded separately on explicit user action and stored in app-private files. Never bundle a ~295 MB model into the APK or make GitHub Actions download it during every build.
+- Preserve the upstream model filename exactly; the runtime uses the filename/model family to identify the bundle.
+- GPU model: kokoro_int8_gpu_fp16.litertlm, 294,750,530 bytes. CPU fallback model: kokoro_int8_fp16.litertlm, 294,783,298 bytes.
+- Use the GPU variant only with a working LiteRT GPU delegate. If GPU initialization fails, obtain the CPU-compatible bundle and use CPU; do not run the GPU-only bundle on CPU and assume the output quality is equivalent.
+- Download with redirect support, progress, cancellation, temporary .part file, exact-length validation and atomic finalization. The CPU bundle has a pinned upstream SHA-256; the GPU bundle's pinned SHA-256 still needs to be recorded. Do not represent length-only validation as cryptographic verification.
+- Record model repository, revision, variant, byte count, checksum where known, runtime version, selected voice, locale and synthesis settings.
+- Model download is the only network-dependent step. All inference, editing and export must work offline.
 
-Evaluate at minimum:
-- Voice naturalness and pronunciation in the target language(s), including Hindi and English where supported.
-- Synthesis speed and memory pressure on CMF Phone 1 (6 GB RAM).
-- Cold-start and model-switching cost.
-- Long-form narration stability and chunked synthesis.
-- Exact sample counts/durations and repeatability.
-- Fully offline operation after model installation.
-- Model/runtime licences and redistribution restrictions.
+## Synthesis and voice
 
-The runtime should load one model at a time where memory pressure requires it, release resources when idle, and synthesize in chunks so long scripts do not require keeping all intermediate tensors/audio buffers in memory.
+- English only for the current target.
+- Prioritize human-like prosody, natural pauses, clear consonants, stable narrator identity and restrained expressive delivery.
+- Use a single consistent Kokoro voice ID for a project unless the user explicitly chooses another.
+- The model includes preset voices; Kokoro does not provide arbitrary reference-audio voice cloning. Do not promise cloning.
+- Synthesize independently editable sentence/phrase segments. Keep the approved text associated with every generated segment.
+- Do not pitch-shift or speed up generated audio by default to force it into a scene.
+
+## Word timing and animation synchronization
+
+- Kokoro's AudioResult exposes sample rate, PCM sample array and optional word-timing estimates. Preserve the exact sample count and sample rate.
+- Treat supplied word timings as model estimates, not proven ground truth. Retain their source/provenance and allow review. Do not fabricate missing timestamps.
+- Use exact PCM sample offsets and the imported animation FPS/timebase when converting validated timing to frame ranges.
+- If model timing is missing or insufficiently accurate, use a tested offline forced aligner against the generated audio and approved text. Do not use character-proportional timing as final synchronization.
+- The generic computeWordTimestamps energy/character heuristic is diagnostic only until validated; it must not be presented as exact word alignment.
+- Keep low-confidence or unverified timing visibly flagged. Final export must be checked for sync drift.
+- If speech does not fit a scene, offer text revision, natural re-synthesis, pause adjustment or deliberate scene-duration change. Never silently truncate, overlap, time-stretch or shift animation.
+
+## Editing and mixing
+
+- Non-destructive sentence/phrase editing, individual regeneration, trim, offset, gap and waveform review.
+- Narration, background music and sound effects are independent tracks with separate gain and timing.
+- Optional non-destructive music ducking under narration.
+- Preserve generated PCM and all timing/provenance metadata for later editing.
+
+## Implementation stages
+
+1. **Completed foundation:** PCM-sample-to-frame mapper with validation and unit tests.
+2. **Current:** integrate MediaPipe Android TTS runtime and verified Kokoro model download/store.
+3. Add model selection/download UI, progress, cancellation, disk-space handling and voice audition.
+4. Add sentence/phrase generation, PCM persistence and per-segment regeneration.
+5. Capture Kokoro-provided word estimates with explicit estimate provenance; evaluate an offline forced aligner for final synchronization.
+6. Device benchmark on CMF Phone 1: initialization, peak memory, thermal behavior, synthesis real-time factor, output quality and offline operation.
+7. Integrate with animation timeline and separate narration/music/SFX tracks.
 
 ## Acceptance criteria
 
-- Synthesize approved narration without network access.
-- Every audio segment has a traceable source text and model/voice provenance.
-- Alignment uses actual imported animation FPS/frame timing.
-- Word-level timestamps are shown only when backed by model timing or a tested offline aligner.
-- Low-confidence timing is visibly flagged for review.
-- Editing one narration segment does not require regenerating unrelated segments.
-- Animation edits invalidate only the affected alignment ranges.
-- Exported audio and animation remain synchronized and are checked against final frame count/duration.
-- Music and SFX remain independently editable and mixable.
+- Natural, intelligible English narration from a selected stable voice.
+- Runs fully offline after model installation.
+- Does not require a cloud service, account, paid API or laptop/desktop inference.
+- Model is downloaded on demand and not bundled into the APK.
+- Exact PCM sample metadata and source text are retained for every segment.
+- Word-level timings are labelled as estimates unless independently validated; final sync uses model duration data or a tested forced aligner.
+- Individual chunks can be regenerated without touching unrelated narration.
+- Music and SFX remain independently editable.
+- Actual CMF Phone 1 tests pass before claiming performance or quality targets met.
 
 ## Explicit boundaries
 
-- This does not change Sflip's identity: it remains a 2D animation studio, not a motion-graphics editor.
-- Narration is model-generated offline; no cloud TTS and no required voice recording.
-- Narration generation must not hallucinate visual events or factual claims.
-- FlipaClip live UI/gesture behavior remains deferred until the user's screen recording is reviewed.
+- Sflip remains a 2D animation studio, not a motion-graphics editor.
+- Narration generation must not invent visual events or unsupported facts.
+- FlipaClip live UI/gesture work remains deferred until the user's screen recording is reviewed.

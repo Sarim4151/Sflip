@@ -46,6 +46,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
+    // On-device neural TTS (Kokoro via LiteRT-LM); model is downloaded separately on demand.
+    implementation("com.google.mediapipe:tasks-audio:1.2.2")
     // Bundled on-device OCR model; no screenshot upload or network inference.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     debugImplementation(libs.androidx.compose.ui.tooling)
