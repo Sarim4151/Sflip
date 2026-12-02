@@ -126,6 +126,34 @@ class KinetiFrameProjectImporterTest {
         }
     }
 
+
+    @Test
+    fun generatedNarrationIsCopiedAsAnEditableAudioTrackStartingAtFrameZero() {
+        val root = java.nio.file.Files.createTempDirectory("sflip-narration-import").toFile()
+        val source = File(root, "preview.wav")
+        val audioDirectory = File(root, "project-assets/audio")
+        try {
+            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(
+                source,
+                FloatArray(24_000) { index -> if (index % 2 == 0) 0.5f else -0.5f },
+                24_000
+            )
+            val imported = KinetiFrameProjectImporter.createNarrationAudioTrack(source, audioDirectory, fps = 24)
+            assertEquals(com.donnclab.kinetiframe.core.document.AssetKind.AUDIO, imported.asset.kind)
+            assertEquals(imported.asset.id, imported.placement.assetId)
+            assertEquals(0, imported.placement.trackIndex)
+            assertEquals(0, imported.placement.startFrame)
+            assertEquals(24, imported.placement.durationFrames)
+            assertEquals("Narration", imported.placement.label)
+            assertTrue(imported.copiedFile.isFile)
+            assertEquals(source.length(), imported.copiedFile.length())
+            assertEquals(120, imported.placement.waveformPeaks.size)
+            assertEquals(imported.copiedFile.absolutePath, imported.asset.sourcePath)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun assertImportRejected(project: AnimationProject) {
         try {
             KinetiFrameProjectImporter.buildImportLayerStack(project)

@@ -120,6 +120,7 @@ private fun MainAppScreen() {
     var isPreviewPlaying by remember { mutableStateOf(false) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
+    var generatedNarrationFile by remember { mutableStateOf<java.io.File?>(null) }
     var fps by remember { mutableIntStateOf(24) }
     var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
 
@@ -252,7 +253,7 @@ private fun MainAppScreen() {
                         }
 
                         OutlinedTextField(
-                            value = scriptText, onValueChange = { scriptText = it },
+                            value = scriptText, onValueChange = { scriptText = it; generatedNarrationFile = null },
                             label = { Text("Scene Script (use saved characters & 50+ objects)") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
@@ -302,9 +303,10 @@ private fun MainAppScreen() {
                                 isImportingToStudio = true
                                 studioImportProgress = 0
                                 val projectToImport = activeProject
+                                val narrationToImport = generatedNarrationFile
                                 scope.launch {
                                     val result = runCatching {
-                                        KinetiFrameProjectImporter.importProject(context, projectToImport) { completed, total ->
+                                        KinetiFrameProjectImporter.importProject(context, projectToImport, narrationToImport) { completed, total ->
                                             if (completed % 10 == 0 || completed == total) {
                                                 scope.launch { studioImportProgress = completed }
                                             }
@@ -312,9 +314,11 @@ private fun MainAppScreen() {
                                     }
                                     isImportingToStudio = false
                                     result.onSuccess {
+                                        generatedNarrationFile = null
+                                        val narrationSuffix = if (narrationToImport != null) " with narration on the audio timeline" else ""
                                         Toast.makeText(
                                             context,
-                                            "Imported ${projectToImport.frames.size} frames into Full Studio.",
+                                            "Imported ${projectToImport.frames.size} frames$narrationSuffix into Full Studio.",
                                             Toast.LENGTH_LONG
                                         ).show()
                                         context.startActivity(
@@ -334,7 +338,7 @@ private fun MainAppScreen() {
                                 CircularProgressIndicator(modifier = Modifier.height(18.dp))
                                 Text(" Importing $studioImportProgress/${activeProject.frames.size} frames")
                             } else {
-                                Text("Send Generated Animation to Full Studio")
+                                Text(if (generatedNarrationFile != null) "Send Animation + Narration to Full Studio" else "Send Generated Animation to Full Studio")
                             }
                         }
 
@@ -424,7 +428,10 @@ private fun MainAppScreen() {
                     }
 
                     3 -> {
-                        KokoroNarrationScreen(studioScript = scriptText)
+                        KokoroNarrationScreen(
+                            studioScript = scriptText,
+                            onNarrationReady = { generatedNarrationFile = it }
+                        )
                     }
 
                     2 -> {

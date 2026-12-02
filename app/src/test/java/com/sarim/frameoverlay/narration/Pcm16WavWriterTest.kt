@@ -40,4 +40,39 @@ class Pcm16WavWriterTest {
             file.delete()
         }
     }
+
+    @Test
+    fun readsDurationAndWaveformFromGeneratedWav() {
+        val file = File.createTempFile("sflip-waveform", ".wav")
+        try {
+            Pcm16WavWriter.write(file, floatArrayOf(0.1f, 0.2f, 0.4f, 0.3f), 24_000)
+            val metadata = Pcm16WavWriter.inspect(file)
+            assertEquals(24_000, metadata.sampleRateHz)
+            assertEquals(1, metadata.channels)
+            assertEquals(16, metadata.bitsPerSample)
+            assertEquals(8, metadata.dataBytes)
+            assertEquals(166, metadata.durationMicros)
+            val peaks = Pcm16WavWriter.readWaveformPeaks(file, bucketCount = 2)
+            assertEquals(2, peaks.size)
+            assertTrue(peaks[0] > 0.19f && peaks[0] < 0.21f)
+            assertTrue(peaks[1] > 0.39f && peaks[1] < 0.41f)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun rejectsTruncatedWaveData() {
+        val file = File.createTempFile("sflip-truncated", ".wav")
+        try {
+            Pcm16WavWriter.write(file, floatArrayOf(0.2f, 0.3f), 24_000)
+            file.writeBytes(file.readBytes().copyOf(45))
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                Pcm16WavWriter.inspect(file)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
 }

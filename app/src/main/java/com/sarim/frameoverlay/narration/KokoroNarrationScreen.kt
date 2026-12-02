@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun KokoroNarrationScreen(studioScript: String) {
+fun KokoroNarrationScreen(studioScript: String, onNarrationReady: (File?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modelStore = remember(context) { KokoroModelStore(context) }
@@ -64,11 +64,13 @@ fun KokoroNarrationScreen(studioScript: String) {
         previewDuration = null
         wordTimings = emptyList()
         errorMessage = null
+        onNarrationReady(null)
         modelFile = withContext(Dispatchers.IO) { modelStore.installedModel(variant) }
     }
 
     LaunchedEffect(studioScript) {
         narrationText = studioScript
+        onNarrationReady(null)
     }
 
     DisposableEffect(engine, player) {
@@ -192,7 +194,7 @@ fun KokoroNarrationScreen(studioScript: String) {
                 Text("3. Prepare narration", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = narrationText,
-                    onValueChange = { narrationText = it },
+                    onValueChange = { narrationText = it; onNarrationReady(null) },
                     label = { Text("Editable narration script") },
                     minLines = 5,
                     maxLines = 12,
@@ -204,6 +206,7 @@ fun KokoroNarrationScreen(studioScript: String) {
                     onClick = {
                         scope.launch {
                             isSynthesizing = true
+                            onNarrationReady(null)
                             errorMessage = null
                             runCatching {
                                 val result = engine.synthesize(narrationText, selectedVoiceId)
@@ -216,6 +219,7 @@ fun KokoroNarrationScreen(studioScript: String) {
                                 result to file
                             }.onSuccess { (result, file) ->
                                 previewFile = file
+                                onNarrationReady(file)
                                 previewDuration = result.durationSeconds
                                 wordTimings = result.wordTimingEstimates
                             }.onFailure { error ->

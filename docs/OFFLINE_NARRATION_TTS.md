@@ -92,3 +92,7 @@ Why:
 - Sflip remains a 2D animation studio, not a motion-graphics editor.
 - Narration generation must not invent visual events or unsupported facts.
 - FlipaClip live UI/gesture work remains deferred until the user's screen recording is reviewed.
+
+
+## Current implementation update: timeline handoff
+Generated narration is now eligible for direct handoff with the animation to Full Studio. The importer copies the WAV into the new project's owned audio-assets directory, registers it as an audio asset, and places an editable Narration clip on audio track 0 at frame 0. The project timeline is extended when the narration outlasts the visual frame sequence. The clip includes precomputed waveform peaks for the timeline. This is whole-clip placement only: it does not claim word-level mouth synchronization, and the current timing list remains provisional until independently validated.

@@ -8,12 +8,16 @@ import android.graphics.Path
 import android.graphics.PointF
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.contracts.StoreResult
+import com.donnclab.kinetiframe.core.document.AssetKind
+import com.donnclab.kinetiframe.core.document.AudioClipPlacement
 import com.donnclab.kinetiframe.core.document.Layer
 import com.donnclab.kinetiframe.core.document.LayerType
+import com.donnclab.kinetiframe.core.document.ProjectAsset
 import com.donnclab.kinetiframe.core.document.ProjectDocument
 import com.donnclab.kinetiframe.core.document.ProjectSaveDocument
 import com.donnclab.kinetiframe.core.document.StageDimensions
 import com.donnclab.kinetiframe.studio.render.FrameCacheManager
+import com.sarim.frameoverlay.narration.Pcm16WavWriter
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.ColorRole
@@ -40,6 +44,7 @@ object KinetiFrameProjectImporter {
     suspend fun importProject(
         context: Context,
         project: AnimationProject,
+        narrationFile: File? = null,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
         require(project.frames.isNotEmpty()) { "There are no frames to import." }
@@ -64,6 +69,13 @@ object KinetiFrameProjectImporter {
 
         try {
             val projectDirectory = container.projectOpener.projectDirectory(manifest.projectId)
+            val narrationTrack = narrationFile?.let { source ->
+                createNarrationAudioTrack(
+                    source = source,
+                    audioDirectory = File(projectDirectory, "project-assets/audio"),
+                    fps = fps,
+                )
+            }
             val frameCache = FrameCacheManager(
                 cacheDir = File(projectDirectory, "frames"),
                 scope = this,
@@ -110,9 +122,11 @@ object KinetiFrameProjectImporter {
                     stage = stage,
                     fps = fps,
                     layers = layers,
+                    assets = narrationTrack?.let { mapOf(it.asset.id to it.asset) }.orEmpty(),
+                    audioClips = narrationTrack?.let { mapOf(it.placement.clipId to it.placement) }.orEmpty(),
                 ),
                 frameLayers = (0 until project.frames.size).associateWith { layers },
-                totalFrames = project.frames.size,
+                totalFrames = maxOf(project.frames.size, narrationTrack?.placement?.durationFrames ?: 0),
             )
             val saved = container.projectSaver.save(
                 projectId = manifest.projectId,
@@ -130,6 +144,47 @@ object KinetiFrameProjectImporter {
             container.projectCatalog.delete(manifest.projectId)
             throw error
         }
+    }
+
+
+    internal data class ImportedNarrationTrack(
+        val asset: ProjectAsset,
+        val placement: AudioClipPlacement,
+        val copiedFile: File,
+    )
+
+    /** Copies generated narration into project-owned storage and places it at frame zero. */
+    internal fun createNarrationAudioTrack(
+        source: File,
+        audioDirectory: File,
+        fps: Int,
+    ): ImportedNarrationTrack {
+        require(fps in 1..60) { "Narration import requires a valid project FPS" }
+        val metadata = Pcm16WavWriter.inspect(source)
+        val durationFrames = ceil(metadata.durationMicros * fps / 1_000_000.0).toInt().coerceAtLeast(1)
+        audioDirectory.mkdirs()
+        val assetId = "audio-${java.util.UUID.randomUUID()}"
+        val clipId = "audioclip-${java.util.UUID.randomUUID()}"
+        val copiedFile = File(audioDirectory, "$assetId.wav")
+        source.copyTo(copiedFile, overwrite = false)
+        val asset = ProjectAsset(
+            id = assetId,
+            kind = AssetKind.AUDIO,
+            sourcePath = copiedFile.absolutePath,
+            width = 0,
+            height = 0,
+        )
+        val placement = AudioClipPlacement(
+            clipId = clipId,
+            assetId = assetId,
+            trackIndex = 0,
+            label = "Narration",
+            startFrame = 0,
+            durationFrames = durationFrames,
+            waveformPeaks = Pcm16WavWriter.readWaveformPeaks(copiedFile),
+            sourceDurationMicros = metadata.durationMicros,
+        )
+        return ImportedNarrationTrack(asset, placement, copiedFile)
     }
 
     /**

@@ -318,3 +318,11 @@ After each cohesive source commit:
 - Run #89 exposed one MediaPipe 1.2.2 constructor mismatch; corrected cacheDir to cacheDirectory in commit 21ec5c8. No other compiler diagnostics remained in the failed run.
 - Current implementation includes the pinned MediaPipe dependency, Kokoro model downloader/store, GPU and CPU variants, offline synthesis adapter and provisional word-timing estimates. Model itself is not bundled in the APK.
 - Next UI stage adds an explicit model download/load flow, voice selection, editable narration text seeded from Studio's script, WAV preview and timing-estimate display. It does not yet integrate the generated audio into the animation's final timeline.
+
+
+## Kokoro narration timeline integration (2026-12-02)
+- Run #91 for commit 95ccccacb7017ddc0ec18438e250fc0e089997b9 succeeded on retry (attempt 2): 1,204 tests / 295 suites, zero failures/errors/skipped; combined APK and test-report artifacts uploaded. First attempt failed only because Robolectric could not fetch its Android-all-instrumented test SDK from Maven; rerunning the unchanged job passed.
+- The Narration tab now reports a generated WAV artifact back to the main Studio screen. Editing the source script or changing the model variant invalidates the prior artifact so stale narration cannot be silently imported.
+- Sending the animation to Full Studio now copies generated PCM16 WAV into the new project's own project-assets/audio directory, creates an AUDIO ProjectAsset and editable AudioClipPlacement on track 0 at frame 0, stores waveform peaks, and extends the project timeline to cover the narration if it is longer than the visual frame sequence.
+- WAV metadata inspection validates the generated RIFF/PCM16 mono file before import. The source preview remains separate in Sflip; Full Studio owns a copied project asset.
+- This is continuous narration-track placement at frame zero, not automatic word-to-mouth lip-sync. Word timestamps remain provisional estimates and require independent verification before frame-accurate use.
