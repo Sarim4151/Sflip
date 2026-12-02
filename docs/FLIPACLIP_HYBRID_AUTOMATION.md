@@ -132,3 +132,13 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Scene planning rejects two cel exposure intervals on the same layer when the earlier cel's `holdThroughFrame` reaches or passes the next cel's `frameIndex`.
 - Adjacent intervals are valid when the earlier exposure ends at frame N and the next cel starts at N+1. Different layers may overlap in time.
 - This is deterministic input validation only; actual FlipaClip exposure-stretch execution and visual/timeline verification remain deferred until a live screen recording/device session.
+
+
+## Offline model-generated narration requirement (2026-12-02)
+- Narration is allowed and must be generated locally by neural TTS models. The earlier no-narration rule is superseded. No online/cloud TTS dependency.
+- Evaluate an Android-capable runtime such as Sherpa-ONNX with pluggable model adapters. Initial candidates: multilingual Kokoro for quality and Piper/VITS for lighter fallback. Model/voice choice is provisional pending real CMF Phone 1 performance and voice-quality tests.
+- Generate narration from the supplied script and project scene/storyboard metadata. Any optional automatic script drafting must be offline, grounded in available project information, editable and reviewable before synthesis.
+- Store sentence/phrase chunks with source text, model/voice/language identity, generated duration and associated scene/frame range. Align to the imported animation's real FPS/frame timeline. Word-level alignment requires phoneme timing from the model or offline forced alignment; never infer precise word timestamps from sentence duration alone.
+- Keep chunks non-destructive and independently editable/regenerable. Include alignment confidence and review flags where timing is uncertain. Do not use pitch-shift as the default timing fix.
+- Narration, music and SFX are independent audio tracks with separate gain and timing. Optional music ducking under narration is permitted.
+- This is a requirement/specification only; no narration runtime has been integrated yet. Keep the FlipaClip live UI work deferred until the user supplies the screen recording.
