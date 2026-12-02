@@ -66,7 +66,13 @@ jobs:
       - name: Install and launch APK in Android emulator
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ANDROID_HOME/emulator/emulator" -avd sflip-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/sflip-emulator.log" 2>&1 &
+          if [ ! -e /dev/kvm ]; then
+            echo "KVM device is unavailable on this runner."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel on -avd sflip-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/sflip-emulator.log" 2>&1 &
           timeout 180 "$ADB" wait-for-device
           booted=false
           for attempt in $(seq 1 60); do
