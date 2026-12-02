@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `b467016f9b84999327dff51b092efdb25ed3e864` (run #104 succeeded; 1,214 tests across 296 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `9bcbcb25b2628b38f1d07d154a83c510748c3002` (run #114 succeeded; 1,215 tests across 296 suites, zero failures/errors/skips; Android emulator launch and Narration-screen smoke test passed).  
 
 ## Read this first in a new chat
 
@@ -387,3 +387,17 @@ After each cohesive source commit:
 - CI evidence only. No emulator session has been run yet because the user has reached their upload limit and will attach the APK later. CMF Phone 1 listening quality, runtime stability, model initialization, memory, thermal behavior, actual offline generation and timeline playback remain pending. Model-provided word timings are still provisional; automatic lip-sync/viseme generation and custom voice cloning remain unimplemented.
 - Run #101 first exposed a nullable-list assignment in MainActivity; run #102 exposed a missing Material3 divider import; run #103 exposed the legacy single-clip label regression. All were fixed before the passing #104 checkpoint. The failed-run reports are partial and are not counted as successful verification.
 - Next narration work: improve chunk editing and persistence, ensure the existing full-script preview and sentence-chunk generation cannot run concurrently, add cleanup for superseded generated chunk files, and evaluate offline forced alignment before claiming word-accurate timing. Keep actual device validation pending until the APK is installed on the CMF Phone 1.
+
+
+## Android emulator smoke verification — CI #114 (2026-12-02)
+
+- Current verified source commit: `9bcbcb25b2628b38f1d07d154a83c510748c3002` — “Correct emulator tab bounds matcher”.
+- Run #114: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46859877033) completed successfully. Every workflow step passed, including the combined build, test-report upload, Android 35 emulator image setup, APK installation/launch, UI smoke check and artifact uploads.
+- Full downloaded XML report independently parsed: **1,215 tests / 296 suites / 0 failures / 0 errors / 0 skipped**.
+- The emulator test installs the debug APK on an Android 35 Google APIs x86_64 AVD, starts `com.sarim.frameoverlay/.MainActivity`, confirms the process remains alive and no AndroidRuntime fatal exception is logged, captures the Studio home screen, discovers the Narration tab from the live accessibility hierarchy, taps its clickable parent, then verifies the Narration screen title (“Offline English Narration”) and “Download Kokoro model” action are present. It captures a second screenshot of the Narration screen.
+- The uploaded emulator evidence was inspected: the Narration tab is selected and the model-download action is visible. This is an emulator launch/navigation smoke test, not a complete functional test of model download, inference, voice quality, playback or timeline import.
+- The home-screen preview captured by the emulator still displays simple stroke/dot geometric sample artwork. Do not treat that screenshot as proof of the required detailed anime-quality character/artwork generation; inspect and improve the actual animation drawing pipeline separately. Do not present geometric placeholder artwork as final art.
+- Emulator test harness history: #108 first failed because the AVD path and adb path were not configured; #109 fixed those paths but did not yet reach a successful launch. #110 passed app installation/launch and crash check. #111/#112 added Narration navigation but failed before the second screen capture. #113 diagnostics isolated an over-escaped Python bounds regex. #114 corrected it and passed the full launch + Narration UI check. The failures were CI harness defects, not evidence of an Sflip runtime crash.
+- Debug APK and test-report artifacts were uploaded in run #114. Do not inspect or report APK size.
+- **Still pending on the CMF Phone 1:** installation and first-run permissions; Kokoro model download/checksum; GPU initialization and CPU fallback; actual English voice audition and quality; chunk synthesis/regeneration; WAV playback and multiple clip timeline import; RAM, thermal and offline operation. Emulator success does not substitute for this phone validation.
+- Next work: preserve this smoke evidence in CI and continue independent source-level improvements. When the user can install the APK, run the phone acceptance checklist above. Keep FlipaClip gesture-dependent validation paused until the promised screen recording is available.
