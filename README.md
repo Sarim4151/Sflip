@@ -1,12 +1,20 @@
 # Sflip — AI-assisted 2D animation studio
 
-Sflip is an Android-first 2D animation and motion-graphics app. It combines a full native animation editor with Sflip's script/AI tools and an optional FlipaClip automation companion.
+Sflip is an Android-first, local-first 2D animation studio. It combines a native animation editor with Sflip's script/AI production tools and an optional FlipaClip automation companion. Its scope is character, object and environment animation—not motion-graphics templates or generic animated graphic compositions.
 
 ## Workspaces
 
-- **Animation Studio:** powered by the upstream KinetiFrame editor, compiled into the Sflip APK. Includes frame-by-frame drawing, layers, onion skin, actor rigging, camera motion, media tracks, project library and MP4 export.
-- **AI / Script workspace:** Sflip's existing scene parser, AI provider router, character and asset bank. The editor-native project bridge is a separate, testable phase.
+- **Animation Studio:** powered by the upstream KinetiFrame editor, compiled into the Sflip APK. Includes frame-by-frame drawing, layers, onion skin, actor rigging, camera movement for animated scenes, media tracks, project library and MP4 export.
+- **AI / Script workspace:** Sflip's scene parser, AI provider router, character and asset bank. It should turn scripts into animation-ready characters, scenes, actions, timing and editor-native project plans. The editor-native project bridge is a separate, testable phase.
 - **FlipaClip companion:** optional accessibility-based drawing automation, calibration and live UI inventory. FlipaClip is not required to create or edit Sflip projects.
+
+## Animation requirements
+
+- Support both hand-drawn frame-by-frame animation and rigged/mesh-based character animation.
+- Focus on expressive character acting, organic linework, believable movement, and consistent character identity and art style across frames.
+- Support animated objects, creatures, environments, scene backgrounds, props and effects that belong to animated scenes.
+- Do not present geometric placeholders, polygon-only characters or procedural stand-ins as finished artwork.
+- Keep animation timing, frame exposure, layers and audio editable wherever the underlying editor supports them.
 
 ## Engineering priorities
 
@@ -36,4 +44,3 @@ The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs ed
 - Product roadmap: docs/HYBRID_INTEGRATION_PLAN.md
 
 Sflip does not modify the separate Sarim4151/Studio repository. The previous Studio library integration has been removed from the Sflip build.
-~~~
