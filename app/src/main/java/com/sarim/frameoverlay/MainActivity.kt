@@ -73,6 +73,7 @@ import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
 import com.sarim.frameoverlay.narration.KokoroNarrationScreen
 import com.sarim.frameoverlay.narration.NarrationSegmentFile
+import com.sarim.frameoverlay.narration.NarrationInteractionPolicy
 import com.sarim.frameoverlay.parser.AiScriptClient
 import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
@@ -130,7 +131,7 @@ private fun MainAppScreen() {
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
     var isImportingToStudio by remember { mutableStateOf(false) }
-    var isNarrationGenerating by remember { mutableStateOf(false) }
+    var isNarrationBusy by remember { mutableStateOf(false) }
     var studioImportProgress by remember { mutableIntStateOf(0) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
@@ -219,14 +220,19 @@ private fun MainAppScreen() {
         }
     }
 
+    val canNavigateAway = NarrationInteractionPolicy.canNavigateAway(
+        isNarrationBusy = isNarrationBusy,
+        isImportingToStudio = isImportingToStudio
+    )
+
     Scaffold { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Narration", maxLines = 1, softWrap = false) })
-                Tab(selected = false, onClick = {
+                Tab(selected = selectedTab == 0, enabled = canNavigateAway, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 3, enabled = canNavigateAway, onClick = { selectedTab = 3 }, text = { Text("Narration", maxLines = 1, softWrap = false) })
+                Tab(selected = false, enabled = canNavigateAway, onClick = {
                     context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
                 }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
             }
@@ -299,7 +305,7 @@ private fun MainAppScreen() {
                         }
 
                         OutlinedButton(
-                            enabled = !isImportingToStudio && !isNarrationGenerating && activeProject.frames.isNotEmpty(),
+                            enabled = !isImportingToStudio && !isNarrationBusy && activeProject.frames.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isImportingToStudio = true
@@ -435,7 +441,7 @@ private fun MainAppScreen() {
                             animationFps = activeProject.fps,
                             animationFrameCount = activeProject.frames.size,
                             isImporting = isImportingToStudio,
-                            onChunkingChanged = { isNarrationGenerating = it },
+                            onOperationBusyChanged = { isNarrationBusy = it },
                             onNarrationReady = { generatedNarrationSegments = it.orEmpty() }
                         )
                     }

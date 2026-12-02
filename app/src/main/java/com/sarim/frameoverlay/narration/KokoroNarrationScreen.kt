@@ -30,7 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,7 +44,7 @@ fun KokoroNarrationScreen(
     animationFps: Int,
     animationFrameCount: Int,
     isImporting: Boolean = false,
-    onChunkingChanged: (Boolean) -> Unit = {},
+    onOperationBusyChanged: (Boolean) -> Unit = {},
     onNarrationReady: (List<NarrationSegmentFile>?) -> Unit
 ) {
     val context = LocalContext.current
@@ -73,9 +75,17 @@ fun KokoroNarrationScreen(
     var frameAlignmentError by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val canChangeModel = NarrationInteractionPolicy.canChangeModel(
+        isDownloading = isDownloading,
+        isLoadingEngine = isLoadingEngine,
+        isSynthesizing = isSynthesizing,
+        isAuditioning = isAuditioning,
+        isChunking = isChunking,
+        isImporting = isImporting
+    )
 
     LaunchedEffect(variant) {
-        engine.close()
+        engineMutex.withLock { engine.close() }
         player.stop()
         voices = emptyList()
         voiceAuditionFile = null
@@ -128,10 +138,12 @@ fun KokoroNarrationScreen(
         }
     }
 
-    DisposableEffect(engine, player) {
+    DisposableEffect(engine, player, engineMutex) {
         onDispose {
             player.close()
-            engine.close()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                engineMutex.withLock { engine.close() }
+            }
         }
     }
 
@@ -149,14 +161,14 @@ fun KokoroNarrationScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = variant == KokoroModelVariant.GPU,
-                        onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isChunking && !isImporting) variant = KokoroModelVariant.GPU },
-                        enabled = !isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isChunking && !isImporting,
+                        onClick = { if (canChangeModel) variant = KokoroModelVariant.GPU },
+                        enabled = canChangeModel,
                         label = { Text("GPU") }
                     )
                     FilterChip(
                         selected = variant == KokoroModelVariant.CPU,
-                        onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning) variant = KokoroModelVariant.CPU },
-                        enabled = !isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning,
+                        onClick = { if (canChangeModel) variant = KokoroModelVariant.CPU },
+                        enabled = canChangeModel,
                         label = { Text("CPU fallback") }
                     )
                 }
@@ -182,18 +194,23 @@ fun KokoroNarrationScreen(
                     onClick = {
                         scope.launch {
                             isDownloading = true
-                            downloadProgress = 0f
-                            errorMessage = null
-                            runCatching {
-                                modelStore.download(variant) { progress ->
-                                    scope.launch(Dispatchers.Main) { downloadProgress = progress.fraction }
+                            onOperationBusyChanged(true)
+                            try {
+                                downloadProgress = 0f
+                                errorMessage = null
+                                runCatching {
+                                    modelStore.download(variant) { progress ->
+                                        scope.launch(Dispatchers.Main) { downloadProgress = progress.fraction }
+                                    }
+                                }.onSuccess { file ->
+                                    modelFile = file
+                                }.onFailure { error ->
+                                    errorMessage = error.message ?: "Model download failed"
                                 }
-                            }.onSuccess { file ->
-                                modelFile = file
-                            }.onFailure { error ->
-                                errorMessage = error.message ?: "Model download failed"
+                            } finally {
+                                isDownloading = false
+                                onOperationBusyChanged(false)
                             }
-                            isDownloading = false
                         }
                     }
                 ) { Text("Download Kokoro model") }
@@ -210,30 +227,35 @@ fun KokoroNarrationScreen(
                         val file = modelFile ?: return@Button
                         scope.launch {
                             isLoadingEngine = true
-                            player.stop()
-                            isPlaying = false
-                            voiceAuditionFile = null
-                            previewFile = null
-                            previewDuration = null
-                            wordTimings = emptyList()
-                            audioSampleRateHz = 0
-                            audioSampleCount = 0L
-                            alignedWordFrames = emptyList()
-                            frameAlignmentError = null
-                            onNarrationReady(null)
-                            errorMessage = null
-                            runCatching {
-                                engineMutex.withLock { withContext(Dispatchers.Default) { engine.initialize(file, variant) } }
-                            }.onSuccess { available ->
-                                voices = available
-                                selectedVoiceId = available.firstOrNull {
-                                    it.voiceId == KokoroNarrationEngine.DEFAULT_VOICE
-                                }?.voiceId ?: available.first().voiceId
+                            onOperationBusyChanged(true)
+                            try {
+                                player.stop()
+                                isPlaying = false
                                 voiceAuditionFile = null
-                            }.onFailure { error ->
-                                errorMessage = error.message ?: "Could not initialize Kokoro"
+                                previewFile = null
+                                previewDuration = null
+                                wordTimings = emptyList()
+                                audioSampleRateHz = 0
+                                audioSampleCount = 0L
+                                alignedWordFrames = emptyList()
+                                frameAlignmentError = null
+                                onNarrationReady(null)
+                                errorMessage = null
+                                runCatching {
+                                    engineMutex.withLock { withContext(Dispatchers.Default) { engine.initialize(file, variant) } }
+                                }.onSuccess { available ->
+                                    voices = available
+                                    selectedVoiceId = available.firstOrNull {
+                                        it.voiceId == KokoroNarrationEngine.DEFAULT_VOICE
+                                    }?.voiceId ?: available.first().voiceId
+                                    voiceAuditionFile = null
+                                }.onFailure { error ->
+                                    errorMessage = error.message ?: "Could not initialize Kokoro"
+                                }
+                            } finally {
+                                isLoadingEngine = false
+                                onOperationBusyChanged(false)
                             }
-                            isLoadingEngine = false
                         }
                     }
                 ) {
@@ -276,25 +298,30 @@ fun KokoroNarrationScreen(
                             val voiceId = selectedVoiceId
                             scope.launch {
                                 isAuditioning = true
-                                errorMessage = null
-                                voiceAuditionFile = null
-                                player.stop()
-                                isPlaying = false
-                                runCatching {
-                                    val result = engineMutex.withLock { engine.synthesize(KokoroNarrationEngine.VOICE_AUDITION_TEXT, voiceId) }
-                                    withContext(Dispatchers.IO) {
-                                        val directory = File(context.filesDir, "narration/auditions").apply { mkdirs() }
-                                        val safeVoiceId = voiceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                                        val output = File(directory, "kokoro_$safeVoiceId.wav")
-                                        Pcm16WavWriter.write(output, result.samples, result.sampleRateHz)
-                                        output
+                                onOperationBusyChanged(true)
+                                try {
+                                    errorMessage = null
+                                    voiceAuditionFile = null
+                                    player.stop()
+                                    isPlaying = false
+                                    runCatching {
+                                        val result = engineMutex.withLock { engine.synthesize(KokoroNarrationEngine.VOICE_AUDITION_TEXT, voiceId) }
+                                        withContext(Dispatchers.IO) {
+                                            val directory = File(context.filesDir, "narration/auditions").apply { mkdirs() }
+                                            val safeVoiceId = voiceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                            val output = File(directory, "kokoro_$safeVoiceId.wav")
+                                            Pcm16WavWriter.write(output, result.samples, result.sampleRateHz)
+                                            output
+                                        }
+                                    }.onSuccess { file ->
+                                        voiceAuditionFile = file
+                                    }.onFailure { error ->
+                                        errorMessage = error.message ?: "Voice audition failed"
                                     }
-                                }.onSuccess { file ->
-                                    voiceAuditionFile = file
-                                }.onFailure { error ->
-                                    errorMessage = error.message ?: "Voice audition failed"
+                                } finally {
+                                    isAuditioning = false
+                                    onOperationBusyChanged(false)
                                 }
-                                isAuditioning = false
                             }
                         }
                     ) {
@@ -352,37 +379,42 @@ fun KokoroNarrationScreen(
                     onClick = {
                         scope.launch {
                             isSynthesizing = true
-                            player.stop()
-                            isPlaying = false
-                            onNarrationReady(null)
-                            previewFile = null
-                            previewDuration = null
-                            wordTimings = emptyList()
-                            audioSampleRateHz = 0
-                            audioSampleCount = 0L
-                            alignedWordFrames = emptyList()
-                            frameAlignmentError = null
-                            errorMessage = null
-                            runCatching {
-                                val result = engineMutex.withLock { engine.synthesize(narrationText, selectedVoiceId) }
-                                val file = withContext(Dispatchers.IO) {
-                                    val directory = File(context.filesDir, "narration").apply { mkdirs() }
-                                    val output = File(directory, "kokoro_preview.wav")
-                                    Pcm16WavWriter.write(output, result.samples, result.sampleRateHz)
-                                    output
+                            onOperationBusyChanged(true)
+                            try {
+                                player.stop()
+                                isPlaying = false
+                                onNarrationReady(null)
+                                previewFile = null
+                                previewDuration = null
+                                wordTimings = emptyList()
+                                audioSampleRateHz = 0
+                                audioSampleCount = 0L
+                                alignedWordFrames = emptyList()
+                                frameAlignmentError = null
+                                errorMessage = null
+                                runCatching {
+                                    val result = engineMutex.withLock { engine.synthesize(narrationText, selectedVoiceId) }
+                                    val file = withContext(Dispatchers.IO) {
+                                        val directory = File(context.filesDir, "narration").apply { mkdirs() }
+                                        val output = File(directory, "kokoro_preview.wav")
+                                        Pcm16WavWriter.write(output, result.samples, result.sampleRateHz)
+                                        output
+                                    }
+                                    result to file
+                                }.onSuccess { (result, file) ->
+                                    previewFile = file
+                                    onNarrationReady(listOf(NarrationSegmentFile(narrationText, file)))
+                                    previewDuration = result.durationSeconds
+                                    wordTimings = result.wordTimingEstimates
+                                    audioSampleRateHz = result.sampleRateHz
+                                    audioSampleCount = result.sampleCount
+                                }.onFailure { error ->
+                                    errorMessage = error.message ?: "Narration synthesis failed"
                                 }
-                                result to file
-                            }.onSuccess { (result, file) ->
-                                previewFile = file
-                                onNarrationReady(listOf(NarrationSegmentFile(narrationText, file)))
-                                previewDuration = result.durationSeconds
-                                wordTimings = result.wordTimingEstimates
-                                audioSampleRateHz = result.sampleRateHz
-                                audioSampleCount = result.sampleCount
-                            }.onFailure { error ->
-                                errorMessage = error.message ?: "Narration synthesis failed"
+                            } finally {
+                                isSynthesizing = false
+                                onOperationBusyChanged(false)
                             }
-                            isSynthesizing = false
                         }
                     }
                 ) {
@@ -445,7 +477,7 @@ fun KokoroNarrationScreen(
             enabled = voices.isNotEmpty() && !isLoadingEngine && !isSynthesizing && !isAuditioning && !isImporting,
             onBusyChange = {
                 isChunking = it
-                onChunkingChanged(it)
+                onOperationBusyChanged(it)
             },
             onNarrationReady = onNarrationReady
         )
