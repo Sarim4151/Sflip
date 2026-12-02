@@ -68,6 +68,21 @@ object FlipaClipHybridWorkflowPlanner {
                 }
             }
         }
+        // Exposure intervals on one layer must never overlap another cel on that layer.
+        // FlipaClip cels are mutually exclusive timeline contents; an earlier hold cannot
+        // silently cover a later drawing/duplicate operation.
+        scene.cels.asSequence()
+            .filter { it.layerId in known && it.frameIndex in 0 until required &&
+                it.holdThroughFrame in it.frameIndex until required }
+            .groupBy { it.layerId }
+            .forEach { (layerId, layerCels) ->
+                val ordered = layerCels.sortedBy { it.frameIndex }
+                ordered.zipWithNext().forEach { (current, next) ->
+                    if (current.holdThroughFrame >= next.frameIndex) {
+                        errors += "Layer $layerId has overlapping cel exposures at frames ${current.frameIndex}.. ${current.holdThroughFrame} and ${next.frameIndex}."
+                    }
+                }
+            }
         if (errors.isNotEmpty()) return FlipaClipPlanResult.Invalid(errors.distinct())
 
         val ops = mutableListOf<FlipaClipWorkflowOperation>()

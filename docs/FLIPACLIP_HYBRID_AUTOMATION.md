@@ -121,3 +121,14 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Added a dedicated `BUCKET_PROPERTY` catalog kind and read-only `FlipaClipBucketThresholdMatcher`. It requires a fresh, non-truncated FlipaClip snapshot, exactly one selected Bucket tool, one exact threshold/percentage control, and either an explicit long-press action or a valid numeric range with `ACTION_SET_PROGRESS`.
 - It explicitly rejects layer opacity, brush opacity, unrelated sliders, ambiguous controls, stale/foreign snapshots and controls without the documented interaction affordance.
 - This is discovery only. No threshold value is configured or changed yet: the official gesture describes a press-and-hold vertical drag, but its distance-to-percentage mapping and current-build accessibility representation are not established. Do not guess a drag distance or treat a generic percentage control as the threshold. Live phone inspection is required before an executor can be safely enabled.
+
+
+## Bucket threshold gesture — continuous hold requirement
+- The threshold percentage control must remain pressed throughout vertical movement. Model the interaction as one continuous pointer gesture: touch down, move vertically while still down, observe percentage feedback during the same hold, then release. A long-click followed by a separate drag is incorrect because releasing ends the interaction.
+- The user will supply a screen recording demonstrating the installed FlipaClip build. Until reviewed, defer live control identification, touch target bounds, path/duration calibration, percentage feedback extraction, and final-value verification. Do not guess the mapping between drag distance and percentage.
+- Source-level planner work may continue independently; do not represent the threshold executor as implemented.
+
+## Planner exposure-overlap invariant
+- Scene planning rejects two cel exposure intervals on the same layer when the earlier cel's `holdThroughFrame` reaches or passes the next cel's `frameIndex`.
+- Adjacent intervals are valid when the earlier exposure ends at frame N and the next cel starts at N+1. Different layers may overlap in time.
+- This is deterministic input validation only; actual FlipaClip exposure-stretch execution and visual/timeline verification remain deferred until a live screen recording/device session.

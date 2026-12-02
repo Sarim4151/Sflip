@@ -67,6 +67,28 @@ class FlipaClipHybridWorkflowPlannerTest {
         assertTrue((r as FlipaClipPlanResult.Invalid).reasons.size >= 3)
     }
 
+    @Test fun rejectsOverlappingExposureIntervalsOnTheSameLayer() {
+        val overlapping = scene().copy(
+            cels = listOf(
+                FlipaClipCelSpec("character", 0, "pose-a", holdThroughFrame = 12),
+                FlipaClipCelSpec("character", 12, "pose-b")
+            )
+        )
+        val result = FlipaClipHybridWorkflowPlanner.plan(overlapping, 120)
+        assertTrue(result is FlipaClipPlanResult.Invalid)
+        assertTrue((result as FlipaClipPlanResult.Invalid).reasons.any { it.contains("overlapping cel exposures") })
+    }
+
+    @Test fun allowsAdjacentNonOverlappingExposureIntervalsOnTheSameLayer() {
+        val adjacent = scene().copy(
+            cels = listOf(
+                FlipaClipCelSpec("character", 0, "pose-a", holdThroughFrame = 11),
+                FlipaClipCelSpec("character", 12, "pose-b")
+            )
+        )
+        assertTrue(FlipaClipHybridWorkflowPlanner.plan(adjacent, 120) is FlipaClipPlanResult.Success)
+    }
+
     @Test fun rejectsUnsupportedFpsAndNegativeExistingFrameCount() {
         assertTrue(FlipaClipHybridWorkflowPlanner.plan(scene(fps = 31), 0) is FlipaClipPlanResult.Invalid)
         assertTrue(FlipaClipHybridWorkflowPlanner.plan(scene(), -1) is FlipaClipPlanResult.Invalid)
