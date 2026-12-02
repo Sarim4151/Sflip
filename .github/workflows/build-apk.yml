@@ -103,7 +103,7 @@ jobs:
           "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-home.png"
           timeout 30 "$ADB" shell uiautomator dump /sdcard/sflip-home.xml > /dev/null
           "$ADB" pull /sdcard/sflip-home.xml "$RUNNER_TEMP/sflip-home.xml"
-          read -r tab_x tab_y < <(python3 - "$RUNNER_TEMP/sflip-home.xml" <<'PY'
+          python3 - "$RUNNER_TEMP/sflip-home.xml" > "$RUNNER_TEMP/sflip-narration-tab-coordinates.txt" 2> "$RUNNER_TEMP/sflip-navigation-debug.log" <<'PY'
           import re, sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
           for node in root.iter("node"):
@@ -112,21 +112,32 @@ jobs:
               descendants = list(node.iter("node"))
               labels = " ".join((child.attrib.get("text", "") + " " + child.attrib.get("content-desc", "")).lower() for child in descendants)
               bounds = node.attrib.get("bounds", "")
-              match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+              match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
               if "narration" in labels and match:
                   x1, y1, x2, y2 = map(int, match.groups())
                   print((x1 + x2) // 2, (y1 + y2) // 2)
                   break
           else:
-              raise SystemExit("Clickable Narration tab was not found in the visible Android UI hierarchy")
+              raise SystemExit("Clickable Narration tab was not found")
           PY
-          echo "Tapping Narration tab at $tab_x,$tab_y"
-          "$ADB" shell input tap "$tab_x" "$tab_y"
+          if ! read -r tab_x tab_y < "$RUNNER_TEMP/sflip-narration-tab-coordinates.txt"; then
+            echo "Could not read Narration tab coordinates" >> "$RUNNER_TEMP/sflip-navigation-debug.log"
+            cat "$RUNNER_TEMP/sflip-navigation-debug.log"
+            exit 1
+          fi
+          echo "Narration tab coordinates: $tab_x,$tab_y" >> "$RUNNER_TEMP/sflip-navigation-debug.log"
+          if ! "$ADB" shell input tap "$tab_x" "$tab_y" >> "$RUNNER_TEMP/sflip-navigation-debug.log" 2>&1; then
+            echo "ADB tap command failed" >> "$RUNNER_TEMP/sflip-navigation-debug.log"
+            cat "$RUNNER_TEMP/sflip-navigation-debug.log"
+            exit 1
+          fi
           narration_ready=false
           for attempt in $(seq 1 10); do
-            timeout 30 "$ADB" shell uiautomator dump /sdcard/sflip-narration.xml > "$RUNNER_TEMP/sflip-uiautomator.txt" 2>&1
-            "$ADB" pull /sdcard/sflip-narration.xml "$RUNNER_TEMP/sflip-narration.xml" > /dev/null
-            if python3 - "$RUNNER_TEMP/sflip-narration.xml" <<'PY'
+            echo "Narration UI check attempt $attempt" >> "$RUNNER_TEMP/sflip-navigation-debug.log"
+            "$ADB" shell rm -f /sdcard/sflip-narration.xml >> "$RUNNER_TEMP/sflip-navigation-debug.log" 2>&1 || true
+            if timeout 20 "$ADB" shell uiautomator dump /sdcard/sflip-narration.xml >> "$RUNNER_TEMP/sflip-navigation-debug.log" 2>&1; then
+              if "$ADB" pull /sdcard/sflip-narration.xml "$RUNNER_TEMP/sflip-narration.xml" >> "$RUNNER_TEMP/sflip-navigation-debug.log" 2>&1; then
+                if python3 - "$RUNNER_TEMP/sflip-narration.xml" >> "$RUNNER_TEMP/sflip-navigation-debug.log" 2>&1 <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
           labels = [node.attrib.get("text", "") for node in root.iter("node")]
@@ -135,18 +146,25 @@ jobs:
           print("Narration UI check:", "title=", title, "download_action=", download)
           raise SystemExit(0 if title and download else 1)
           PY
-            then
-              narration_ready=true
-              break
+                then
+                  narration_ready=true
+                  break
+                fi
+              fi
             fi
             sleep 2
           done
           if [ "$narration_ready" != "true" ]; then
-            echo "Narration screen UI check failed; current accessibility hierarchy follows:"
-            cat "$RUNNER_TEMP/sflip-narration.xml"
-            "$ADB" logcat -d -s AndroidRuntime:E
+            echo "Narration screen UI check failed; current accessibility hierarchy follows:" >> "$RUNNER_TEMP/sflip-navigation-debug.log"
+            if [ -f "$RUNNER_TEMP/sflip-narration.xml" ]; then
+              cat "$RUNNER_TEMP/sflip-narration.xml" >> "$RUNNER_TEMP/sflip-navigation-debug.log"
+            fi
+            "$ADB" logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/sflip-navigation-logcat.txt" 2>&1 || true
+            cat "$RUNNER_TEMP/sflip-navigation-debug.log"
+            cat "$RUNNER_TEMP/sflip-navigation-logcat.txt"
             exit 1
           fi
+          cat "$RUNNER_TEMP/sflip-navigation-debug.log"
           "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-narration.png"
       - name: Upload Android emulator smoke evidence
         if: always()
@@ -161,6 +179,9 @@ jobs:
             ${{ runner.temp }}/sflip-narration.png
             ${{ runner.temp }}/sflip-narration.xml
             ${{ runner.temp }}/sflip-uiautomator.txt
+            ${{ runner.temp }}/sflip-narration-tab-coordinates.txt
+            ${{ runner.temp }}/sflip-navigation-debug.log
+            ${{ runner.temp }}/sflip-navigation-logcat.txt
             ${{ runner.temp }}/sflip-narration.xml
           if-no-files-found: warn
           retention-days: 7
