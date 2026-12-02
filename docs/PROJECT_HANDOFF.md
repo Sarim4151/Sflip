@@ -616,3 +616,15 @@ This section supersedes the earlier “awaiting CI #128” status above. Histori
 - Physical CMF Phone 1 testing and actual FlipaClip brush/color/layer/frame execution are still not certified by CI. Emulator smoke validates app launch and Narration navigation only.
 - Next work: (1) inspect and improve semantic color planning without guessing FlipaClip picker controls; expand from five broad roles into per-material base/shadow/highlight intent only with backward-compatible parsing and a verified way to select actual colors; (2) make brush-painted fills less mechanical and preserve linework, with geometry tests for concave/convex shapes and stroke bounds; (3) implement semantic artwork quality checks beyond simple canvas pixel change; (4) improve reference-driven image/cel input and source provenance; (5) keep native KinetiFrame actor/raster bridge and frame-by-frame workflow coherent. Do not treat geometric preview output as final art.
 - User's operating constraints remain: Sflip/main only; phone-only CMF Phone 1 (6GB); no Codex, laptop/PC setup or Mobilerun; never touch Studio or AnimeScienceStudio_Next; preserve user commits; after each source commit wait for all CI steps and inspect full XML, artifacts and smoke evidence before another source commit; do not inspect or report APK size.
+
+
+---
+
+## 2 December 2026 — procedural preview retired; project references consolidated
+
+- User asked to remove the preview if it provides no value and add references plus all prior Sflip discussions to repository documentation.
+- Verified the old home screen started with `ScriptSceneGenerator.generateFromScript(DEFAULT_SCRIPT)`, creating a “Procedural Preview” with geometric placeholder art. CI #131 screenshot confirmed the crude polygon-style character/environment was not useful as animation-quality evidence.
+- Decision implemented: new projects start as an empty `Untitled Animation`; removed the home-screen procedural-preview action and canvas preview player; removed the redundant procedural generator call before AI generation. Genuine native KinetiFrame drawing, playback, editing and export remain. AI vector output remains a draft and is not represented as finished anime artwork.
+- Added `docs/PROJECT_REQUIREMENTS.md` and `docs/REFERENCES.md`; README links both. The references index covers FlipaClip official help/tutorials and user recording observations, KinetiFrame and evaluated editors, Lottie/GSAP, Kokoro/MediaPipe, Android automation and asset licensing/provenance.
+- CI #131 for parent `88f78676e42cb370750abff8ca93bea3ebb0ec70` passed all steps. Full XML: 301 suites, 1,241 tests, zero failures/errors/skips. Emulator installed/launched app; Narration title/download action detected; screenshots inspected; no fatal logcat exceptions. Emulator-only evidence, not CMF Phone 1 or live FlipaClip certification.
+- This source+documentation update needs its own CI. Wait for all steps, inspect full XML, artifacts and emulator evidence before another commit. Do not inspect/report APK size.

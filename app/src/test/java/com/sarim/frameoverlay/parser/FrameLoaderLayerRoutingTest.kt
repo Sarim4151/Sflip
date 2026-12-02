@@ -10,6 +10,12 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class FrameLoaderLayerRoutingTest {
     @Test
+    fun startsWithAnEmptyProjectInsteadOfProceduralPlaceholderArtwork() {
+        assertEquals("Untitled Animation", FrameLoader.currentProject.name)
+        assertTrue(FrameLoader.currentProject.frames.isEmpty())
+    }
+
+    @Test
     fun parsesExplicitLayerIndicesForStrokesAndFills() {
         val project = FrameLoader.parseJson(
             """{

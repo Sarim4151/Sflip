@@ -124,8 +124,6 @@ private fun MainAppScreen() {
     var visualUiProfile by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualUiProfile) }
 
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
-    var previewIndex by remember { mutableIntStateOf(0) }
-    var isPreviewPlaying by remember { mutableStateOf(false) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
     var generatedNarrationSegments by remember { mutableStateOf<List<NarrationSegmentFile>>(emptyList()) }
@@ -171,13 +169,6 @@ private fun MainAppScreen() {
             strokeSpeedScale = speedScale,
             toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel)
         )
-    }
-
-    LaunchedEffect(isPreviewPlaying, activeProject) {
-        while (isPreviewPlaying && activeProject.frames.isNotEmpty()) {
-            delay((1000L / activeProject.fps.coerceIn(1, 30)).coerceAtLeast(33L))
-            previewIndex = (previewIndex + 1) % activeProject.frames.size
-        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -267,12 +258,6 @@ private fun MainAppScreen() {
             ) {
                 when (selectedTab) {
                     0 -> {
-                        LivePreviewCard(
-                            project = activeProject, frameIndex = previewIndex, isPlaying = isPreviewPlaying,
-                            onTogglePlay = { isPreviewPlaying = !isPreviewPlaying },
-                            onSeek = { isPreviewPlaying = false; previewIndex = it }
-                        )
-
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
@@ -300,36 +285,25 @@ private fun MainAppScreen() {
                         Text("Default scene duration: ${"%.1f".format(defaultDurationSec)}s (${(defaultDurationSec * fps).roundToInt()} frames)")
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    val proj = ScriptSceneGenerator.generateFromScript(scriptText, fps, defaultDurationSec)
-                                    FrameLoader.setProject(proj); activeProject = proj; previewIndex = 0; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
-                                    Toast.makeText(context, "Generated ${proj.frames.size} frames @ ${fps}fps", Toast.LENGTH_SHORT).show()
+                        OutlinedButton(
+                            enabled = !isGeneratingAi && apiKeyOrUrl.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                isGeneratingAi = true
+                                scope.launch {
+                                    val result = AiScriptClient.generateWithModel(selectedProvider, apiKeyOrUrl, modelName, scriptText, (defaultDurationSec * fps).roundToInt())
+                                    isGeneratingAi = false
+                                    result.onSuccess { proj ->
+                                        FrameLoader.setProject(proj); activeProject = proj
+                                        startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                                        Toast.makeText(context, "AI vector draft generated: ${proj.frames.size} frames. Review artwork quality before export.", Toast.LENGTH_LONG).show()
+                                    }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
                                 }
-                            ) { Text("Generate Procedural Preview") }
-
-                            OutlinedButton(
-                                enabled = !isGeneratingAi && apiKeyOrUrl.isNotBlank(),
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    isGeneratingAi = true
-                                    scope.launch {
-                                        ScriptSceneGenerator.generateFromScript(scriptText, fps, defaultDurationSec)
-                                        val result = AiScriptClient.generateWithModel(selectedProvider, apiKeyOrUrl, modelName, scriptText, (defaultDurationSec * fps).roundToInt())
-                                        isGeneratingAi = false
-                                        result.onSuccess { proj ->
-                                            FrameLoader.setProject(proj); activeProject = proj; previewIndex = 0
-                                            Toast.makeText(context, "AI vector draft generated: ${proj.frames.size} frames", Toast.LENGTH_SHORT).show()
-                                        }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
-                                    }
-                                }
-                            ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("AI Vector Draft") }
-                        }
+                            }
+                        ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Vector Draft") }
 
                         Text(
-                            "Procedural mode creates a rough preview. The current AI mode returns editable vector strokes and fills, not new raster character drawings; neither is a finished anime-art generator yet.",
+                            "No procedural placeholder artwork is generated. AI output remains an editable vector draft and must pass visual artwork and frame-consistency review before it is treated as finished animation. Use Full Studio for genuine drawing, editing and playback.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -590,74 +564,3 @@ private fun MainAppScreen() {
     }
 }
 
-@Composable
-private fun LivePreviewCard(
-    project: AnimationProject,
-    frameIndex: Int,
-    isPlaying: Boolean,
-    onTogglePlay: () -> Unit,
-    onSeek: (Int) -> Unit
-) {
-    val safeIdx = frameIndex.coerceIn(0, (project.frames.size - 1).coerceAtLeast(0))
-    val frame = project.frames.getOrNull(safeIdx)
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(project.name, style = MaterialTheme.typography.titleSmall)
-                    if (project.name.startsWith("Procedural Preview")) {
-                        Text(
-                            "Procedural preview only — replace with finished artwork before final export.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    Text("${frame?.sceneTitle ?: ""} · Frame ${safeIdx + 1}/${project.frames.size} (${project.fps}fps)", style = MaterialTheme.typography.bodySmall)
-                }
-                OutlinedButton(onClick = onTogglePlay) { Text(if (isPlaying) "Pause" else "Preview") }
-            }
-
-            Canvas(
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                    .background(Color.White, RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFFD1D5DB), RoundedCornerShape(8.dp))
-            ) {
-                if (frame != null) {
-                    frame.backgroundStrokes.forEach { stroke ->
-                        if (stroke.points.size >= 2) {
-                            val path = Path().apply {
-                                moveTo(stroke.points[0].x * size.width, stroke.points[0].y * size.height)
-                                for (i in 1 until stroke.points.size) lineTo(stroke.points[i].x * size.width, stroke.points[i].y * size.height)
-                            }
-                            drawPath(path, color = Color(0xFF64748B), style = Stroke(width = 2.5f))
-                        }
-                    }
-                    frame.foregroundStrokes.forEach { stroke ->
-                        if (stroke.points.size >= 2) {
-                            val path = Path().apply {
-                                moveTo(stroke.points[0].x * size.width, stroke.points[0].y * size.height)
-                                for (i in 1 until stroke.points.size) lineTo(stroke.points[i].x * size.width, stroke.points[i].y * size.height)
-                            }
-                            drawPath(path, color = Color(0xFF111827), style = Stroke(width = 3.5f))
-                        }
-                    }
-                    (frame.backgroundFills + frame.foregroundFills).forEach { fill ->
-                        val dotColor = when (fill.colorRole) {
-                            ColorRole.SKY_BG -> Color(0xFF38BDF8)
-                            ColorRole.GROUND_PROP -> Color(0xFF22C55E)
-                            ColorRole.CHARACTER -> Color(0xFFF59E0B)
-                            ColorRole.ACCENT -> Color(0xFFEC4899)
-                            ColorRole.OUTLINE -> Color(0xFF374151)
-                        }
-                        drawCircle(dotColor, radius = 5f, center = Offset(fill.point.x * size.width, fill.point.y * size.height))
-                    }
-                }
-            }
-
-            if (project.frames.size > 1) {
-                Slider(value = safeIdx.toFloat(), onValueChange = { onSeek(it.roundToInt()) }, valueRange = 0f..(project.frames.size - 1).toFloat())
-            }
-        }
-    }
-}

@@ -22,9 +22,10 @@ import kotlin.math.sin
 object FrameLoader {
 
     @Volatile
-    var currentProject: AnimationProject = ScriptSceneGenerator.generateFromScript(
-        script = ScriptSceneGenerator.DEFAULT_SCRIPT,
-        fps = 24
+    var currentProject: AnimationProject = AnimationProject(
+        name = "Untitled Animation",
+        fps = 24,
+        frames = emptyList()
     )
         private set
 
