@@ -107,30 +107,46 @@ jobs:
           import re, sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
           for node in root.iter("node"):
-              label = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).strip().lower()
+              if node.attrib.get("clickable") != "true":
+                  continue
+              descendants = list(node.iter("node"))
+              labels = " ".join((child.attrib.get("text", "") + " " + child.attrib.get("content-desc", "")).lower() for child in descendants)
               bounds = node.attrib.get("bounds", "")
               match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
-              if "narration" in label and match:
+              if "narration" in labels and match:
                   x1, y1, x2, y2 = map(int, match.groups())
-                  if y1 < 350:
-                      print((x1 + x2) // 2, (y1 + y2) // 2)
-                      break
+                  print((x1 + x2) // 2, (y1 + y2) // 2)
+                  break
           else:
-              raise SystemExit("Narration tab was not found in the visible Android UI hierarchy")
+              raise SystemExit("Clickable Narration tab was not found in the visible Android UI hierarchy")
           PY
+          echo "Tapping Narration tab at $tab_x,$tab_y"
           "$ADB" shell input tap "$tab_x" "$tab_y"
-          sleep 5
-          timeout 30 "$ADB" shell uiautomator dump /sdcard/sflip-narration.xml > /dev/null
-          "$ADB" pull /sdcard/sflip-narration.xml "$RUNNER_TEMP/sflip-narration.xml"
-          python3 - "$RUNNER_TEMP/sflip-narration.xml" <<'PY'
+          narration_ready=false
+          for attempt in $(seq 1 10); do
+            timeout 30 "$ADB" shell uiautomator dump /sdcard/sflip-narration.xml > "$RUNNER_TEMP/sflip-uiautomator.txt" 2>&1
+            "$ADB" pull /sdcard/sflip-narration.xml "$RUNNER_TEMP/sflip-narration.xml" > /dev/null
+            if python3 - "$RUNNER_TEMP/sflip-narration.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
           labels = [node.attrib.get("text", "") for node in root.iter("node")]
-          if not any("Offline English Narration" in label for label in labels):
-              raise SystemExit("Narration screen did not render its expected title")
-          if not any("Download Kokoro model" in label for label in labels):
-              raise SystemExit("Narration screen did not render the model download action")
+          title = any("Offline English Narration" in label for label in labels)
+          download = any("Download Kokoro model" in label for label in labels)
+          print("Narration UI check:", "title=", title, "download_action=", download)
+          raise SystemExit(0 if title and download else 1)
           PY
+            then
+              narration_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$narration_ready" != "true" ]; then
+            echo "Narration screen UI check failed; current accessibility hierarchy follows:"
+            cat "$RUNNER_TEMP/sflip-narration.xml"
+            "$ADB" logcat -d -s AndroidRuntime:E
+            exit 1
+          fi
           "$ADB" exec-out screencap -p > "$RUNNER_TEMP/sflip-narration.png"
       - name: Upload Android emulator smoke evidence
         if: always()
@@ -143,6 +159,8 @@ jobs:
             ${{ runner.temp }}/sflip-home.png
             ${{ runner.temp }}/sflip-home.xml
             ${{ runner.temp }}/sflip-narration.png
+            ${{ runner.temp }}/sflip-narration.xml
+            ${{ runner.temp }}/sflip-uiautomator.txt
             ${{ runner.temp }}/sflip-narration.xml
           if-no-files-found: warn
           retention-days: 7
