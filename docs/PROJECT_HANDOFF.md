@@ -414,7 +414,7 @@ After each cohesive source commit:
 - Engine close on model change and deferred disposal now serialize through the same mutex as inference, preventing teardown from racing an active synthesis operation.
 - Six unit tests cover idle availability and blocked model switching/navigation conditions.
 - This is emulator UI smoke coverage, not an end-to-end Kokoro test. Model download, LiteRT initialization, actual inference/voice quality, playback, and timeline import remain to be verified on the CMF Phone 1.
-- Current next implementation focus remains independent sentence/phrase chunk generation, per-chunk regeneration and aligned timeline clips. Review the existing chunk-generation code before changing it; do not claim it is complete merely because the operation lifecycle is now guarded.
+- Sentence/phrase chunk generation, individual chunk playback/regeneration and adjacent editable timeline clips already exist in source. This earlier roadmap sentence was stale; do not duplicate the feature.
 
 
 
@@ -437,4 +437,28 @@ After each cohesive source commit:
 - Generated projects can be imported into Full Studio through `KinetiFrameProjectImporter`, but this import bridge does not itself create neural artwork. The current AI generation route is therefore text-to-vector-specification, not AI frame drawing.
 - Required next engineering phase: design a real AI-assisted frame-by-frame drawing pipeline that produces new raster/painted frames or detailed vector paths, preserves character/style references across frames, supports shot-level keyframes and controlled in-betweening, and imports those results into the native editor without silently falling back to polygons. Keep procedural generation clearly labeled as preview/fallback. Add objective image-based gates (identity/style similarity, frame difference/temporal stability, subject completeness and artifact checks) and explicit provenance/licensing metadata for downloaded models/assets. Evaluate free/open and phone-feasible inference/download approaches before selecting a runtime; do not add an unverified heavy on-device model to the 6 GB phone.
 - This audit is source-level evidence only. It does not certify finished anime artwork or on-device generation performance.
+
+
+
+## Verified continuation — CI #118 (2026-12-02)
+
+- Documentation commit: `7a1d7588a6aa4f819f4b0bb29351030544ba3f99`; run #118: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46865598960) completed successfully.
+- Every workflow step passed, including combined build/tests, debug APK and test-report uploads, Android 35 emulator setup, APK install/launch, Narration UI navigation, smoke evidence upload and cleanup.
+- Complete downloaded XML report independently parsed across all Gradle test tasks: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**.
+- APK archive contains `app-debug.apk`. Emulator screenshot confirms the Narration screen and Download Kokoro model action; navigation log confirms the tab was discovered and tapped. Logcat contains no AndroidRuntime fatal exception. This is emulator smoke coverage, not Kokoro inference or CMF Phone 1 acceptance.
+- The home screenshot visibly shows simple polygon/stroke preview art under the misleading title “Universal Anime”. The next source increment renames this to “Procedural Preview”, changes the button labels to “Generate Procedural Preview” and “AI Vector Draft”, and displays an explicit notice that the current AI output is vector strokes/fills rather than new raster character drawings. This is a transparency fix, not the missing AI-art implementation.
+
+### Native editor capabilities confirmed
+
+- The pinned KinetiFrame engine already contains raster drawing, drawn-figure artwork, arbitrary skeleton templates, actor artwork storage, mesh skinning, actor rendering and actor-sketch binding workflows.
+- Sflip's current `KinetiFrameProjectImporter` renders Sflip stroke/fill data into per-frame raster layers and writes `ProjectDocument` / `frameLayers`; it does not create a reusable rigged actor document from generated character artwork.
+- Keep both native frame-by-frame drawing and reusable skeletal/mesh actor workflows. Do not replace either with motion-graphics templates or polygon-only placeholders.
+
+### Remote image-generation feasibility research
+
+- Hugging Face's official [ZeroGPU documentation](https://huggingface.co/docs/hub/main/spaces-zerogpu) currently lists **300 seconds/day** for free accounts, with shared GPU queueing. Its [Spaces API documentation](https://huggingface.co/docs/hub/spaces-api-endpoints) describes a queue-based Gradio REST API. This is a possible optional cloud route, not a guaranteed production service.
+- Current [Inference Providers pricing](https://huggingface.co/docs/inference-providers/main/pricing) lists no included monthly credits for free users; do not treat that API as free.
+- Candidate: `phrographica/Qwen-Image-Edit-2511-Lora-Sheet` is a running public ZeroGPU Space that creates 11 character views / 360° turnarounds from one reference image. Its README reports an approximately 53.8 GB model stack requiring `xlarge`, with an estimated 134 seconds of free-account quota for all 11 views. It may help produce character reference sheets for rigging, but it is not a frame-by-frame animation engine. The Space and every upstream model/LoRA license must be checked before integration.
+- Candidate: `YupengZhou/StoryDiffusion` can generate multiple story images with reference-based identity consistency, but its Space metadata declares CC-BY-NC-4.0. Treat it as non-commercial research only, not a default production dependency.
+- Neither Space has been invoked and no user quota was consumed. These are research candidates only. Prefer a configurable provider adapter with visible quota, attribution, license and failure/fallback reporting over hard-coding a third-party Space as a required dependency.
 

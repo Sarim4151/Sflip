@@ -257,7 +257,7 @@ private fun MainAppScreen() {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = { imageTracePicker.launch(arrayOf("image/*")) }
-                            ) { Text("Trace Anime Image") }
+                            ) { Text("Trace Reference Image") }
                         }
 
                         OutlinedTextField(
@@ -284,7 +284,7 @@ private fun MainAppScreen() {
                                     FrameLoader.setProject(proj); activeProject = proj; previewIndex = 0; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
                                     Toast.makeText(context, "Generated ${proj.frames.size} frames @ ${fps}fps", Toast.LENGTH_SHORT).show()
                                 }
-                            ) { Text("Generate Offline") }
+                            ) { Text("Generate Procedural Preview") }
 
                             OutlinedButton(
                                 enabled = !isGeneratingAi && apiKeyOrUrl.isNotBlank(),
@@ -297,12 +297,18 @@ private fun MainAppScreen() {
                                         isGeneratingAi = false
                                         result.onSuccess { proj ->
                                             FrameLoader.setProject(proj); activeProject = proj; previewIndex = 0
-                                            Toast.makeText(context, "AI generated ${proj.frames.size} frames", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "AI vector draft generated: ${proj.frames.size} frames", Toast.LENGTH_SHORT).show()
                                         }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
                                     }
                                 }
-                            ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate w/ AI") }
+                            ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("AI Vector Draft") }
                         }
+
+                        Text(
+                            "Procedural mode creates a rough preview. The current AI mode returns editable vector strokes and fills, not new raster character drawings; neither is a finished anime-art generator yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
                         OutlinedButton(
                             enabled = !isImportingToStudio && !isNarrationBusy && activeProject.frames.isNotEmpty(),
@@ -576,6 +582,13 @@ private fun LivePreviewCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(project.name, style = MaterialTheme.typography.titleSmall)
+                    if (project.name.startsWith("Procedural Preview")) {
+                        Text(
+                            "Procedural preview only — replace with finished artwork before final export.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Text("${frame?.sceneTitle ?: ""} · Frame ${safeIdx + 1}/${project.frames.size} (${project.fps}fps)", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = onTogglePlay) { Text(if (isPlaying) "Pause" else "Preview") }

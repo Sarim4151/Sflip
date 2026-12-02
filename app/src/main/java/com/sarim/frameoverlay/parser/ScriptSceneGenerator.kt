@@ -83,7 +83,7 @@ object ScriptSceneGenerator {
         CharacterBible.clear()
         val scenes = parseScenes(script, fps, defaultDurationSec)
         if (scenes.isEmpty()) return FrameLoader.createSampleBouncingBall()
-        return generateFromSpecs("Universal Anime (${scenes.size} scenes, ${fps}fps)", fps, scenes)
+        return generateFromSpecs("Procedural Preview (${scenes.size} scenes, ${fps}fps)", fps, scenes)
     }
 
     fun generateFromSpecs(name: String, fps: Int, scenes: List<ParsedScene>): AnimationProject {
