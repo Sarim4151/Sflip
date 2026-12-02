@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `3aa63ce188dfa703792a6aba3911ff6befa980a1` (run #98 succeeded; 1,209 tests across 295 suites, zero failures/errors/skips).  
+**Latest fully verified commit:** `b467016f9b84999327dff51b092efdb25ed3e864` (run #104 succeeded; 1,214 tests across 296 suites, zero failures/errors/skips).  
 
 ## Read this first in a new chat
 
@@ -374,3 +374,16 @@ After each cohesive source commit:
 - Both `Sflip-debug-apk` and `Sflip-test-reports` artifacts were uploaded. Do not inspect or report APK size.
 - README and product roadmap now consistently define Sflip as an animation-only 2D studio: frame-by-frame drawing, rigged/mesh animation, expressive character acting, scene backgrounds/props/effects, and optional FlipaClip. Motion-graphics templates and generic animated graphic compositions are explicitly out of scope.
 - This documentation change does not alter the narration implementation. Kokoro-82M remains integrated for offline English TTS, voice audition, WAV preview and editable timeline import; provisional word/frame timing still needs accuracy validation. Custom voice cloning and automatic lip-sync/viseme generation are not implemented. CMF Phone 1 runtime, memory, thermal and sound-quality validation remain pending.
+
+
+## Sentence-level offline narration clips — verified CI #104 (2026-12-02)
+
+- Current source commit: `b467016f9b84999327dff51b092efdb25ed3e864` — “Preserve legacy narration clip label”.
+- Run #104: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46850650743) completed successfully. All checkout, toolchain, test/build, APK upload, test-report upload and cleanup steps succeeded.
+- Full downloaded XML report: **1,214 tests / 296 suites / 0 failures / 0 errors / 0 skipped**. Debug APK and test-report artifacts were both uploaded. Do not inspect or report APK size.
+- Narration workspace now includes sentence/phrase segmentation. Long sentences split at whitespace boundaries; generated sentence clips are stored as independent PCM16 WAV files, each can be previewed and regenerated separately.
+- Full Studio import accepts multiple narration segments, copies each to a project-owned audio asset and creates a separate editable narration clip. Each clip receives its full source duration rounded up to the next animation frame and is placed contiguously; the integer frame grid can add less than one frame per segment. A legacy single-file importer helper preserves the original “Narration” clip label.
+- Regression tests cover sentence segmentation, long-sentence splitting, independent adjacent audio clips and fractional-duration clips. All passed in run #104.
+- CI evidence only. No emulator session has been run yet because the user has reached their upload limit and will attach the APK later. CMF Phone 1 listening quality, runtime stability, model initialization, memory, thermal behavior, actual offline generation and timeline playback remain pending. Model-provided word timings are still provisional; automatic lip-sync/viseme generation and custom voice cloning remain unimplemented.
+- Run #101 first exposed a nullable-list assignment in MainActivity; run #102 exposed a missing Material3 divider import; run #103 exposed the legacy single-clip label regression. All were fixed before the passing #104 checkpoint. The failed-run reports are partial and are not counted as successful verification.
+- Next narration work: improve chunk editing and persistence, ensure the existing full-script preview and sentence-chunk generation cannot run concurrently, add cleanup for superseded generated chunk files, and evaluate offline forced alignment before claiming word-accurate timing. Keep actual device validation pending until the APK is installed on the CMF Phone 1.
