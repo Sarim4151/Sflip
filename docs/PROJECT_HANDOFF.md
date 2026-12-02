@@ -628,3 +628,50 @@ This section supersedes the earlier “awaiting CI #128” status above. Histori
 - Added `docs/PROJECT_REQUIREMENTS.md` and `docs/REFERENCES.md`; README links both. The references index covers FlipaClip official help/tutorials and user recording observations, KinetiFrame and evaluated editors, Lottie/GSAP, Kokoro/MediaPipe, Android automation and asset licensing/provenance.
 - CI #131 for parent `88f78676e42cb370750abff8ca93bea3ebb0ec70` passed all steps. Full XML: 301 suites, 1,241 tests, zero failures/errors/skips. Emulator installed/launched app; Narration title/download action detected; screenshots inspected; no fatal logcat exceptions. Emulator-only evidence, not CMF Phone 1 or live FlipaClip certification.
 - This source+documentation update needs its own CI. Wait for all steps, inspect full XML, artifacts and emulator evidence before another commit. Do not inspect/report APK size.
+
+---
+
+## 2026-12-02 — dual-editor automation is now a governing requirement
+
+User explicitly clarified that **automatic animation in the native Sflip/KinetiFrame editor is equally important to FlipaClip automation**. Do not make Sflip a FlipaClip-only automation project. Both are first-class production routes, with a shared animation director/production plan and editor-specific adapters.
+
+### Documentation updates
+- `docs/HYBRID_INTEGRATION_PLAN.md` now contains the dual-editor automation architecture, native command families, FlipaClip adapter contract, shared visual/recovery evidence contract, ordered implementation sequence and immediate dependency audit.
+- `README.md` now explains both first-class routes and accurately distinguishes the existing native import bridge from the not-yet-complete native AI animation controller.
+- Documentation commit: `ce3a705db09c2d1233f3fbc2adce3bd29afa7df2` — “Define first-class native and FlipaClip animation automation routes”.
+- README follow-up documentation commit: `52c79721f5de3114c6e38aebfbb98377ae955263` — “Document native and FlipaClip automation routes in README”.
+- These are documentation-only commits. The available combined-status lookup returned no status checks for the dual-route documentation commit; this is not evidence of a source/build failure or a CI pass.
+
+### Live source audit — native route
+- `MainActivity.kt` launches the embedded KinetiFrame `MainActivity` directly.
+- `KinetiFrameProjectImporter.kt` creates a native project via the KinetiFrame application container, creates a disk-backed `FrameCacheManager` (24 MiB RAM cache), rasterizes Sflip vector stroke/fill frames into editable raster cels, preserves supported layer separation, saves a `ProjectSaveDocument`, and imports narration as timeline audio clips. It caps one import at 10,000 frames and rolls back only the newly created incomplete project on failure.
+- This is a meaningful native import bridge, not a complete native animation controller. Sflip currently lacks a verified end-to-end AI command path for native actor/rig creation, actor revisions, performances, pose/artwork keys, actor placements, and mixed rigged + hand-drawn scene assembly.
+- Sflip's current `AnimationProject` model remains mainly frame/stroke/fill based. Its fixed human hair/outfit/eye presets are not a species-agnostic rig/character system.
+- The native automation route should use direct native project/domain commands and storage/render APIs, not accessibility taps against Sflip's own editor. Keep the current importer compatible while building the command bridge.
+
+### KinetiFrame revision evidence blocker
+- `docs/THIRD_PARTY_NOTICES.md` records KinetiFrame pin `397376bbcb2431b4493fd7743c8f4f9cf65103eb`.
+- A live GitHub API lookup of `DonnC/kinetiframe` returned “No commit found for SHA” for that exact pin; a commit search for the hash also returned no result.
+- The current public upstream branch exposes richer project, actor revision, performance and placement models, but its observed source SHA differs from Sflip's recorded pin. Those current-branch APIs are research evidence only and must not be assumed compatible with the embedded revision.
+- Before actor/rig source integration, verify the actual `KinetiFrame` gitlink SHA in Sflip's current tree and establish that CI can fetch/build that exact revision. Do not silently change the submodule pin or code against unpinned upstream `main`.
+
+### FlipaClip route remains separate
+- `AutoDrawAccessibilityService.kt` is explicitly FlipaClip-scoped (package `com.vblast.flipaclip`) and uses accessibility snapshots, screenshots, state matchers and calibrated gesture execution.
+- Existing FlipaClip frame/layer contracts, cubic stroke timing, brush-painted fill colorizer and canvas pixel-change verifier remain editor-specific. Pixel change is not semantic artwork verification; live CMF Phone 1 drawing/coloring is not certified.
+- The shared production plan must map to FlipaClip actions without making FlipaClip a runtime dependency for native Sflip projects.
+
+### Current repository and CI checkpoint
+- Latest main documentation commit at this checkpoint: `52c79721f5de3114c6e38aebfbb98377ae955263`.
+- Latest source commits after the last documented CI #131 are `34fa86c19fabb12d380ab25422bb07feebcf7341` (procedural preview retirement) and `cdf567a83e60457fe544eea298e56e1d71775e14` (stale preview-state cleanup).
+- CI #131 for parent `88f78676e42cb370750abff8ca93bea3ebb0ec70` is documented as passing 1,241 tests / 301 suites with successful emulator launch/Narration smoke. The current GitHub connector's commit-workflow lookup only returns PR-triggered runs; combined-status queries for `cdf567...` and the later documentation commits returned no status checks. Therefore CI for the post-#131 source commits is **NOT CONFIRMED in this checkpoint**. Do not report it as passed or failed; retrieve the relevant push workflow run, full XML, APK/test artifacts and emulator evidence before the next source commit.
+- No source changes were made in the dual-route documentation updates.
+
+### Next step — one bounded increment at a time
+1. Resolve the exact KinetiFrame gitlink/pin and post-#131 source-commit CI evidence.
+2. Define a versioned editor-independent animation production plan and capability report, with stable IDs, frame timing, character/asset identities, original-artwork references, action outcomes and resumable checkpoints.
+3. Implement the native KinetiFrame frame/cel command adapter first, preserving the existing importer and proving layer/frame/hold/timing/save/reopen/rollback behavior with tests and visual render evidence.
+4. Extend native automation to rigged actors and performances only against verified pinned APIs.
+5. Continue FlipaClip automation as its own adapter, mapping the same production plan to verified FlipaClip actions.
+6. Connect original artwork generation, Reference Library + Animation Knowledge, semantic continuity QA, narration, scene assembly and long-form recovery to both routes.
+
+All standing Sflip restrictions remain unchanged: only `Sarim4151/Sflip` on `main`; phone-only CMF Phone 1 workflow; no Codex, laptop/PC setup or Mobilerun; never touch Studio or AnimeScienceStudio_Next; animation-only 2D scope; preserve user commits; wait for and inspect CI after each source commit; never claim unverified functionality or inspect/report APK size.
