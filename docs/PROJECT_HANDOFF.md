@@ -576,3 +576,11 @@ After each cohesive source commit:
 - Then implement screenshot-based post-draw verification: capture the edited cel, compare against the expected reference/target, classify missing/extra strokes or fill leaks, and only then consider bounded repair actions. Until this exists, `postDrawVisualVerificationState` must remain `NOT_IMPLEMENTED` after a completed gesture.
 - Keep gesture-dependent FlipaClip automation paused for hold/drag calibration until the user provides a screen recording. No coordinate guessing or claims of physical-device certification.
 
+
+
+## FlipaClip per-stroke canvas verification — awaiting next CI
+
+- Added before/after screenshot comparison around each brush gesture. The check samples only the active canvas region and records VERIFIED only when a measurable pixel change is observed.
+- This is a narrow visible-write check, not a semantic drawing/quality verifier. Inconclusive screenshot comparisons are UNAVAILABLE, never silently marked as successful.
+- Added pure unit tests for canvas-region filtering, antialiasing noise and invalid image dimensions.
+- Next: physical CMF Phone 1 acceptance for screenshot availability/mapping, then semantic artwork QA and repair. Do not claim FlipaClip is "perfect" or anime-quality merely because gestures and canvas pixel changes are verified.

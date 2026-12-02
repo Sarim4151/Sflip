@@ -188,6 +188,89 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             // API/device restrictions are expected on some displays.
         }
     }
+
+    /**
+     * Takes an isolated, downscaled FlipaClip screenshot for before/after canvas comparison.
+     * It never saves or uploads the image and never uses visual recognition to authorize taps.
+     */
+    private fun captureStrokeVerificationImage(onCaptured: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onCaptured(null)
+            return
+        }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val buffer = screenshot.hardwareBuffer
+                    var wrapped: Bitmap? = null
+                    var result: Bitmap? = null
+                    try {
+                        wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                        val source = wrapped
+                        if (source != null) {
+                            val scale = minOf(1f, MAX_SCREENSHOT_DIMENSION.toFloat() /
+                                maxOf(source.width, source.height).coerceAtLeast(1))
+                            val scaled = if (scale < 1f) {
+                                Bitmap.createScaledBitmap(
+                                    source,
+                                    (source.width * scale).toInt().coerceAtLeast(1),
+                                    (source.height * scale).toInt().coerceAtLeast(1),
+                                    true
+                                )
+                            } else source
+                            result = scaled.copy(Bitmap.Config.ARGB_8888, false)
+                            if (scaled !== source) scaled.recycle()
+                        }
+                    } catch (_: RuntimeException) {
+                        result?.recycle()
+                        result = null
+                    } finally {
+                        wrapped?.let { if (!it.isRecycled) it.recycle() }
+                        buffer.close()
+                    }
+                    onCaptured(result)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    onCaptured(null)
+                }
+            })
+        } catch (_: RuntimeException) {
+            onCaptured(null)
+        }
+    }
+
+    private fun verifyVisibleCanvasChange(
+        before: Bitmap?,
+        after: Bitmap?,
+        canvasRect: RectF
+    ): FlipaClipPostDrawVisualVerificationState {
+        if (before == null || after == null || before.isRecycled || after.isRecycled ||
+            before.width != after.width || before.height != after.height
+        ) return FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
+            return FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+        }
+        val normalized = FlipaClipNormalizedCanvasBounds(
+            left = canvasRect.left / metrics.widthPixels,
+            top = canvasRect.top / metrics.heightPixels,
+            right = canvasRect.right / metrics.widthPixels,
+            bottom = canvasRect.bottom / metrics.heightPixels
+        )
+        val beforePixels = IntArray(before.width * before.height)
+        val afterPixels = IntArray(after.width * after.height)
+        before.getPixels(beforePixels, 0, before.width, 0, 0, before.width, before.height)
+        after.getPixels(afterPixels, 0, after.width, 0, 0, after.width, after.height)
+        val changed = FlipaClipCanvasChangeVerifier.hasVisibleChange(
+            beforePixels, afterPixels, before.width, before.height, normalized
+        )
+        return if (changed) FlipaClipPostDrawVisualVerificationState.VERIFIED
+        else FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+    }
+
     /**
      * Runs bundled, on-device OCR on a private bitmap copy. Results remain read-only:
      * OCR text is shown with screenshot-pixel bounds and a heuristic quality score,
@@ -798,13 +881,36 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     speedScale = config.strokeSpeedScale
                 )
                 val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, duration)).build()
-                val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription?) {
-                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
-                            FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED,
-                            "Android gesture callback completed; rendered artwork was not visually verified.")
-                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
-                    }
+                // Capture immediately before the gesture. After completion, compare only the
+                // canvas pixels; a changed canvas is evidence of a visible write, not of art quality.
+                captureStrokeVerificationImage { beforeImage ->
+                    val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            handler.postDelayed({
+                                captureStrokeVerificationImage { afterImage ->
+                                    val verification = verifyVisibleCanvasChange(
+                                        beforeImage, afterImage, targets.canvasRect
+                                    )
+                                    beforeImage?.recycle()
+                                    afterImage?.recycle()
+                                    val detail = when (verification) {
+                                        FlipaClipPostDrawVisualVerificationState.VERIFIED ->
+                                            "Visible pixel change detected inside the active canvas. This verifies a canvas write only, not drawing accuracy or illustration quality."
+                                        else ->
+                                            "Gesture callback completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                                    }
+                                    recordFrameExecutionResult(
+                                        step.contract,
+                                        FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                                        verification,
+                                        detail
+                                    )
+                                    handler.postDelayed({
+                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                    }, config.strokeGapMs)
+                                }
+                            }, 140L)
+                        }
                     override fun onCancelled(gestureDescription: GestureDescription?) {
                         val reason = "Android cancelled the stroke gesture."
                         recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
@@ -813,14 +919,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         isCancelled = true
                         finishDrawing(onFinished)
                     }
-                }, null)
-                if (!accepted) {
-                    val reason = "Android rejected the stroke gesture dispatch."
+                    }, null)
+                    if (!accepted) {
+                        beforeImage?.recycle()
+                        val reason = "Android rejected the stroke gesture dispatch."
                     recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
                         FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
                     latestExecutionFailureReason = reason
                     isCancelled = true
-                    finishDrawing(onFinished)
+                        finishDrawing(onFinished)
+                    }
                 }
             }
             is DrawStep.BucketFill -> {

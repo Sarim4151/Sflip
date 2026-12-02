@@ -150,3 +150,15 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - MaskGCT's upstream inference builds a semantic speech model, semantic codec, acoustic codec encoder/decoder, text-to-semantic model and semantic-to-acoustic models; upstream example uses CUDA. It is not directly Android-ready. Do not claim native-phone generation until a verified Android-compatible conversion/runtime exists.
 - Implementation must proceed in evidence-based stages: (1) native frame/sample timing and narration segment contracts, (2) inspect/export each MaskGCT component and validate operators/shapes, (3) run converted models in a supported Android runtime, (4) benchmark on CMF Phone 1, (5) integrate UI/model manager and offline chunked synthesis. If MaskGCT cannot meet phone memory/latency, investigate quantization, chunked/streamed inference and a smaller Amphion-derived fallback; do not silently substitute cloud TTS.
 - Run #87 for commit 015a359b7e6d8d8558221760c29f8cb822361683 passed: 1,194 tests, 292 suites, 0 failures, 0 errors, 0 skipped. Build and test-report artifacts uploaded.
+
+
+## Per-stroke canvas write verification (2026-12-02)
+
+- Before each FlipaClip brush gesture, the accessibility service requests a temporary downscaled screenshot. After Android reports the gesture completed, it captures another screenshot after a short render settle.
+- A pure Kotlin verifier compares sampled RGB pixels only inside the detected canvas bounds. It ignores toolbar/timeline changes and tiny antialiasing noise.
+- A detected pixel change records `postDrawVisualVerificationState=VERIFIED`, with wording that explicitly limits the claim to a visible canvas write. It does **not** certify that the stroke matched the intended path, that the art is attractive, or that the frame is complete.
+- Unsupported screenshot APIs, capture failures, or inconclusive pixel deltas record `UNAVAILABLE`; they do not falsely claim verification or automatically discard the user's drawing.
+- Screenshot copies are temporary, downscaled, never persisted or uploaded, and recycled after comparison.
+- Unit tests cover in-canvas changes, out-of-canvas changes, tiny noise and invalid buffer dimensions.
+- This remains source/unit-test validation until a physical FlipaClip run confirms screenshots are available and the canvas coordinate mapping is accurate on the user's device.
+
