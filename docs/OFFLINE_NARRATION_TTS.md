@@ -104,3 +104,7 @@ The Narration tab now maps the word timestamps returned by MediaPipe into PCM sa
 
 ## Voice audition
 Before generating the full project script, the user can synthesize and play a fixed sample sentence with the selected English voice. Audition WAVs are stored separately from the project narration preview and are never passed to the animation importer. Changing the selected voice invalidates the audition sample. This is intended to support listening-based voice choice; no claim of objectively best voice is made without device listening tests.
+
+
+## Additional lightweight English candidate found
+KittenTTS 2 Nano is a significantly smaller candidate than Kokoro: its English ONNX graph is 17.36 MB int8 or 8.83 MB int4. The complete English asset set also needs the 5.22 MB voice pack, 3.42 MB CMU lexicon, roughly 3.01 MB BART G2P model, and small configuration/vocabulary files (approximately 29 MB int8 or 20.5 MB int4 overall). It is CPU/ONNX-first. The upstream Python implementation uses a BART-based G2P fallback via PyTorch/Transformers, so a phone-native Android integration needs a port or ONNX conversion of the frontend in addition to ONNX Runtime. Its reported quantization metrics compare to its own FP32 baseline and do not establish subjective naturalness against Kokoro. Keep it as a low-storage challenger, not a replacement, until audio can be compared on-device. Kokoro remains the primary choice because its MediaPipe Android integration is already implemented and natural voice quality is the main requirement.

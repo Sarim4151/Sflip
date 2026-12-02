@@ -142,12 +142,14 @@ fun KokoroNarrationScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = variant == KokoroModelVariant.GPU,
-                        onClick = { if (!isDownloading && !isLoadingEngine) variant = KokoroModelVariant.GPU },
+                        onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning) variant = KokoroModelVariant.GPU },
+                        enabled = !isSynthesizing && !isAuditioning,
                         label = { Text("GPU") }
                     )
                     FilterChip(
                         selected = variant == KokoroModelVariant.CPU,
-                        onClick = { if (!isDownloading && !isLoadingEngine) variant = KokoroModelVariant.CPU },
+                        onClick = { if (!isDownloading && !isLoadingEngine && !isSynthesizing && !isAuditioning) variant = KokoroModelVariant.CPU },
+                        enabled = !isSynthesizing && !isAuditioning,
                         label = { Text("CPU fallback") }
                     )
                 }
@@ -229,6 +231,7 @@ fun KokoroNarrationScreen(
                             FilterChip(
                                 selected = selectedVoiceId == voice.voiceId,
                                 onClick = { selectedVoiceId = voice.voiceId; voiceAuditionFile = null; player.stop(); isPlaying = false },
+                                enabled = !isSynthesizing && !isAuditioning,
                                 label = { Text(voice.displayName.ifBlank { voice.voiceId }) }
                             )
                         }
@@ -311,10 +314,12 @@ fun KokoroNarrationScreen(
                 )
                 Text("Review the wording before synthesis. This screen uses the Studio script as its starting text; it does not invent narration.", style = MaterialTheme.typography.bodySmall)
                 Button(
-                    enabled = voices.isNotEmpty() && narrationText.isNotBlank() && !isSynthesizing,
+                    enabled = voices.isNotEmpty() && narrationText.isNotBlank() && !isSynthesizing && !isAuditioning,
                     onClick = {
                         scope.launch {
                             isSynthesizing = true
+                            player.stop()
+                            isPlaying = false
                             onNarrationReady(null)
                             previewFile = null
                             previewDuration = null

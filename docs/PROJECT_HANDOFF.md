@@ -344,3 +344,11 @@ After each cohesive source commit:
 - Run #94 for commit 5aea5f6e2a3e247219e7f085bc0c9473ce513ec9 succeeded: combined build passed, APK and test reports uploaded; XML report totals are 1,209 tests across 295 suites, zero failures/errors/skipped.
 - Add a dedicated short voice-audition action for the selected English voice. It synthesizes a fixed, neutral sample sentence and saves it separately under narration/auditions; it does not set or replace the project's generated narration artifact.
 - Changing voice clears the previous audition file and stops playback. This lets the user compare voices before generating the full script and avoids accidentally importing the audition sample as narration.
+
+
+## Kokoro voice audition verification and model comparison update (2026-12-02)
+- Run #95 for commit 861b24b960ea2073cec5114b5704d2b3013a3d35 completed successfully. Combined build and APK upload succeeded; report totals are 1,209 tests across 295 suites, zero failures/errors/skipped.
+- Voice audition now uses a fixed short English sample, saves under narration/auditions, and never registers the audition WAV as the project narration artifact.
+- A newer lightweight candidate was verified directly from its Hugging Face model repository: KittenTTS 2 Nano English ONNX is 17.36 MB int8 or 8.83 MB int4. Its English voice pack is 5.22 MB; English CMU lexicon is 3.42 MB; BART G2P model is about 3.01 MB, plus small config/vocab assets. Practical complete English package is roughly 29 MB int8 or 20.5 MB int4.
+- KittenTTS 2 Nano is CPU/ONNX-first and has a Python package implementation; it does not have the same direct MediaPipe Android TextToSpeech integration. The English G2P fallback currently loads a small BART model through PyTorch/Transformers, so a native Android port needs additional frontend/runtime work.
+- Its published metrics compare int8/int4 quantization to its own FP32 model, not subjective naturalness against Kokoro. Keep Kokoro as the primary Android implementation because its official MediaPipe Android integration is already in place and natural voice quality is the priority. Keep KittenTTS 2 Nano as the small-footprint challenger if Kokoro proves too heavy or slow on CMF Phone 1; don't switch based on file size alone.
