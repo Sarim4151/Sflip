@@ -57,6 +57,8 @@ fun KokoroNarrationScreen(
     var isSynthesizing by remember { mutableStateOf(false) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     var previewDuration by remember { mutableStateOf<Double?>(null) }
+    var voiceAuditionFile by remember { mutableStateOf<File?>(null) }
+    var isAuditioning by remember { mutableStateOf(false) }
     var wordTimings by remember { mutableStateOf(emptyList<EstimatedNarrationWordTiming>()) }
     var audioSampleRateHz by remember { mutableStateOf(0) }
     var audioSampleCount by remember { mutableStateOf(0L) }
@@ -69,6 +71,7 @@ fun KokoroNarrationScreen(
         engine.close()
         player.stop()
         voices = emptyList()
+        voiceAuditionFile = null
         previewFile = null
         previewDuration = null
         wordTimings = emptyList()
@@ -206,6 +209,7 @@ fun KokoroNarrationScreen(
                                 selectedVoiceId = available.firstOrNull {
                                     it.voiceId == KokoroNarrationEngine.DEFAULT_VOICE
                                 }?.voiceId ?: available.first().voiceId
+                                voiceAuditionFile = null
                             }.onFailure { error ->
                                 errorMessage = error.message ?: "Could not initialize Kokoro"
                             }
@@ -224,12 +228,60 @@ fun KokoroNarrationScreen(
                         voices.forEach { voice ->
                             FilterChip(
                                 selected = selectedVoiceId == voice.voiceId,
-                                onClick = { selectedVoiceId = voice.voiceId },
+                                onClick = { selectedVoiceId = voice.voiceId; voiceAuditionFile = null; player.stop(); isPlaying = false },
                                 label = { Text(voice.displayName.ifBlank { voice.voiceId }) }
                             )
                         }
                     }
                     Text("Selected voice ID: $selectedVoiceId", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        enabled = voices.isNotEmpty() && !isAuditioning && !isSynthesizing,
+                        onClick = {
+                            val voiceId = selectedVoiceId
+                            scope.launch {
+                                isAuditioning = true
+                                errorMessage = null
+                                voiceAuditionFile = null
+                                player.stop()
+                                isPlaying = false
+                                runCatching {
+                                    val result = engine.synthesize(KokoroNarrationEngine.VOICE_AUDITION_TEXT, voiceId)
+                                    withContext(Dispatchers.IO) {
+                                        val directory = File(context.filesDir, "narration/auditions").apply { mkdirs() }
+                                        val safeVoiceId = voiceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                        val output = File(directory, "kokoro_$safeVoiceId.wav")
+                                        Pcm16WavWriter.write(output, result.samples, result.sampleRateHz)
+                                        output
+                                    }
+                                }.onSuccess { file ->
+                                    voiceAuditionFile = file
+                                }.onFailure { error ->
+                                    errorMessage = error.message ?: "Voice audition failed"
+                                }
+                                isAuditioning = false
+                            }
+                        }
+                    ) {
+                        if (isAuditioning) CircularProgressIndicator() else Text("Audition selected voice")
+                    }
+                    Text(
+                        "Sample text: ${KokoroNarrationEngine.VOICE_AUDITION_TEXT}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    voiceAuditionFile?.let { sample ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    player.play(sample) { isPlaying = false }
+                                    isPlaying = true
+                                }.onFailure { errorMessage = it.message ?: "Voice sample playback failed" }
+                            }) { Text("Play voice sample") }
+                            OutlinedButton(onClick = {
+                                player.stop()
+                                isPlaying = false
+                            }, enabled = isPlaying) { Text("Stop") }
+                        }
+                    }
                 }
             }
         }

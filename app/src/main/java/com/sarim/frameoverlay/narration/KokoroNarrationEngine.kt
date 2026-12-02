@@ -110,5 +110,6 @@ class KokoroNarrationEngine(context: Context) : AutoCloseable {
 
     companion object {
         const val DEFAULT_VOICE = "af_heart"
+        const val VOICE_AUDITION_TEXT = "Imagine a quiet night sky. Every star you see carries a story, and some of those stories began billions of years ago."
     }
 }

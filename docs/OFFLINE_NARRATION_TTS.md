@@ -100,3 +100,7 @@ Generated narration is now eligible for direct handoff with the animation to Ful
 
 ## Word-timing frame preview
 The Narration tab now maps the word timestamps returned by MediaPipe into PCM sample offsets and then animation frame intervals using the active project's FPS. The mapped range expands to the narration's full duration, so speech is not silently clipped when it runs past the visual sequence. Invalid timestamp sequences show a warning. This remains a timing preview only; no mouth shapes or lip-sync poses are generated automatically.
+
+
+## Voice audition
+Before generating the full project script, the user can synthesize and play a fixed sample sentence with the selected English voice. Audition WAVs are stored separately from the project narration preview and are never passed to the animation importer. Changing the selected voice invalidates the audition sample. This is intended to support listening-based voice choice; no claim of objectively best voice is made without device listening tests.

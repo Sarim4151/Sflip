@@ -338,3 +338,9 @@ After each cohesive source commit:
 - Narration screen now receives the active animation FPS and frame count. MediaPipe's returned word timestamps are converted from seconds to PCM sample offsets and mapped to frame intervals using the existing sample-accurate NarrationFrameMapper.
 - The preview extends the alignment range to cover the entire generated narration rather than truncating words when audio exceeds the current visual sequence. Invalid, overlapping, or out-of-range model timestamps fail the alignment preview with a visible warning; they do not discard the generated audio.
 - The UI explicitly describes these as provisional model-provided timestamps and does not claim automatic mouth/viseme animation.
+
+
+## Kokoro voice audition workflow (2026-12-02)
+- Run #94 for commit 5aea5f6e2a3e247219e7f085bc0c9473ce513ec9 succeeded: combined build passed, APK and test reports uploaded; XML report totals are 1,209 tests across 295 suites, zero failures/errors/skipped.
+- Add a dedicated short voice-audition action for the selected English voice. It synthesizes a fixed, neutral sample sentence and saves it separately under narration/auditions; it does not set or replace the project's generated narration artifact.
+- Changing voice clears the previous audition file and stops playback. This lets the user compare voices before generating the full script and avoids accidentally importing the audition sample as narration.
