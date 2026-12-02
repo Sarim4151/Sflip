@@ -28,7 +28,11 @@ object FlipaClipBrushStrokeColorizer {
             val polygon = contours.mapNotNull { stroke ->
                 if (stroke.layer != fill.layer || stroke.layerIndex != fill.layerIndex) return@mapNotNull null
                 val points = stroke.points
-                if (points.size < 4 || distance(points.first(), points.last()) > 0.025f) return@mapNotNull null
+                if (points.size < 4) return@mapNotNull null
+                val first = points.first()
+                val last = points.last()
+                val isClosed = abs(first.x - last.x) <= 0.025f && abs(first.y - last.y) <= 0.025f
+                if (!isClosed) return@mapNotNull null
                 val candidate = points.dropLast(1)
                 if (candidate.size < 3 || !contains(candidate, fill.point)) return@mapNotNull null
                 val area = abs(signedArea(candidate))
@@ -92,15 +96,18 @@ object FlipaClipBrushStrokeColorizer {
         return result
     }
 
+    /** Standard even/odd ray cast with explicit edge indices. */
     private fun contains(polygon: List<PointF>, point: PointF): Boolean {
         var inside = false
-        var previous = polygon.last()
-        polygon.forEach { current ->
-            val crosses = (current.y > point.y) != (previous.y > point.y) &&
-                point.x < (previous.x - current.x) * (point.y - current.y) /
-                (previous.y - current.y) + current.x
-            if (crosses) inside = !inside
-            previous = current
+        for (index in polygon.indices) {
+            val a = polygon[index]
+            val b = polygon[(index + 1) % polygon.size]
+            if ((a.y > point.y) != (b.y > point.y)) {
+                val intersectionX = a.x.toDouble() +
+                    (point.y - a.y).toDouble() * (b.x - a.x).toDouble() /
+                    (b.y - a.y).toDouble()
+                if (point.x.toDouble() < intersectionX) inside = !inside
+            }
         }
         return inside
     }
@@ -115,5 +122,4 @@ object FlipaClipBrushStrokeColorizer {
         return area * 0.5f
     }
 
-    private fun distance(a: PointF, b: PointF): Float = kotlin.math.hypot(a.x - b.x, a.y - b.y)
 }
