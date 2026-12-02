@@ -415,3 +415,26 @@ After each cohesive source commit:
 - Six unit tests cover idle availability and blocked model switching/navigation conditions.
 - This is emulator UI smoke coverage, not an end-to-end Kokoro test. Model download, LiteRT initialization, actual inference/voice quality, playback, and timeline import remain to be verified on the CMF Phone 1.
 - Current next implementation focus remains independent sentence/phrase chunk generation, per-chunk regeneration and aligned timeline clips. Review the existing chunk-generation code before changing it; do not claim it is complete merely because the operation lifecycle is now guarded.
+
+
+
+## Verified continuation and animation-generation audit — CI #117 (2026-12-02)
+
+- Documentation base commit: `e4f92675cd887fbcbecedfa6e9de3b29338be8a3`; CI #117: [GitHub Actions](https://github.com/Sarim4151/Sflip/actions/runs/46863153172) completed successfully.
+- Every workflow step succeeded: checkout, toolchain setup, tests/build, APK upload, test-report upload, emulator image installation, APK install/launch, Narration UI smoke, evidence upload and cleanup.
+- Complete downloaded XML report independently parsed: **1,221 tests / 297 suites / 0 failures / 0 errors / 0 skipped**. Debug APK archive contains `app-debug.apk`; test-report and emulator-smoke artifacts were downloaded and inspected.
+- Android 35 emulator launched Sflip and navigated to Narration using the discovered clickable tab. The screenshot shows the Offline English Narration screen, Kokoro GPU/CPU choices, model-not-installed state and Download Kokoro model action. This remains a launch/navigation smoke test, not a model download, inference, audio-quality or CMF Phone 1 test.
+- Correct the earlier roadmap assumption: sentence/phrase chunking is already implemented. Existing code splits scripts into chunks, synthesizes sequentially, supports individual chunk playback/regeneration, and imports separate adjacent editable audio clips. Do not duplicate this work.
+
+### AI-assisted drawing pipeline audit (source review at `e4f9267`)
+
+- No genuine neural/image-generation or AI-assisted frame-by-frame drawing engine is currently wired into Sflip's generation path.
+- The current “Generate w/ AI” action calls `AiScriptClient.generateWithModel`, which sends a text prompt to a remote text/chat model and expects JSON containing normalized vector strokes and fill points. It does not request or receive generated image frames, diffusion outputs, pose-conditioned drawings or neural animation.
+- The JSON is parsed by `FrameLoader.parseJson` and becomes editable vector strokes/fills. Prompt instructions ask for organic anime detail and consistency, but these are model instructions, not a perceptual quality guarantee.
+- “Generate Offline” uses `ScriptSceneGenerator`, a deterministic hand-authored parametric vector generator with preset character features and formula-driven movement. It is useful as a procedural preview/fallback, not detailed anime-quality AI drawing.
+- `ImageToStrokesConverter` is a single-image Sobel edge/contour tracer (downscaled image, simplified edge chains, capped at 45 strokes); it is not image synthesis and does not create temporally consistent new drawings.
+- `AnimationProjectQualityGate` currently validates project structure, numeric coordinates, stroke/fill counts, point counts, durations and layer-index bounds. It does not measure visual quality, character identity consistency, anatomy, pose readability or temporal coherence. `AnimePromptQualityTest` tests prompt content, not rendered-art quality.
+- Generated projects can be imported into Full Studio through `KinetiFrameProjectImporter`, but this import bridge does not itself create neural artwork. The current AI generation route is therefore text-to-vector-specification, not AI frame drawing.
+- Required next engineering phase: design a real AI-assisted frame-by-frame drawing pipeline that produces new raster/painted frames or detailed vector paths, preserves character/style references across frames, supports shot-level keyframes and controlled in-betweening, and imports those results into the native editor without silently falling back to polygons. Keep procedural generation clearly labeled as preview/fallback. Add objective image-based gates (identity/style similarity, frame difference/temporal stability, subject completeness and artifact checks) and explicit provenance/licensing metadata for downloaded models/assets. Evaluate free/open and phone-feasible inference/download approaches before selecting a runtime; do not add an unverified heavy on-device model to the 6 GB phone.
+- This audit is source-level evidence only. It does not certify finished anime artwork or on-device generation performance.
+
