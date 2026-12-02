@@ -47,6 +47,89 @@ Legacy roles: `OUTLINE`, `SKY_BG`, `GROUND_PROP`, `CHARACTER`, `ACCENT`. Evolve 
 ## References and assets
 Search/download public references/assets when useful or requested; not limited to preinstalled local assets. Prefer public-domain, permissively licensed or user-authorized content; track restrictions. Record source URL, creator, license/license URL, retrieval date, checksum, transformations, cache path, and reference-only versus incorporated status. Never silently replace a missing asset with a placeholder. Tell the user when a fallback is used. Reference images are distinct from final artwork; uploading does not authorize persistent saving.
 
+## Reference library and visual quality assurance
+
+Reference collections are guides for original artwork, not guarantees of automatically generated quality. A successful download, parsed sprite sheet, unit test or build does not certify an image or animation. Actual rendered frames and playback require visual inspection and frame-to-frame quality checks.
+
+### Reference browser
+Provide searchable/browsable categories for:
+- Characters, animals, creatures and robots.
+- Expressions, facial features, poses and acting references.
+- Animation cycles and action sequences.
+- Character turnarounds, anatomy studies and separated body parts.
+- Props, objects, environments, effects and materials.
+- Style references and brush/linework examples.
+
+Each result should expose a thumbnail, concise metadata, source/license status and whether it is reference-only or approved for incorporation. Browsing metadata and thumbnails must not require downloading full-resolution packs.
+
+### On-demand reference downloader and offline cache
+- Download individual assets, packs or selected categories on demand; never bulk-download the entire catalogue by default.
+- Keep thumbnails, searchable metadata and full-resolution assets in separate storage/cache tiers.
+- Cache small thumbnails and metadata first. Fetch full assets only when selected; support explicit offline pinning and user-controlled removal.
+- Use bounded in-memory image decoding, thumbnail paging, lazy loading, cache limits and cancellation. Do not decode thousands of images or load entire packs into RAM.
+- Download and unpack incrementally with progress, integrity checks, safe filenames/path validation and atomic completion. Interrupted downloads must be resumable or safely restartable.
+- Record pack manifests and per-file provenance. Preserve original archives when appropriate, but do not extract every file automatically.
+- Show storage estimates and allow the user to choose which packs/categories remain offline.
+
+### Animation breakdown and motion study
+For supported sprite sheets or frame sequences, parse available metadata and expose:
+- Frame order, frame duration, FPS, loop markers, pivots/origins, canvas bounds and action names.
+- Contact sheets and playback scrubber with per-frame stepping.
+- Timing, spacing, anticipation, follow-through, squash and stretch, arcs, weight shifts, walk/run cycles, jumps, attacks, reactions and acting beats.
+- Comparison of alternate cycles and pose-to-pose spacing.
+
+Never invent missing timing, pivot or loop metadata. If metadata is absent, label measured/estimated values as estimates and allow manual correction. Motion studies are reference/analysis tools; they do not automatically grant permission to copy a source character or reproduce its artwork.
+
+### Character construction references
+Use turnarounds, model sheets, expression sheets, anatomy and separated body parts to guide new original character creation. Build an editable character bible with identity-defining features, proportions, silhouette, palette, outfit, accessories, species-specific anatomy and permitted variations. Treat source artwork as guidance, not an automatically reusable character design. Preserve the user's approved original design across scenes and frames.
+
+### Style and brush knowledge
+Connect approved visual references to the FlipaClip brush catalogue and the brush-selection rules being developed. Store brush observations such as preset name, texture, edge character, pressure response, stabilizer, thickness and opacity where observable. Map these observations to drawing stages (rough sketch, clean line, flats, shadows, highlights and details). Do not claim a brush was selected or calibrated unless the live UI state confirms it. A reference's visual style is not proof that a similarly named brush exists or behaves the same in the installed FlipaClip version.
+
+### Frame-to-frame continuity and visual inspection
+Every generated or edited animation should be reviewable against:
+1. The approved character/model sheet and character bible.
+2. The previous and next frames, including held/static regions.
+3. The intended pose/action, scene layout, props and environment.
+4. The selected style and line/color treatment.
+
+Checks should flag unexpected changes in face, eyes, hair, clothing, proportions, silhouette, accessories and colors; missing/extra anatomy or parts; linework breaks; flicker; unintended background/prop drift; inconsistent scale; malformed pivots; and timing/spacing discontinuities. Compare aligned crops/landmarks or masks where available, but retain a human-visible review path and allow false-positive correction. Do not auto-correct a design change that the user explicitly approved. Distinguish detection confidence from acceptance.
+
+Visual quality gates must include actual rendered frame/contact-sheet/playback inspection. Unit tests can verify parsing, geometry, timing and deterministic behavior; they cannot establish that artwork looks correct, attractive, coherent or faithful to the character. Until semantic visual QA is implemented and validated, report it as not implemented or manual review required—never mark artwork verified solely because pixels changed or a test passed.
+
+### Provenance, licensing and AI disclosure
+Store provenance at both pack and individual-file level where available:
+- Original source/repository/page and author/creator.
+- Exact source/download URL and retrieval date.
+- License name, license URL and any attribution/redistribution restrictions.
+- Original filename, archive/member path, file size and cryptographic checksum.
+- Transformations, edits, conversions and derived-file relationships.
+- Reference-only versus incorporated status and the project(s) using the asset.
+- AI-generated/AI-assisted disclosure supplied by the creator or source; preserve unknown as unknown rather than guessing.
+- Any review decision, reviewer and reason for accepting/rejecting an asset.
+
+A pack-level CC0 claim does not replace checking the individual pack's SOURCE.md or license evidence. Keep restrictions visible; do not infer permission from free access or from an asset being used as a reference. For AI-assisted assets, retain the creator's warning and treat inconsistent details or imperfect loops as expected review risks, not quality guarantees.
+
+### Candidate collections to index
+These are candidate sources for the catalogue, not blanket approvals. Verify current availability, individual pack contents, SOURCE.md/license terms, attribution requirements and file metadata before downloading or incorporating assets:
+- [1,101 CC0 2D asset packs — Tiddybub/2d-assets](https://github.com/Tiddybub/2d-assets): candidate broad catalogue spanning characters, creatures, sci-fi, fantasy, nature, effects and environments; inspect each pack's SOURCE.md.
+- [CC0 animated 2D character packs — SpriteCanvas](https://spritecanvas.com/free-sprite-sheets/): candidate sprite-sheet/action-cycle references; verify frame timing, pivots, previews and each pack's license metadata.
+- [Modular animated vector characters — OpenGameArt](https://opengameart.org/content/free-cc0-modular-animated-vector-characters-2d): candidate separated character parts and animation actions for construction/rigging study; verify asset-specific terms.
+- [Character Prototype Animated — OpenGameArt](https://opengameart.org/content/character-prototype-animated): candidate idle, walk, run, jump, attack, damage, death and roll cycle reference; verify the exact license and included metadata.
+- [Free Animated Character Sprites — kndlt](https://kndlt.itch.io/spritedx-character-sprites): creator-described collection of 77 sprite sheets and 231 short clips with JSON timing/provenance; creator warns of AI-assisted output and possible inconsistencies/imperfect loops. Treat as inspect-before-use reference material, not guaranteed production art.
+
+### Reference-library acceptance criteria
+- Browse and search metadata without fetching full-resolution assets.
+- Download one selected pack/file without bulk-fetching unrelated content.
+- Generate thumbnails lazily and cache separately from originals.
+- Preserve offline-pinned assets after app restart; enforce cache/storage limits.
+- Parse supported sprite-sheet metadata without fabricating absent fields.
+- Show frame sequence, durations and pivot information when supplied.
+- Surface provenance/license/AI disclosure at the point of use and in exports/project manifests.
+- Provide character-sheet and adjacent-frame comparison for visual review.
+- Record visual review outcomes separately from unit-test/build results.
+- Test memory behavior with large catalogues using paging/lazy decode; never load the full catalogue into memory.
+
 ## Offline narration and audio
 - English offline neural TTS; natural human-like prosody outranks smallest model.
 - Kokoro-82M LiteRT-LM is current primary path; KittenTTS Nano low-resource fallback candidate; Pocket TTS later challenger. CMF Phone 1 performance/listening quality not yet certified.
