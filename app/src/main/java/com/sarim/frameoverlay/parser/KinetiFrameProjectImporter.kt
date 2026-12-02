@@ -171,8 +171,10 @@ object KinetiFrameProjectImporter {
         }
     }
 
-    internal fun createNarrationAudioTrack(source: File, audioDirectory: File, fps: Int): ImportedNarrationTrack =
-        createNarrationAudioTracks(listOf(NarrationSegmentFile("Narration", source)), audioDirectory, fps).single()
+    internal fun createNarrationAudioTrack(source: File, audioDirectory: File, fps: Int): ImportedNarrationTrack {
+        val imported = createNarrationAudioTracks(listOf(NarrationSegmentFile("Narration", source)), audioDirectory, fps).single()
+        return imported.copy(placement = imported.placement.copy(label = "Narration"))
+    }
 
     private fun samplesToFramesCeil(samples: Long, fps: Int, sampleRate: Int): Int {
         val numerator = Math.multiplyExact(samples, fps.toLong())
