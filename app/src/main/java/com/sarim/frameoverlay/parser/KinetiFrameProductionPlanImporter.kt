@@ -3,9 +3,7 @@ package com.sarim.frameoverlay.parser
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.contracts.StoreResult
 import com.donnclab.kinetiframe.core.document.AssetKind
@@ -36,6 +34,7 @@ import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 fun interface AnimationAssetResolver {
     fun resolve(asset: AnimationAssetPlan): File
@@ -281,14 +280,30 @@ object KinetiFrameProductionPlanImporter {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val source = BitmapFactory.decodeFile(file.absolutePath, options) ?: error("Could not decode image asset: " + file.name)
-        val output = Bitmap.createBitmap(stage.width, stage.height, Bitmap.Config.ARGB_8888)
-        val scale = min(stage.width.toFloat() / source.width, stage.height.toFloat() / source.height)
-        val width = source.width * scale
-        val height = source.height * scale
-        val rect = RectF((stage.width - width) / 2f, (stage.height - height) / 2f, (stage.width + width) / 2f, (stage.height + height) / 2f)
-        Canvas(output).drawBitmap(source, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        source.recycle()
-        return output
+        try {
+            val scale = min(stage.width.toFloat() / source.width, stage.height.toFloat() / source.height)
+            val width = (source.width * scale).roundToInt().coerceIn(1, stage.width)
+            val height = (source.height * scale).roundToInt().coerceIn(1, stage.height)
+            val scaled = Bitmap.createScaledBitmap(source, width, height, true)
+            val output = Bitmap.createBitmap(stage.width, stage.height, Bitmap.Config.ARGB_8888)
+            val left = (stage.width - width) / 2
+            val top = (stage.height - height) / 2
+            val row = IntArray(width)
+            try {
+                for (y in 0 until height) {
+                    scaled.getPixels(row, 0, width, 0, y, width, 1)
+                    output.setPixels(row, 0, width, left, top + y, width, 1)
+                }
+            } catch (error: Throwable) {
+                output.recycle()
+                throw error
+            } finally {
+                if (scaled !== source) scaled.recycle()
+            }
+            return output
+        } finally {
+            source.recycle()
+        }
     }
 
     private fun readImageDimensions(file: File): Pair<Int, Int> {
