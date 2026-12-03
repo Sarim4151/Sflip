@@ -13,7 +13,8 @@ object FlipaClipTimelineStateMatcher {
                     (control.kind == FlipaClipControlKind.TIMELINE ||
                     control.kind == FlipaClipControlKind.FRAME_NAVIGATION ||
                     control.label.contains("frame", ignoreCase = true) ||
-                    control.label.contains("cel", ignoreCase = true) ||
+                    Regex("(^|[^a-z0-9])cel([^a-z0-9]|$)", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(control.label) ||
                     control.label.contains("playhead", ignoreCase = true))
             }
             .map { control ->

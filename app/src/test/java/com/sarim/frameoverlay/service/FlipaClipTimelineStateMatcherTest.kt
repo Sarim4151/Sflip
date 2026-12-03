@@ -199,4 +199,23 @@ class FlipaClipTimelineStateMatcherTest {
         assertNull(FlipaClipTimelineStateMatcher.frameControl(foreign, 2, now))
     }
 
+    @Test fun cancelButtonDoesNotPolluteTimelineSignatureButCelStillDoes() {
+        val base = frames(frame(1, true), cel(2, false))
+        val cancel = frame(99, false).copy(
+            key = "cancel-button",
+            label = "Cancel",
+            resourceId = "cancel",
+            kind = FlipaClipControlKind.BUTTON
+        )
+        val withCancel = frames(frame(1, true), cel(2, false), cancel)
+        assertEquals(
+            FlipaClipTimelineStateMatcher.signature(base),
+            FlipaClipTimelineStateMatcher.signature(withCancel)
+        )
+
+        val celSelected = frames(frame(1, true), cel(2, true))
+        val before = FlipaClipTimelineStateMatcher.signature(base)
+        assertTrue(FlipaClipTimelineStateMatcher.changed(before, celSelected))
+    }
+
 }
