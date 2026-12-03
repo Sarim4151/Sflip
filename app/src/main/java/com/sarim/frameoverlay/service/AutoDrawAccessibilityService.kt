@@ -1634,6 +1634,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             return
         }
         val baseline = refreshUiCatalog()
+        // A visible Transform toolbar alone is not proof of a live selection.
+        // Require the complete, exact selection-action set before any destructive
+        // or modifying command is allowed to run.
+        if (!FlipaClipLassoSelectionMatcher.hasActiveSelection(baseline)) {
+            onResult(false)
+            return
+        }
         val target = FlipaClipTransformActionMatcher.findAction(baseline, action)
             ?: run { onResult(false); return }
         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
@@ -1665,9 +1672,20 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         releaseBefore()
                         afterImage?.let { if (!it.isRecycled) it.recycle() }
                     }
+                    val afterSnapshot = refreshUiCatalog()
+                    val transformStillSelected =
+                        FlipaClipToolSelectionMatcher.isSelected(
+                            afterSnapshot, FlipaClipControlRole.TRANSFORM
+                        )
+                    // Flip operations must leave the selected artwork selected.
+                    // Delete is allowed to clear it, so only its visible canvas write
+                    // and continued Transform mode are required after dispatch.
+                    val selectionStillActive = action == FlipaClipTransformAction.DELETE_SELECTION ||
+                        FlipaClipLassoSelectionMatcher.hasActiveSelection(afterSnapshot)
                     onResult(
                         verification == FlipaClipPostDrawVisualVerificationState.VERIFIED &&
-                            detectCurrentEditorMode() == "Studio"
+                            detectCurrentEditorMode() == "Studio" &&
+                            transformStillSelected && selectionStillActive
                     )
                 }
             }, delayMs.coerceAtLeast(180L))
