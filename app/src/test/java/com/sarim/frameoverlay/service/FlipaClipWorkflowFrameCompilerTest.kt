@@ -37,22 +37,28 @@ class FlipaClipWorkflowFrameCompilerTest {
         assertTrue(compiled.warnings.isNotEmpty())
     }
 
-    @Test fun rejectsDuplicateCelInsteadOfRedrawingItsArtwork() {
+    @Test fun duplicateCelReplaysTheSourceArtworkOnTheDestinationFrame() {
         val cels = listOf(
             FlipaClipCelSpec("character", 0, "pose"),
             FlipaClipCelSpec("character", 1, "pose", duplicateFromFrameIndex = 0)
         )
         val result = FlipaClipWorkflowFrameCompiler.compile(scene(cels), 1, artwork())
-        assertTrue(result is FlipaClipWorkflowCompileResult.Invalid)
-        assertTrue((result as FlipaClipWorkflowCompileResult.Invalid).reasons.any { it.contains("duplication") })
+        assertTrue(result is FlipaClipWorkflowCompileResult.Success)
+        val compiled = result as FlipaClipWorkflowCompileResult.Success
+        assertEquals(compiled.frames[0].foregroundStrokes, compiled.frames[1].foregroundStrokes)
+        assertTrue(compiled.warnings.any { it.contains("native cel duplication/exposure stretching is not performed") })
     }
 
-    @Test fun rejectsExposureHoldInsteadOfSynthesizingRepeatedDrawings() {
+    @Test fun exposureHoldReplaysTheSameArtworkAcrossEveryHeldFrame() {
         val result = FlipaClipWorkflowFrameCompiler.compile(
             scene(listOf(FlipaClipCelSpec("bg", 0, "sky", holdThroughFrame = 2))), 1, artwork()
         )
-        assertTrue(result is FlipaClipWorkflowCompileResult.Invalid)
-        assertTrue((result as FlipaClipWorkflowCompileResult.Invalid).reasons.any { it.contains("exposure hold") })
+        assertTrue(result is FlipaClipWorkflowCompileResult.Success)
+        val compiled = result as FlipaClipWorkflowCompileResult.Success
+        assertEquals(1, compiled.frames[0].foregroundStrokes.size)
+        assertEquals(compiled.frames[0].foregroundStrokes, compiled.frames[1].foregroundStrokes)
+        assertEquals(compiled.frames[1].foregroundStrokes, compiled.frames[2].foregroundStrokes)
+        assertTrue(compiled.warnings.any { it.contains("frame-by-frame") })
     }
 
     @Test fun rejectsMissingOrEmptyArtworkPayloads() {

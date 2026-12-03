@@ -18,7 +18,14 @@ sealed interface FlipaClipWorkflowCompileResult {
     data class Invalid(val reasons: List<String>) : FlipaClipWorkflowCompileResult
 }
 
-/** Converts only independently drawable planner cels; native holds/duplicates fail closed. */
+/**
+ * Compiles planner cels into the existing frame-by-frame runner.
+ *
+ * Native linked-cel duplication and exposure-edge stretching are not dispatched by
+ * this runner. Their visual result is preserved by replaying the same artwork into
+ * each destination frame. This is intentionally explicit in warnings: it does not
+ * create a native held exposure or linked duplicate inside FlipaClip.
+ */
 object FlipaClipWorkflowFrameCompiler {
     const val MAX_COMPILED_FRAMES = 10_000
     const val MAX_ROUTED_LAYERS = 128
@@ -38,8 +45,6 @@ object FlipaClipWorkflowFrameCompiler {
         if (scene.layers.size > MAX_ROUTED_LAYERS) errors += "The live FlipaClip layer router supports at most $MAX_ROUTED_LAYERS layers per scene."
         val layerIndexById = scene.layers.mapIndexed { index, layer -> layer.id to (index + 1) }.toMap()
         scene.cels.forEachIndexed { index, cel ->
-            if (cel.duplicateFromFrameIndex != null) errors += "Cel $index requests native duplication, which is not yet executable by the live runner."
-            if (cel.holdThroughFrame > cel.frameIndex) errors += "Cel $index requests an exposure hold, which is not yet executable by the live runner."
             val artwork = artworkByDrawingId[cel.drawingId]
             if (artwork == null) errors += "Cel $index has no stroke/fill artwork payload for drawing ID '${cel.drawingId}'."
             else if (artwork.strokes.isEmpty() && artwork.fills.isEmpty()) errors += "Cel $index has an empty artwork payload."
@@ -49,11 +54,22 @@ object FlipaClipWorkflowFrameCompiler {
 
         val strokesByFrame = Array(plan.requiredFrameCount) { mutableListOf<NormalizedStroke>() }
         val fillsByFrame = Array(plan.requiredFrameCount) { mutableListOf<FillTarget>() }
+        val warnings = mutableListOf(
+            "Layer IDs map to stack positions only; FlipaClip layer names, visibility, and lock settings are not changed.",
+            "Timeline expansion is performed incrementally by the live frame runner, not by a separate Classic-mode frame-expansion operation."
+        )
         scene.cels.forEach { cel ->
             val layerIndex = layerIndexById.getValue(cel.layerId)
             val artwork = artworkByDrawingId.getValue(cel.drawingId)
-            strokesByFrame[cel.frameIndex] += artwork.strokes.map { it.copy(layerIndex = layerIndex) }
-            fillsByFrame[cel.frameIndex] += artwork.fills.map { it.copy(layerIndex = layerIndex) }
+            // Planner validation guarantees this interval is within the scene and does not
+            // overlap another cel on the same layer. Replaying preserves the visible result.
+            for (frameIndex in cel.frameIndex..cel.holdThroughFrame) {
+                strokesByFrame[frameIndex] += artwork.strokes.map { it.copy(layerIndex = layerIndex) }
+                fillsByFrame[frameIndex] += artwork.fills.map { it.copy(layerIndex = layerIndex) }
+            }
+            if (cel.duplicateFromFrameIndex != null || cel.holdThroughFrame > cel.frameIndex) {
+                warnings += "Cel '${cel.drawingId}' on layer '${cel.layerId}' is replayed frame-by-frame; native cel duplication/exposure stretching is not performed."
+            }
         }
         val frames = (0 until plan.requiredFrameCount).map { frameIndex ->
             AnimationFrame(
@@ -63,10 +79,6 @@ object FlipaClipWorkflowFrameCompiler {
                 foregroundFills = fillsByFrame[frameIndex]
             )
         }
-        val warnings = listOf(
-            "Layer IDs map to stack positions only; FlipaClip layer names, visibility, and lock settings are not changed.",
-            "Timeline expansion is performed incrementally by the live frame runner, not by a separate Classic-mode frame-expansion operation."
-        )
-        return FlipaClipWorkflowCompileResult.Success(plan, frames, warnings)
+        return FlipaClipWorkflowCompileResult.Success(plan, frames, warnings.distinct())
     }
 }
