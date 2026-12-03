@@ -737,10 +737,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             is DrawStep.SelectFrame -> {
                 val before = refreshUiCatalog()
                 val selectedBefore = FlipaClipTimelineStateMatcher.selectedFrameIndex(before)
+                val frameInventoryBefore = FlipaClipTimelineStateMatcher.numberedFrameIndices(before)
                 if (detectCurrentEditorMode() != "Studio" ||
-                    !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)
+                    !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
+                    selectedBefore == null ||
+                    step.frameNumber !in frameInventoryBefore
                 ) {
-                    latestExecutionFailureReason = "Could not verify a fresh FlipaClip Studio timeline before frame navigation."
+                    latestExecutionFailureReason = "Could not verify a fresh FlipaClip Studio frame inventory and selection before frame navigation."
                     isCancelled = true
                     finishDrawing(onFinished)
                 } else if (selectedBefore == step.frameNumber) {
@@ -759,13 +762,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         val after = refreshUiCatalog()
                         val selectedAfter = FlipaClipTimelineStateMatcher.selectedFrameIndex(after)
                         val verified = selectedAfter == step.frameNumber &&
+                            FlipaClipTimelineStateMatcher.numberedFrameIndices(after) == frameInventoryBefore &&
+                            FlipaClipTimelineStateMatcher.selectedFrameChanged(before, after) &&
                             detectCurrentEditorMode() == "Studio" &&
                             FlipaClipUiSnapshotGuard.isFreshFlipaClip(after)
                         if (verified) {
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         } else {
                             latestExecutionFailureReason =
-                                "Frame navigation was dispatched but frame " + step.frameNumber + " selection was not verified."
+                                "Frame navigation was dispatched but frame " + step.frameNumber +
+                                    " was not independently verified; the frame inventory must remain unchanged."
                             isCancelled = true
                             finishDrawing(onFinished)
                         }
