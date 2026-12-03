@@ -2171,6 +2171,69 @@ val closed = refreshUiCatalog()
         }, delayMs.coerceAtLeast(180L))
     }
 
+    /**
+     * Toggles one selected-layer property only when the live state is known.
+     * The selected numbered layer must remain unchanged after the mutation.
+     */
+    fun toggleSelectedLayerProperty(
+        role: FlipaClipControlRole,
+        onResult: (Boolean) -> Unit
+    ): Boolean {
+        if (role !in setOf(
+                FlipaClipControlRole.LAYER_LOCK,
+                FlipaClipControlRole.GUIDE_LAYER,
+                FlipaClipControlRole.ALPHA_LOCK,
+                FlipaClipControlRole.CLIPPING_MASK
+            )
+        ) return false
+        val mode = detectCurrentEditorMode() ?: return false
+        if (mode !in setOf("Studio", "Classic")) return false
+        val before = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
+        val selectedLayer = FlipaClipLayerRowMatcher.selectedLayerIndex(before) ?: return false
+        val control = FlipaClipLayerPropertyActionMatcher.toggleControl(before, role) ?: return false
+        val desired = if (control.checked) FlipaClipLayerToggleState.OFF else FlipaClipLayerToggleState.ON
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in control.actionIds || !performDetectedAction(control.key, click)) return false
+        handler.postDelayed({
+            val after = refreshUiCatalog()
+            val verified = FlipaClipLayerPropertyActionMatcher.toggleState(after, role) == desired &&
+                FlipaClipLayerRowMatcher.selectedLayerIndex(after) == selectedLayer &&
+                detectCurrentEditorMode() == mode
+            onResult(verified)
+        }, configSafeDelay())
+        return true
+    }
+
+    /** Sets selected-layer opacity through the live numeric range control only. */
+    fun setSelectedLayerOpacity(percent: Float, onResult: (Boolean) -> Unit): Boolean {
+        if (!percent.isFinite() || percent !in 0f..100f) return false
+        val mode = detectCurrentEditorMode() ?: return false
+        if (mode !in setOf("Studio", "Classic")) return false
+        val before = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
+        val selectedLayer = FlipaClipLayerRowMatcher.selectedLayerIndex(before) ?: return false
+        val control = FlipaClipLayerPropertyActionMatcher.opacityControl(before) ?: return false
+        val target = FlipaClipLayerPropertyActionMatcher.opacityProgressValue(before, percent) ?: return false
+        val args = android.os.Bundle().apply {
+            putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, target)
+        }
+        if (!performLiveAccessibilityAction(
+                control,
+                FlipaClipLayerPropertyActionMatcher.ACTION_SET_PROGRESS,
+                args
+            )
+        ) return false
+        handler.postDelayed({
+            val after = refreshUiCatalog()
+            val verified = FlipaClipLayerPropertyActionMatcher.opacityMatches(after, percent) &&
+                FlipaClipLayerRowMatcher.selectedLayerIndex(after) == selectedLayer &&
+                detectCurrentEditorMode() == mode
+            onResult(verified)
+        }, configSafeDelay())
+        return true
+    }
+
     private fun selectStudioLayerLive(layerIndex: Int, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
         if (!isCurrent()) return
         if (detectCurrentEditorMode() != "Studio") { onResult(false); return }

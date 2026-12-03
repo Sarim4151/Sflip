@@ -76,6 +76,24 @@ object FlipaClipLayerRowMatcher {
         return findLayer(after, expectedIndex, nowEpochMs, maxSnapshotAgeMs) != null
     }
 
+    fun selectedLayerIndex(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Int? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
+        val rows = snapshot.controls.mapNotNull { control ->
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE) return@mapNotNull null
+            val normalized = normalize(control.label)
+            if (!normalized.startsWith("layer")) return@mapNotNull null
+            val suffix = normalized.removePrefix("layer")
+            if (suffix.isEmpty() || suffix.any { !it.isDigit() }) return@mapNotNull null
+            suffix.toIntOrNull()?.takeIf { it > 0 }?.let { it to control }
+        }
+        if (rows.isEmpty() || rows.groupBy { it.first }.values.any { it.size != 1 }) return null
+        return rows.filter { isSelected(it.second) }.singleOrNull()?.first
+    }
+
     fun isSelected(control: FlipaClipControlDescriptor): Boolean =
         control.selected || control.checked
 
