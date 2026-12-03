@@ -134,23 +134,11 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - This is deterministic input validation only; actual FlipaClip exposure-stretch execution and visual/timeline verification remain deferred until a live screen recording/device session.
 
 
-## Offline model-generated narration requirement (2026-12-02)
-- Narration is allowed and must be generated locally by neural TTS models. The earlier no-narration rule is superseded. No online/cloud TTS dependency.
-- Evaluate an Android-capable runtime such as Sherpa-ONNX with pluggable model adapters. Initial candidates: multilingual Kokoro for quality and Piper/VITS for lighter fallback. Model/voice choice is provisional pending real CMF Phone 1 performance and voice-quality tests.
-- Generate narration from the supplied script and project scene/storyboard metadata. Any optional automatic script drafting must be offline, grounded in available project information, editable and reviewable before synthesis.
-- Store sentence/phrase chunks with source text, model/voice/language identity, generated duration and associated scene/frame range. Align to the imported animation's real FPS/frame timeline. Word-level alignment requires phoneme timing from the model or offline forced alignment; never infer precise word timestamps from sentence duration alone.
-- Keep chunks non-destructive and independently editable/regenerable. Include alignment confidence and review flags where timing is uncertain. Do not use pitch-shift as the default timing fix.
-- Narration, music and SFX are independent audio tracks with separate gain and timing. Optional music ducking under narration is permitted.
-- This is a requirement/specification only; no narration runtime has been integrated yet. Keep the FlipaClip live UI work deferred until the user supplies the screen recording.
-
-
-## Amphion English narration implementation direction (2026-12-02)
-- User confirmed English-only narration and explicitly authorized non-commercial model checkpoints, including Amphion checkpoints. Do not keep Hindi as a target-language acceptance requirement.
-- Primary quality target: Amphion MaskGCT English zero-shot TTS, conditioned on a stable narrator reference recording and its exact transcript. Evaluate Vevo-TTS as a secondary style/timbre-control research candidate, not as a replacement until measured.
-- MaskGCT's upstream inference builds a semantic speech model, semantic codec, acoustic codec encoder/decoder, text-to-semantic model and semantic-to-acoustic models; upstream example uses CUDA. It is not directly Android-ready. Do not claim native-phone generation until a verified Android-compatible conversion/runtime exists.
-- Implementation must proceed in evidence-based stages: (1) native frame/sample timing and narration segment contracts, (2) inspect/export each MaskGCT component and validate operators/shapes, (3) run converted models in a supported Android runtime, (4) benchmark on CMF Phone 1, (5) integrate UI/model manager and offline chunked synthesis. If MaskGCT cannot meet phone memory/latency, investigate quantization, chunked/streamed inference and a smaller Amphion-derived fallback; do not silently substitute cloud TTS.
-- Run #87 for commit 015a359b7e6d8d8558221760c29f8cb822361683 passed: 1,194 tests, 292 suites, 0 failures, 0 errors, 0 skipped. Build and test-report artifacts uploaded.
-
+## Audio scope — current user requirement (2026-12-03)
+- Sflip supports background music and sound effects only. Do not add automatic narration, manual voice-over recording, speech generation, text-to-speech, narrator model downloads, or microphone recording.
+- Preserve independent music and sound-effect tracks, import, playback, mixing, trimming, fades, timing, and timeline editing as documented in `docs/AUDIO_WORKFLOW.md`.
+- This audio-only scope supersedes the earlier 2026-12-02 narration/TTS and Amphion/MaskGCT planning notes. Those notes are historical and are not implementation requirements.
+- Keep FlipaClip automation focused on drawing, timeline, layer, cel, exposure, and verified tool workflows; do not add narration steps to its automation plan.
 
 ## Per-stroke canvas write verification (2026-12-02)
 
