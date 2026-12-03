@@ -17,7 +17,7 @@ Sflip is being developed with **two first-class animation automation routes**:
 
 Both routes share the production plan, character/reference knowledge, original-artwork pipeline, scene/action timing and visual-quality requirements, but retain editor-specific capabilities and verification. Neither route is allowed to silently discard unsupported operations or report gesture completion as artistic success.
 
-**Status:** native raster-cel/narration import into KinetiFrame exists; a complete native AI animation controller and complete FlipaClip live-device automation are still in progress. See [the dual-editor automation architecture and roadmap](docs/HYBRID_INTEGRATION_PLAN.md).
+**Status:** native raster-cel import and editable background-music/sound-effect import into KinetiFrame are in progress; automatic narration/TTS is not part of Sflip. A complete native AI animation controller and complete FlipaClip live-device automation are still in progress. See [the dual-editor automation architecture and roadmap](docs/HYBRID_INTEGRATION_PLAN.md).
 
 ## Animation requirements
 
@@ -25,7 +25,7 @@ Both routes share the production plan, character/reference knowledge, original-a
 - Focus on expressive character acting, organic linework, believable movement, and consistent character identity and art style across frames.
 - Support animated objects, creatures, environments, scene backgrounds, props and effects that belong to animated scenes.
 - Do not present geometric placeholders, polygon-only characters or procedural stand-ins as finished artwork.
-- Keep animation timing, frame exposure, layers and audio editable wherever the underlying editor supports them.
+- Keep animation timing, frame exposure, layers, background music and sound effects editable wherever the underlying editor supports them. Sflip does not generate automatic narration or speech.
 
 ## Engineering priorities
 

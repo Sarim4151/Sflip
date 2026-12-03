@@ -4,7 +4,13 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `46b0bf7b5b69bf18705d47f0ce08888ab9b6773c` (CI #127 passed; 1,236 tests across 300 suites, zero failures/errors/skips; APK artifact verified; Android emulator launch and Narration-screen smoke test passed).  
+**Latest fully verified commit:** `ea6fd568f650c61f08f708e0ed7730657f4f687c` (CI #157 passed; 1,272 tests across 304 suites, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
+
+## User direction change — remove narration (2026-12-03)
+- The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
+- Keep only **background music and sound effects** as audio features. Import user-selected audio files into separate editable KinetiFrame timeline lanes; music uses lane 1 and sound effects use lanes 2–6.
+- Do not generate, synthesize, or automatically insert speech. Historical narration implementation notes below are retained only as development history and are superseded by this instruction.
+- Do not remove the native editor's general audio timeline; it is required for music/SFX editing.
 
 ## Read this first in a new chat
 

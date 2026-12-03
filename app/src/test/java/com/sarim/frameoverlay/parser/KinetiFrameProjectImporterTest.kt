@@ -129,73 +129,46 @@ class KinetiFrameProjectImporterTest {
 
 
     @Test
-    fun generatedNarrationIsCopiedAsAnEditableAudioTrackStartingAtFrameZero() {
-        val root = java.nio.file.Files.createTempDirectory("sflip-narration-import").toFile()
-        val source = File(root, "preview.wav")
-        val audioDirectory = File(root, "project-assets/audio")
+    fun backgroundMusicAndSoundEffectsBecomeSeparateEditableTimelineLanes() {
+        val music = AudioTrackImport("content://audio/music", "theme.mp3", AudioTrackKind.BACKGROUND_MUSIC, 0, 0)
+        val effect = AudioTrackImport("content://audio/effect", "impact.wav", AudioTrackKind.SOUND_EFFECT, 3, 48)
+        val musicClip = KinetiFrameProjectImporter.createAudioClipPlacement(music, "music-asset", "music-clip", 2_500, 24)
+        val effectClip = KinetiFrameProjectImporter.createAudioClipPlacement(effect, "effect-asset", "effect-clip", 101, 24)
+        assertEquals(0, musicClip.trackIndex)
+        assertEquals(0, musicClip.startFrame)
+        assertEquals(60, musicClip.durationFrames)
+        assertEquals("Background Music: theme.mp3", musicClip.label)
+        assertEquals(3, effectClip.trackIndex)
+        assertEquals(48, effectClip.startFrame)
+        assertEquals(3, effectClip.durationFrames)
+        assertEquals("Sound Effect: impact.wav", effectClip.label)
+        assertTrue(musicClip.waveformPeaks.isEmpty())
+        assertEquals(2_500_000L, musicClip.sourceDurationMicros)
+    }
+
+    @Test
+    fun audioClipDurationRoundsUpToAvoidCuttingOffTheSource() {
+        val effect = AudioTrackImport("content://audio/effect", "short-effect.ogg", AudioTrackKind.SOUND_EFFECT, 1, 12)
+        val clip = KinetiFrameProjectImporter.createAudioClipPlacement(effect, "asset", "clip", 101, 24)
+        assertEquals(3, clip.durationFrames)
+        assertEquals(12, clip.startFrame)
+    }
+
+    @Test
+    fun audioClipPlacementRejectsInvalidDurationAndTimelineRate() {
+        val music = AudioTrackImport("content://audio/music", "music.m4a", AudioTrackKind.BACKGROUND_MUSIC, 0, 0)
         try {
-            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(
-                source,
-                FloatArray(24_000) { index -> if (index % 2 == 0) 0.5f else -0.5f },
-                24_000
-            )
-            val imported = KinetiFrameProjectImporter.createNarrationAudioTrack(source, audioDirectory, fps = 24)
-            assertEquals(com.donnclab.kinetiframe.core.document.AssetKind.AUDIO, imported.asset.kind)
-            assertEquals(imported.asset.id, imported.placement.assetId)
-            assertEquals(0, imported.placement.trackIndex)
-            assertEquals(0, imported.placement.startFrame)
-            assertEquals(24, imported.placement.durationFrames)
-            assertEquals("Narration", imported.placement.label)
-            assertTrue(imported.copiedFile.isFile)
-            assertEquals(source.length(), imported.copiedFile.length())
-            assertEquals(120, imported.placement.waveformPeaks.size)
-            assertEquals(imported.copiedFile.absolutePath, imported.asset.sourcePath)
-        } finally {
-            root.deleteRecursively()
+            KinetiFrameProjectImporter.createAudioClipPlacement(music, "asset", "clip", 0, 24)
+            fail("Expected zero-duration audio to be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("duration"))
         }
-    }
-
-    @Test
-    fun multipleNarrationSegmentsBecomeSeparateAdjacentTimelineClips() {
-        val root = java.nio.file.Files.createTempDirectory("sflip-narration-segments").toFile()
-        val first = File(root, "first.wav")
-        val second = File(root, "second.wav")
         try {
-            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(first, FloatArray(24_000) { 0.25f }, 24_000)
-            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(second, FloatArray(12_000) { -0.25f }, 24_000)
-            val tracks = KinetiFrameProjectImporter.createNarrationAudioTracks(
-                listOf(
-                    com.sarim.frameoverlay.narration.NarrationSegmentFile("First sentence.", first),
-                    com.sarim.frameoverlay.narration.NarrationSegmentFile("Second sentence.", second)
-                ), File(root, "project-audio"), fps = 24
-            )
-            assertEquals(2, tracks.size)
-            assertEquals(listOf(0, 24), tracks.map { it.placement.startFrame })
-            assertEquals(listOf(24, 12), tracks.map { it.placement.durationFrames })
-            assertEquals(2, tracks.map { it.asset.id }.distinct().size)
-            assertEquals(2, tracks.map { it.placement.clipId }.distinct().size)
-            assertEquals("Narration 1: First sentence.", tracks.first().placement.label)
-            assertTrue(tracks.all { it.copiedFile.isFile })
-        } finally { root.deleteRecursively() }
-    }
-
-    @Test
-    fun fractionalDurationSegmentsAreNotShortenedBySharedFrameRounding() {
-        val root = java.nio.file.Files.createTempDirectory("sflip-narration-fractional").toFile()
-        val first = File(root, "first.wav")
-        val second = File(root, "second.wav")
-        try {
-            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(first, FloatArray(2_400) { 0.2f }, 24_000)
-            com.sarim.frameoverlay.narration.Pcm16WavWriter.write(second, FloatArray(3_600) { 0.2f }, 24_000)
-            val tracks = KinetiFrameProjectImporter.createNarrationAudioTracks(
-                listOf(
-                    com.sarim.frameoverlay.narration.NarrationSegmentFile("First.", first),
-                    com.sarim.frameoverlay.narration.NarrationSegmentFile("Second.", second)
-                ), File(root, "project-audio"), fps = 24
-            )
-            assertEquals(listOf(0, 3), tracks.map { it.placement.startFrame })
-            assertEquals(listOf(3, 4), tracks.map { it.placement.durationFrames })
-        } finally { root.deleteRecursively() }
+            KinetiFrameProjectImporter.createAudioClipPlacement(music, "asset", "clip", 1_000, 0)
+            fail("Expected invalid FPS to be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("FPS"))
+        }
     }
 
     private fun assertImportRejected(project: AnimationProject) {

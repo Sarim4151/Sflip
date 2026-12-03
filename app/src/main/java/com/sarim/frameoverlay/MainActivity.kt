@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -72,9 +73,8 @@ import com.sarim.frameoverlay.model.FlipaClipTransformAction
 import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
-import com.sarim.frameoverlay.narration.KokoroNarrationScreen
-import com.sarim.frameoverlay.narration.NarrationSegmentFile
-import com.sarim.frameoverlay.narration.NarrationInteractionPolicy
+import com.sarim.frameoverlay.parser.AudioTrackImport
+import com.sarim.frameoverlay.parser.AudioTrackKind
 import com.sarim.frameoverlay.parser.AiScriptClient
 import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
@@ -127,7 +127,10 @@ private fun MainAppScreen() {
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
-    var generatedNarrationSegments by remember { mutableStateOf<List<NarrationSegmentFile>>(emptyList()) }
+    var pendingAudioImports by remember { mutableStateOf<List<AudioTrackImport>>(emptyList()) }
+    var selectedAudioKind by remember { mutableStateOf(AudioTrackKind.BACKGROUND_MUSIC) }
+    var selectedSoundEffectTrack by remember { mutableIntStateOf(1) }
+    var audioStartFrameText by remember { mutableStateOf("0") }
     var fps by remember { mutableIntStateOf(24) }
     var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
 
@@ -136,7 +139,6 @@ private fun MainAppScreen() {
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
     var isImportingToStudio by remember { mutableStateOf(false) }
-    var isNarrationBusy by remember { mutableStateOf(false) }
     var studioImportProgress by remember { mutableIntStateOf(0) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
@@ -223,10 +225,40 @@ private fun MainAppScreen() {
         }
     }
 
-    val canNavigateAway = NarrationInteractionPolicy.canNavigateAway(
-        isNarrationBusy = isNarrationBusy,
-        isImportingToStudio = isImportingToStudio
-    )
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val startFrame = audioStartFrameText.toIntOrNull()
+            if (startFrame == null || startFrame < 0) {
+                Toast.makeText(context, "Enter a valid non-negative start frame.", Toast.LENGTH_LONG).show()
+            } else {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                val displayName = runCatching {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "audio"
+                val trackIndex = if (selectedAudioKind == AudioTrackKind.BACKGROUND_MUSIC) 0 else selectedSoundEffectTrack
+                runCatching {
+                    AudioTrackImport(
+                        uri = uri.toString(),
+                        displayName = displayName,
+                        kind = selectedAudioKind,
+                        trackIndex = trackIndex,
+                        startFrame = startFrame
+                    )
+                }.onSuccess { pendingAudioImports = pendingAudioImports + it }
+                    .onFailure { error ->
+                        Toast.makeText(context, error.message ?: "Could not queue audio file.", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
+
+    val canNavigateAway = !isImportingToStudio
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -251,7 +283,7 @@ private fun MainAppScreen() {
                     Tab(selected = selectedTab == 0, enabled = canNavigateAway, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
                     Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
                     Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
-                    Tab(selected = selectedTab == 3, enabled = canNavigateAway, onClick = { selectedTab = 3 }, text = { Text("Narration", maxLines = 1, softWrap = false) })
+                    Tab(selected = selectedTab == 3, enabled = canNavigateAway, onClick = { selectedTab = 3 }, text = { Text("Audio", maxLines = 1, softWrap = false) })
                     Tab(selected = false, enabled = canNavigateAway, onClick = {
                         context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
                     }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
@@ -276,7 +308,7 @@ private fun MainAppScreen() {
                         }
 
                         OutlinedTextField(
-                            value = scriptText, onValueChange = { scriptText = it; generatedNarrationSegments = emptyList() },
+                            value = scriptText, onValueChange = { scriptText = it },
                             label = { Text("Scene Script (use saved characters & 50+ objects)") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
@@ -315,16 +347,16 @@ private fun MainAppScreen() {
                         )
 
                         OutlinedButton(
-                            enabled = !isImportingToStudio && !isNarrationBusy && activeProject.frames.isNotEmpty(),
+                            enabled = !isImportingToStudio && activeProject.frames.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isImportingToStudio = true
                                 studioImportProgress = 0
                                 val projectToImport = activeProject
-                                val narrationToImport = generatedNarrationSegments
+                                val audioToImport = pendingAudioImports
                                 scope.launch {
                                     val result = runCatching {
-                                        KinetiFrameProjectImporter.importProject(context, projectToImport, narrationToImport) { completed, total ->
+                                        KinetiFrameProjectImporter.importProject(context, projectToImport, audioToImport) { completed, total ->
                                             if (completed % 10 == 0 || completed == total) {
                                                 scope.launch { studioImportProgress = completed }
                                             }
@@ -332,11 +364,11 @@ private fun MainAppScreen() {
                                     }
                                     isImportingToStudio = false
                                     result.onSuccess {
-                                        generatedNarrationSegments = emptyList()
-                                        val narrationSuffix = if (narrationToImport.isNotEmpty()) " with ${narrationToImport.size} editable narration clips" else ""
+                                        pendingAudioImports = emptyList()
+                                        val audioSuffix = if (audioToImport.isNotEmpty()) " with ${audioToImport.size} music/SFX clips" else ""
                                         Toast.makeText(
                                             context,
-                                            "Imported ${projectToImport.frames.size} frames$narrationSuffix into Full Studio.",
+                                            "Imported ${projectToImport.frames.size} frames$audioSuffix into Full Studio.",
                                             Toast.LENGTH_LONG
                                         ).show()
                                         context.startActivity(
@@ -356,7 +388,7 @@ private fun MainAppScreen() {
                                 CircularProgressIndicator(modifier = Modifier.height(18.dp))
                                 Text(" Importing $studioImportProgress/${activeProject.frames.size} frames")
                             } else {
-                                Text(if (generatedNarrationSegments.isNotEmpty()) "Send Animation + ${generatedNarrationSegments.size} Narration Clips to Full Studio" else "Send Generated Animation to Full Studio")
+                                Text(if (pendingAudioImports.isNotEmpty()) "Send Animation + ${pendingAudioImports.size} Audio Clips to Full Studio" else "Send Generated Animation to Full Studio")
                             }
                         }
 
@@ -446,14 +478,96 @@ private fun MainAppScreen() {
                     }
 
                     3 -> {
-                        KokoroNarrationScreen(
-                            studioScript = scriptText,
-                            animationFps = activeProject.fps,
-                            animationFrameCount = activeProject.frames.size,
-                            isImporting = isImportingToStudio,
-                            onOperationBusyChanged = { isNarrationBusy = it },
-                            onNarrationReady = { generatedNarrationSegments = it.orEmpty() }
-                        )
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Background Music & Sound Effects", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    "Import your own audio files and place them on editable Full Studio timeline lanes. Sflip does not generate speech or automatic narration.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = selectedAudioKind == AudioTrackKind.BACKGROUND_MUSIC,
+                                        onClick = { selectedAudioKind = AudioTrackKind.BACKGROUND_MUSIC },
+                                        label = { Text("Background Music") }
+                                    )
+                                    FilterChip(
+                                        selected = selectedAudioKind == AudioTrackKind.SOUND_EFFECT,
+                                        onClick = { selectedAudioKind = AudioTrackKind.SOUND_EFFECT },
+                                        label = { Text("Sound Effect") }
+                                    )
+                                }
+                                if (selectedAudioKind == AudioTrackKind.SOUND_EFFECT) {
+                                    Text("Choose an effects lane. Use separate lanes for effects that overlap.")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        (1..5).forEach { lane ->
+                                            FilterChip(
+                                                selected = selectedSoundEffectTrack == lane,
+                                                onClick = { selectedSoundEffectTrack = lane },
+                                                label = { Text("Lane ${lane + 1}") }
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text("Background music is placed on audio lane 1.")
+                                }
+                                OutlinedTextField(
+                                    value = audioStartFrameText,
+                                    onValueChange = { value -> if (value.all(Char::isDigit)) audioStartFrameText = value },
+                                    label = { Text("Start at animation frame") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedButton(
+                                    enabled = !isImportingToStudio && audioStartFrameText.toIntOrNull() != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { audioPicker.launch(arrayOf("audio/*")) }
+                                ) {
+                                    Text(if (selectedAudioKind == AudioTrackKind.BACKGROUND_MUSIC) "Import Background Music" else "Import Sound Effect")
+                                }
+                                Text(
+                                    "Audio files stay separate from animation artwork. Music and effects are copied into the new project and remain editable in Full Studio.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (pendingAudioImports.isNotEmpty()) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("Queued Audio (${pendingAudioImports.size})", style = MaterialTheme.typography.titleMedium)
+                                    pendingAudioImports.forEachIndexed { index, item ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.displayName, style = MaterialTheme.typography.bodyMedium)
+                                                Text(
+                                                    "${item.kind.displayName} • lane ${item.trackIndex + 1} • frame ${item.startFrame}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            OutlinedButton(onClick = {
+                                                pendingAudioImports = pendingAudioImports.filterIndexed { i, _ -> i != index }
+                                            }) { Text("Remove") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     2 -> {

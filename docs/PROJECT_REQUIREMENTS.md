@@ -130,15 +130,13 @@ These are candidate sources for the catalogue, not blanket approvals. Verify cur
 - Record visual review outcomes separately from unit-test/build results.
 - Test memory behavior with large catalogues using paging/lazy decode; never load the full catalogue into memory.
 
-## Offline narration and audio
-- English offline neural TTS; natural human-like prosody outranks smallest model.
-- Kokoro-82M LiteRT-LM is current primary path; KittenTTS Nano low-resource fallback candidate; Pocket TTS later challenger. CMF Phone 1 performance/listening quality not yet certified.
-- Download models only with consent; preserve pinned revision, original filename, byte count and checksum; verify and atomically install.
-- After installation, synthesis/edit/export work offline. Keep narrator identity stable; do not promise arbitrary voice cloning.
-- Keep sentence/phrase segments editable and linked to approved script.
-- Word timings are estimates until validated. Do not fabricate timestamps or claim automatic lip-sync/visemes. Use exact PCM offsets and a tested aligner for final sync.
-- Narration, music and SFX remain separate tracks. Do not silently bundle copyrighted sounds.
-
+## Background music and sound effects
+- Automatic narration, text-to-speech, voice audition, speech synthesis and narration tracks are explicitly out of scope.
+- Support user-imported background music and sound effects as independent, editable audio clips in the native animation timeline.
+- Background music uses its own audio lane; sound effects can be assigned to separate lanes so overlapping effects mix predictably.
+- Preserve source files in the project audio-assets directory, source duration, timeline start frame and editable clip placement. Do not re-encode imported audio during handoff.
+- Accept audio formats supported by Android's media metadata/playback stack and KinetiFrame; reject files whose duration or content cannot be read instead of creating silent placeholder clips.
+- Keep audio timing, clip volume, trim and fade controls in the native editor. Do not automatically generate or insert speech.
 ## Reliability and performance
 Target CMF Phone 1/6GB: bounded caches, memory-aware export, cancellable background jobs, thermal awareness and local-first storage. Avoid unnecessary on-device image generation; allow approved online asset retrieval with provenance. Save atomically, checkpoint/recover, never overwrite/delete user work without approval. Core editing offline; optional AI/asset retrieval may use internet. No fake progress/export success, silent fallback or untested feature claims.
 
