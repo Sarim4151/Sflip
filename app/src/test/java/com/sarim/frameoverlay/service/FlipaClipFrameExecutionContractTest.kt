@@ -232,7 +232,7 @@ class FlipaClipFrameExecutionContractTest {
         }
         assertNotNull(FlipaClipDrawingToolGuard.failureReason(
             FlipaClipTool.LASSO, FlipaClipTool.LASSO, "Studio",
-            snapshot(now, 1, 1, selectedTool = "Lasso"), now
+            snapshot(now, 1, 1, selectedTool = "Brush"), now
         ))
     }
 
