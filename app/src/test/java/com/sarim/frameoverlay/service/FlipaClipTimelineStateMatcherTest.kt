@@ -255,4 +255,61 @@ class FlipaClipTimelineStateMatcherTest {
         ))
     }
 
+    @Test fun celTransitionVerifierRequiresRequestedCelStableInventoryAndUnchangedFrame() {
+        val before = frames(frame(1, true), cel(1, true), cel(2, false))
+        val validAfter = frames(frame(1, true), cel(1, false), cel(2, true))
+        assertEquals(
+            null,
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before, validAfter, expectedCelNumber = 2, expectedFrameNumber = 1
+            )
+        )
+
+        val frameChanged = frames(frame(1, false), frame(2, true), cel(1, false), cel(2, true))
+        assertTrue(
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before, frameChanged, expectedCelNumber = 2, expectedFrameNumber = 1
+            )!!.contains("selected frame")
+        )
+
+        val inventoryChanged = frames(frame(1, true), cel(1, false), cel(2, true), cel(3, false))
+        assertTrue(
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before, inventoryChanged, expectedCelNumber = 2, expectedFrameNumber = 1
+            )!!.contains("inventory")
+        )
+
+        val wrongCel = frames(frame(1, true), cel(1, true), cel(2, false))
+        assertNotNull(
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before, wrongCel, expectedCelNumber = 2, expectedFrameNumber = 1
+            )
+        )
+    }
+
+    @Test fun celTransitionVerifierRejectsStaleAndAmbiguousSnapshots() {
+        val now = System.currentTimeMillis()
+        val before = frames(frame(1, true), cel(1, true), cel(2, false))
+        val after = frames(frame(1, true), cel(1, false), cel(2, true))
+        val staleAfter = after.copy(capturedAtEpochMs = 1L)
+        val ambiguousAfter = frames(frame(1, true), cel(1, true), cel(2, true))
+
+        assertNotNull(
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before, staleAfter, expectedCelNumber = 2, expectedFrameNumber = 1
+            )
+        )
+        assertNotNull(
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before, ambiguousAfter, expectedCelNumber = 2, expectedFrameNumber = 1
+            )
+        )
+        assertNotNull(
+            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                before.copy(capturedAtEpochMs = now - 5_000L), after,
+                expectedCelNumber = 2, expectedFrameNumber = 1
+            )
+        )
+    }
+
 }

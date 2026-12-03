@@ -882,18 +882,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     } else handler.postDelayed({
                         if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                             val after = refreshUiCatalog()
-                        val verified = FlipaClipTimelineStateMatcher.selectedCelIndex(after) == step.celNumber &&
-                            FlipaClipTimelineStateMatcher.selectedFrameIndex(after) == selectedFrameBefore &&
-                            FlipaClipTimelineStateMatcher.numberedCelIndices(after) == celInventoryBefore &&
-                            FlipaClipTimelineStateMatcher.selectedCelChanged(before, after) &&
-                            detectCurrentEditorMode() == "Studio" &&
-                            FlipaClipUiSnapshotGuard.isFreshFlipaClip(after)
+                        val transitionFailure =
+                            FlipaClipTimelineStateMatcher.celSelectionTransitionFailureReason(
+                                before, after, step.celNumber, selectedFrameBefore
+                            )
+                        val verified = transitionFailure == null &&
+                            detectCurrentEditorMode() == "Studio"
                         if (verified) {
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         } else {
-                            latestExecutionFailureReason =
-                                "Cel navigation was dispatched but cel " + step.celNumber +
-                                    " was not independently verified; frame selection must remain unchanged."
+                            latestExecutionFailureReason = transitionFailure
+                                ?: "Cel navigation was dispatched but the FlipaClip Studio editor state could not be verified."
                             isCancelled = true
                             finishDrawing(onFinished)
                         }

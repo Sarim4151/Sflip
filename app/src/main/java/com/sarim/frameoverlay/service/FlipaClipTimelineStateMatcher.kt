@@ -182,6 +182,43 @@ object FlipaClipTimelineStateMatcher {
         return oldSelection != newSelection
     }
 
+    /**
+     * Verifies a cel-navigation transition as one atomic invariant:
+     * the requested cel becomes selected, the cel inventory is stable, and
+     * the previously selected frame remains selected throughout the operation.
+     */
+    fun celSelectionTransitionFailureReason(
+        before: FlipaClipUiSnapshot,
+        after: FlipaClipUiSnapshot,
+        expectedCelNumber: Int,
+        expectedFrameNumber: Int
+    ): String? {
+        if (expectedCelNumber <= 0 || expectedFrameNumber <= 0) {
+            return "The expected frame and cel numbers must be positive."
+        }
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after)
+        ) {
+            return "A fresh FlipaClip snapshot is required before and after cel navigation."
+        }
+        if (selectedFrameIndex(before) != expectedFrameNumber ||
+            selectedFrameIndex(after) != expectedFrameNumber
+        ) {
+            return "Cel navigation changed or obscured the selected frame."
+        }
+        val beforeCels = numberedCelIndices(before)
+        if (beforeCels.isEmpty() || numberedCelIndices(after) != beforeCels) {
+            return "The cel inventory changed during cel navigation."
+        }
+        if (selectedCelIndex(before) == null ||
+            selectedCelIndex(after) != expectedCelNumber ||
+            !selectedCelChanged(before, after)
+        ) {
+            return "The requested cel selection was not independently verified."
+        }
+        return null
+    }
+
     /** Cel navigation changes cel selection while leaving the cel inventory unchanged. */
     fun selectedCelChanged(before: FlipaClipUiSnapshot, after: FlipaClipUiSnapshot): Boolean {
         val beforeCels = numberedCelIndices(before)
