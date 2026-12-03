@@ -343,6 +343,48 @@ class FlipaClipUiCatalogTest {
         ))
     }
 
+
+    @Test
+    fun toolOptionsClosureRequiresTheOriginalUniqueParentToReturn() {
+        val now = System.currentTimeMillis()
+        val baselineControl = control("brush-before", "Brush", true, true)
+        val baseline = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", listOf(baselineControl), 1, false)
+        val returned = FlipaClipUiSnapshot(
+            now + 1L, "com.vblast.flipaclip",
+            listOf(baselineControl.copy(key = "brush-after")), 1, false
+        )
+        assertTrue(FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+            baseline, returned, FlipaClipControlRole.BRUSH, now + 1L
+        ))
+    }
+
+    @Test
+    fun toolOptionsClosureRejectsMissingMovedAmbiguousStaleAndTruncatedParents() {
+        val now = System.currentTimeMillis()
+        val parent = control("brush", "Brush", true, true)
+        val baseline = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", listOf(parent), 1, false)
+        fun current(vararg controls: FlipaClipControlDescriptor, truncated: Boolean = false) =
+            FlipaClipUiSnapshot(now + 1L, "com.vblast.flipaclip", controls.toList(), controls.size, truncated)
+        assertFalse(FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+            baseline, current(), FlipaClipControlRole.BRUSH, now + 1L
+        ))
+        assertFalse(FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+            baseline, current(parent.copy(bounds = IntRect(20, 20, 70, 70))),
+            FlipaClipControlRole.BRUSH, now + 1L
+        ))
+        assertFalse(FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+            baseline, current(parent, parent.copy(key = "duplicate")),
+            FlipaClipControlRole.BRUSH, now + 1L
+        ))
+        assertFalse(FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+            baseline, current(parent, truncated = true), FlipaClipControlRole.BRUSH, now + 1L
+        ))
+        assertFalse(FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+            baseline, baseline.copy(capturedAtEpochMs = now - 2_001L),
+            FlipaClipControlRole.BRUSH, now
+        ))
+    }
+
     private fun control(
         key: String,
         label: String,

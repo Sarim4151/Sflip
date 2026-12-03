@@ -315,6 +315,32 @@ object FlipaClipColorPickerTransitionMatcher {
 }
 
 /**
+ * Confirms a tool-options panel has returned to the same actionable parent control.
+ * Callers must separately verify that the requested option is no longer visible.
+ * The parent must be unique in both fresh, complete FlipaClip snapshots.
+ */
+object FlipaClipToolOptionTransitionMatcher {
+    fun hasReturnedToParent(
+        baseline: FlipaClipUiSnapshot,
+        current: FlipaClipUiSnapshot,
+        parentRole: FlipaClipControlRole,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline, nowEpochMs) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(current, nowEpochMs)
+        ) return false
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val before = profile.resolve(parentRole, baseline, nowEpochMs)?.descriptor ?: return false
+        val after = profile.resolve(parentRole, current, nowEpochMs)?.descriptor ?: return false
+        fun normalize(value: String) = value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+        return before.enabled && after.enabled &&
+            before.bounds == after.bounds &&
+            before.actionIds == after.actionIds &&
+            normalize(before.label) == normalize(after.label)
+    }
+}
+
+/**
  * Resolves palette swatches by explicit semantic names only.
  *
  * Screenshot color similarity and OCR may help an operator inspect candidates, but

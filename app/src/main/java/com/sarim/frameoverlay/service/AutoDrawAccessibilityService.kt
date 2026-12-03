@@ -859,7 +859,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
                 }
                 val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
-                if (parentRole == null || !clickLiveRole("Studio", parentRole)) {
+                val parentBaseline = refreshUiCatalog()
+                val parentBefore = parentRole?.let {
+                    FlipaClipEditorLayoutProfile.forMode("Studio").resolve(it, parentBaseline)?.descriptor
+                }
+                if (parentRole == null || parentBefore == null ||
+                    click !in parentBefore.actionIds || !performDetectedAction(parentBefore.key, click)
+                ) {
                     isCancelled = true
                     finishDrawing(onFinished)
                 } else handler.postDelayed({
@@ -892,11 +898,18 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 isCancelled = true
                                 finishDrawing(onFinished)
                             } else handler.postDelayed({
+                                val closedSnapshot = refreshUiCatalog()
                                 val stillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
-                                    refreshUiCatalog(), step.optionLabel
-                                ) != null
-                                if (stillOpen) {
+                                    closedSnapshot, step.optionLabel
+                                ) != null || (step.parentTool == FlipaClipTool.BRUSH &&
+                                    FlipaClipBrushPresetMatcher.findPreset(closedSnapshot, step.optionLabel) != null)
+                                val parentReturned = FlipaClipToolOptionTransitionMatcher.hasReturnedToParent(
+                                    parentBaseline, closedSnapshot, parentRole
+                                )
+                                if (stillOpen || !parentReturned) {
                                     isCancelled = true
+                                    latestExecutionFailureReason =
+                                        "Tool options did not return to the original parent control state."
                                     finishDrawing(onFinished)
                                 } else {
                                     activeTool = step.parentTool
