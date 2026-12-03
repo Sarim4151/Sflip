@@ -111,69 +111,6 @@ object FlipaClipTimelineStateMatcher {
     }
 
 
-/** Geometry for one evidence-backed long-press-then-swipe frame-range selection. */
-data class FlipaClipFrameRangeGesturePlan(
-    val anchorFrame: Int,
-    val targetFrame: Int,
-    val anchorX: Int,
-    val anchorY: Int,
-    val targetX: Int,
-    val targetY: Int
-)
-
-/**
- * Plans a range gesture only from a unique, complete, fresh numbered frame row.
- * The already-selected frame must be one of the requested range boundaries.
- */
-object FlipaClipFrameRangeGesturePlanner {
-    fun create(
-        snapshot: FlipaClipUiSnapshot,
-        startFrame: Int,
-        endFrame: Int,
-        nowEpochMs: Long = System.currentTimeMillis(),
-        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
-    ): FlipaClipFrameRangeGesturePlan? {
-        if (startFrame <= 0 || endFrame <= startFrame ||
-            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)
-        ) return null
-
-        val framePattern = Regex("^frame(\\d+)$")
-        val numbered = snapshot.controls.mapNotNull { control ->
-            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
-                control.kind != FlipaClipControlKind.FRAME_NAVIGATION
-            ) return@mapNotNull null
-            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
-            framePattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
-        }
-        if (numbered.isEmpty() || numbered.size != numbered.toSet().size) return null
-        val requiredFrames = (startFrame..endFrame).toSet()
-        if (!numbered.toSet().containsAll(requiredFrames)) return null
-
-        val selected = FlipaClipTimelineStateMatcher.selectedFrameIndices(snapshot, nowEpochMs, maxSnapshotAgeMs)
-        val anchor = selected.singleOrNull()?.takeIf { it == startFrame || it == endFrame } ?: return null
-        val target = if (anchor == startFrame) endFrame else startFrame
-        val controls = requiredFrames.sorted().map {
-            FlipaClipTimelineStateMatcher.frameControl(snapshot, it, nowEpochMs, maxSnapshotAgeMs) ?: return null
-        }
-        val centers = controls.map { control ->
-            val b = control.bounds
-            if (b.right <= b.left || b.bottom <= b.top) return null
-            Triple((b.left + b.right) / 2, (b.top + b.bottom) / 2, b)
-        }
-        val xDeltas = centers.zipWithNext { a, b -> b.first - a.first }
-        if (xDeltas.any { it == 0 } ||
-            !(xDeltas.all { it > 0 } || xDeltas.all { it < 0 })
-        ) return null
-        val minHeight = centers.minOf { it.third.bottom - it.third.top }
-        if (minHeight <= 0 || centers.maxOf { it.second } - centers.minOf { it.second } > minHeight / 2) return null
-
-        val anchorIndex = anchor - startFrame
-        val targetIndex = target - startFrame
-        val from = centers[anchorIndex]
-        val to = centers[targetIndex]
-        return FlipaClipFrameRangeGesturePlan(anchor, target, from.first, from.second, to.first, to.second)
-    }
-}
 
     private val frameLabelPattern = Regex("^frame(\\d+)$")
     private val celLabelPattern = Regex("^cel(\\d+)$")
@@ -368,3 +305,67 @@ object FlipaClipFrameRangeGesturePlanner {
 
 
 }
+
+/** Geometry for one evidence-backed long-press-then-swipe frame-range selection. */
+data class FlipaClipFrameRangeGesturePlan(
+    val anchorFrame: Int,
+    val targetFrame: Int,
+    val anchorX: Int,
+    val anchorY: Int,
+    val targetX: Int,
+    val targetY: Int
+)
+
+/**
+ * Plans a range gesture only from a unique, complete, fresh numbered frame row.
+ * The already-selected frame must be one of the requested range boundaries.
+ */
+object FlipaClipFrameRangeGesturePlanner {
+    fun create(
+        snapshot: FlipaClipUiSnapshot,
+        startFrame: Int,
+        endFrame: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipFrameRangeGesturePlan? {
+        if (startFrame <= 0 || endFrame <= startFrame ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)
+        ) return null
+
+        val framePattern = Regex("^frame(\\d+)$")
+        val numbered = snapshot.controls.mapNotNull { control ->
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
+                control.kind != FlipaClipControlKind.FRAME_NAVIGATION
+            ) return@mapNotNull null
+            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+            framePattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        if (numbered.isEmpty() || numbered.size != numbered.toSet().size) return null
+        val requiredFrames = (startFrame..endFrame).toSet()
+        if (!numbered.toSet().containsAll(requiredFrames)) return null
+
+        val selected = FlipaClipTimelineStateMatcher.selectedFrameIndices(snapshot, nowEpochMs, maxSnapshotAgeMs)
+        val anchor = selected.singleOrNull()?.takeIf { it == startFrame || it == endFrame } ?: return null
+        val target = if (anchor == startFrame) endFrame else startFrame
+        val controls = requiredFrames.sorted().map {
+            FlipaClipTimelineStateMatcher.frameControl(snapshot, it, nowEpochMs, maxSnapshotAgeMs) ?: return null
+        }
+        val centers = controls.map { control ->
+            val b = control.bounds
+            if (b.right <= b.left || b.bottom <= b.top) return null
+            Triple((b.left + b.right) / 2, (b.top + b.bottom) / 2, b)
+        }
+        val xDeltas = centers.zipWithNext { a, b -> b.first - a.first }
+        if (xDeltas.any { it == 0 } ||
+            !(xDeltas.all { it > 0 } || xDeltas.all { it < 0 })
+        ) return null
+        val minHeight = centers.minOf { it.third.bottom - it.third.top }
+        if (minHeight <= 0 || centers.maxOf { it.second } - centers.minOf { it.second } > minHeight / 2) return null
+
+        val anchorIndex = anchor - startFrame
+        val targetIndex = target - startFrame
+        val from = centers[anchorIndex]
+        val to = centers[targetIndex]
+        return FlipaClipFrameRangeGesturePlan(anchor, target, from.first, from.second, to.first, to.second)
+    }
+
