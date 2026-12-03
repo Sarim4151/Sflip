@@ -20,7 +20,7 @@ dependencyResolutionManagement {
 rootProject.name = "Sflip"
 include(
     ":app", ":kinetiframe-app", ":core", ":engine", ":data", ":media",
-    ":actors", ":studio", ":presentation", ":designsystem",
+    ":actors", ":studio", ":presentation", ":designsystem", ":flipaclip-diagnostic",
 )
 
 listOf("core", "engine", "data", "media", "actors", "studio", "presentation", "designsystem").forEach { name ->

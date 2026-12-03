@@ -117,9 +117,10 @@ public class MainActivity extends Activity {
             eventList.addView(empty);
         }
         if (!firstUnknown.isEmpty() && !firstUnknown.equals(promptedEventId)) {
-            promptedEventId = firstUnknown;
-            JSONObject unknown = findEvent(events, firstUnknown);
-            if (unknown != null) eventList.post(() -> annotate(firstUnknown, unknown));
+            final String unknownId = firstUnknown;
+            promptedEventId = unknownId;
+            JSONObject unknown = findEvent(events, unknownId);
+            if (unknown != null) eventList.post(() -> annotate(unknownId, unknown));
         }
     }
 
