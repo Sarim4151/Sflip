@@ -11,6 +11,7 @@
 - Keep only **background music and sound effects** as audio features. Import user-selected audio files into separate editable KinetiFrame timeline lanes; music uses lane 1 and sound effects use lanes 2–6.
 - Do not generate, synthesize, or automatically insert speech. Historical narration implementation notes below are retained only as development history and are superseded by this instruction.
 - Do not remove the native editor's general audio timeline; it is required for music/SFX editing.
+- The embedded KinetiFrame manual voice-over recorder, recorder dialogs and microphone-capture entry points are disabled by Sflip's idempotent Gradle source overlay. Preserve imported music/SFX file selection, playback, mixing, mute/lock, trimming, fades and six audio lanes.
 
 
 ## Verified continuation checkpoint — 2026-12-03 (CI #167)

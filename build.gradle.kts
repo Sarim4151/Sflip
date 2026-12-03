@@ -7,6 +7,8 @@ plugins {
     id("com.google.devtools.ksp") version "2.3.14" apply false
 }
 
+apply(from = "gradle/sflip-audio-policy.gradle.kts")
+
 tasks.register("verify") {
     group = "verification"
     description = "Runs unit tests across Sflip and the embedded KinetiFrame editor."

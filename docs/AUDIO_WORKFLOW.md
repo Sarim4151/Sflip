@@ -1,6 +1,6 @@
 # Sflip audio workflow
 
-Sflip supports **background music and sound effects only**. It does not generate narration, speech, voiceovers or text-to-speech.
+Sflip supports **background music and sound effects only**. It does not generate narration, speech, voiceovers or text-to-speech, and it does not record microphone audio. The embedded editor’s manual voice-over recorder, recorder dialogs and microphone permission are disabled. Audio-file import, playback, mixing, trimming, fades and timeline editing remain available.
 
 ## Import and timeline placement
 
