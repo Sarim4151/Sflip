@@ -229,10 +229,10 @@ object FlipaClipUiCatalog {
             value.contains("menu") || value.contains("popup") -> FlipaClipControlKind.MENU
             value.contains("frame") || value.contains("playhead") || value.contains("onion") ||
                 value.contains("fps") || celToken.containsMatchIn(value) -> FlipaClipControlKind.FRAME_NAVIGATION
-            value.contains("timeline") || value.contains("track") -> FlipaClipControlKind.TIMELINE
-            value.contains("layer") -> FlipaClipControlKind.LAYER
             label.trim().equals("Audio", ignoreCase = true) ||
                 label.trim().equals("Audio Track", ignoreCase = true) -> FlipaClipControlKind.AUDIO_TRACK
+            value.contains("timeline") || value.contains("track") -> FlipaClipControlKind.TIMELINE
+            value.contains("layer") -> FlipaClipControlKind.LAYER
             value.contains("color") || value.contains("palette") || value.contains("swatch") -> FlipaClipControlKind.COLOR
             value.contains("threshold") || value.contains("percentage") -> FlipaClipControlKind.BUCKET_PROPERTY
             value.contains("brush") || value.contains("stroke") || value.contains("size") ||
