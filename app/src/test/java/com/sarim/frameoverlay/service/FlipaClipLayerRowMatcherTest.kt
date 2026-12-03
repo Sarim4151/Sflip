@@ -145,6 +145,32 @@ class FlipaClipLayerRowMatcherTest {
         ))
     }
 
+    @Test fun selectedLayerIndexRequiresExactlyOneUniqueSelectedNumberedRow() {
+        val first = row("Layer 1", 1)
+        val secondSelected = row("Layer 2", 2, selected = true)
+        assertEquals(2, FlipaClipLayerRowMatcher.selectedLayerIndex(snapshot(first, secondSelected)))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snapshot(first, row("Layer 2", 2))))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snapshot(
+            row("Layer 1", 1, selected = true), secondSelected
+        )))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snapshot(
+            first, secondSelected, row("Layer 2", 3).copy(key = "duplicate-layer-two")
+        )))
+    }
+
+    @Test fun selectedLayerIndexRejectsForeignStaleFutureAndTruncatedSnapshots() {
+        val now = 80_000L
+        val selected = row("Layer 3", 3, selected = true)
+        fun snap(at: Long = now, pkg: String = "com.vblast.flipaclip", truncated: Boolean = false) =
+            FlipaClipUiSnapshot(at, pkg, listOf(selected), 1, truncated)
+        assertEquals(3, FlipaClipLayerRowMatcher.selectedLayerIndex(snap(), now))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snap(at = now - 2_001L), now))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snap(at = now + 1L), now))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snap(pkg = "other.package"), now))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snap(truncated = true), now))
+        assertNull(FlipaClipLayerRowMatcher.selectedLayerIndex(snapshot()))
+    }
+
     @Test fun selectedIncludesAccessibilitySelectedOrCheckedState() {
         assertTrue(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2, selected = true)))
         assertFalse(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2)))

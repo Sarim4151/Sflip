@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,6 +109,9 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
     private var isSelectingRange by mutableStateOf(false)
     private var rangeRequestToken by mutableIntStateOf(0)
+    private var layerOpacityPercent by mutableFloatStateOf(100f)
+    private var layerActionStatus by mutableStateOf("Select one numbered layer and open its properties in FlipaClip first.")
+    private var isLayerActionPending by mutableStateOf(false)
 
     private lateinit var baseTargets: FlipaClipUiTargets
     private var boxLeft by mutableFloatStateOf(0f)
@@ -327,6 +331,47 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }, 8_000L)
     }
 
+    private fun runLayerToggle(role: FlipaClipControlRole, label: String) {
+        if (isDrawing || isSelectingRange || isLayerActionPending) return
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            layerActionStatus = "Blocked: enable Sflip accessibility service."
+            return
+        }
+        isLayerActionPending = true
+        layerActionStatus = "Checking the selected layer before changing $label…"
+        val accepted = service.toggleSelectedLayerProperty(role) { verified ->
+            isLayerActionPending = false
+            layerActionStatus = if (verified) "Verified: $label updated on the same selected layer."
+                else "Not verified: $label was not confirmed. Inspect FlipaClip before retrying."
+        }
+        if (!accepted) {
+            isLayerActionPending = false
+            layerActionStatus = "Blocked: select exactly one numbered layer and open its live properties."
+        }
+    }
+
+    private fun applyLayerOpacity() {
+        if (isDrawing || isSelectingRange || isLayerActionPending) return
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            layerActionStatus = "Blocked: enable Sflip accessibility service."
+            return
+        }
+        isLayerActionPending = true
+        layerActionStatus = "Applying " + layerOpacityPercent.toInt() + "% opacity to the selected layer…"
+        val requestedPercent = layerOpacityPercent
+        val accepted = service.setSelectedLayerOpacity(requestedPercent) { verified ->
+            isLayerActionPending = false
+            layerActionStatus = if (verified) "Verified: opacity set to " + requestedPercent.toInt() + "%."
+                else "Not verified: opacity change was not confirmed. Inspect FlipaClip."
+        }
+        if (!accepted) {
+            isLayerActionPending = false
+            layerActionStatus = "Blocked: open the selected layer's live Opacity slider and keep one numbered layer selected."
+        }
+    }
+
     private fun togglePauseResume() {
         val service = AutoDrawAccessibilityService.instance ?: return
         if (!isDrawing) return
@@ -420,6 +465,52 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isSelectingRange) "Selecting…" else "Select frame range") }
                             Text(rangeStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
+
+                            Text("Selected layer properties", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Select exactly one numbered layer and open its properties sheet in FlipaClip. Each action is applied only when the live layer and control are uniquely identified.",
+                                color = Color(0xFFD1D5DB),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            val layerControlsEnabled = !isDrawing && !isSelectingRange &&
+                                !isLayerActionPending && AutoDrawAccessibilityService.instance != null
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { runLayerToggle(FlipaClipControlRole.LAYER_LOCK, "Lock") },
+                                    enabled = layerControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Lock") }
+                                Button(
+                                    onClick = { runLayerToggle(FlipaClipControlRole.GUIDE_LAYER, "Guide layer") },
+                                    enabled = layerControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Guide") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { runLayerToggle(FlipaClipControlRole.ALPHA_LOCK, "Alpha lock") },
+                                    enabled = layerControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Alpha lock") }
+                                Button(
+                                    onClick = { runLayerToggle(FlipaClipControlRole.CLIPPING_MASK, "Clipping mask") },
+                                    enabled = layerControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Clipping mask") }
+                            }
+                            Text("Opacity: " + layerOpacityPercent.toInt() + "%", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = layerOpacityPercent,
+                                onValueChange = { layerOpacityPercent = it },
+                                valueRange = 0f..100f,
+                                enabled = !isDrawing && !isSelectingRange && !isLayerActionPending
+                            )
+                            Button(
+                                onClick = { applyLayerOpacity() },
+                                enabled = layerControlsEnabled,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isLayerActionPending) "Verifying…" else "Apply opacity") }
+                            Text(layerActionStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
