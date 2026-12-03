@@ -77,6 +77,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class EnsureLayerCount(val requiredCount: Int) : DrawStep
         data class SwitchLayer(val layerIndex: Int) : DrawStep
         data class SelectFrame(val frameNumber: Int) : DrawStep
+        data class SelectCel(val celNumber: Int) : DrawStep
         data class SelectColor(val tool: FlipaClipTool, val role: ColorRole) : DrawStep
         data class DrawStroke(val contract: FlipaClipFrameExecutionContract, val stroke: NormalizedStroke) : DrawStep
         data class BucketFill(val contract: FlipaClipFrameExecutionContract, val fill: FillTarget) : DrawStep
@@ -471,7 +472,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ): List<DrawStep> {
         val queue = mutableListOf<DrawStep>()
         // Navigate to the requested starting frame only through one exact live frame/cel node.
+        if (config.startFromCel?.let { it <= 0 } == true) return emptyList()
         queue.add(DrawStep.SelectFrame(config.startFromFrame.coerceIn(0, frames.lastIndex) + 1))
+        config.startFromCel?.let { queue.add(DrawStep.SelectCel(it)) }
         if (config.transformActions.isNotEmpty()) {
             queue.add(DrawStep.SelectTool(FlipaClipTool.TRANSFORM))
             config.transformActions.distinct().forEach { queue.add(DrawStep.ApplyTransformAction(it)) }
@@ -747,6 +750,52 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         } else {
                             latestExecutionFailureReason =
                                 "Frame navigation was dispatched but frame " + step.frameNumber + " selection was not verified."
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        }
+                    }, config.toolSwitchDelayMs.coerceAtLeast(180L))
+                }
+            }
+            is DrawStep.SelectCel -> {
+                val before = refreshUiCatalog()
+                val selectedBefore = FlipaClipTimelineStateMatcher.selectedCelIndex(before)
+                val selectedFrameBefore = FlipaClipTimelineStateMatcher.selectedFrameIndex(before)
+                val celInventoryBefore = FlipaClipTimelineStateMatcher.numberedCelIndices(before)
+                if (detectCurrentEditorMode() != "Studio" ||
+                    !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
+                    selectedFrameBefore == null ||
+                    step.celNumber !in celInventoryBefore
+                ) {
+                    latestExecutionFailureReason =
+                        "Could not verify a unique FlipaClip Studio frame and requested cel before cel navigation."
+                    isCancelled = true
+                    finishDrawing(onFinished)
+                } else if (selectedBefore == step.celNumber) {
+                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                } else {
+                    val target = FlipaClipTimelineStateMatcher.celControl(before, step.celNumber)
+                    val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                    if (target == null || click !in target.actionIds ||
+                        !performDetectedAction(target.key, click)
+                    ) {
+                        latestExecutionFailureReason =
+                            "Could not uniquely resolve an enabled cel control for cel " + step.celNumber + "."
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    } else handler.postDelayed({
+                        val after = refreshUiCatalog()
+                        val verified = FlipaClipTimelineStateMatcher.selectedCelIndex(after) == step.celNumber &&
+                            FlipaClipTimelineStateMatcher.selectedFrameIndex(after) == selectedFrameBefore &&
+                            FlipaClipTimelineStateMatcher.numberedCelIndices(after) == celInventoryBefore &&
+                            FlipaClipTimelineStateMatcher.selectedCelChanged(before, after) &&
+                            detectCurrentEditorMode() == "Studio" &&
+                            FlipaClipUiSnapshotGuard.isFreshFlipaClip(after)
+                        if (verified) {
+                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                        } else {
+                            latestExecutionFailureReason =
+                                "Cel navigation was dispatched but cel " + step.celNumber +
+                                    " was not independently verified; frame selection must remain unchanged."
                             isCancelled = true
                             finishDrawing(onFinished)
                         }

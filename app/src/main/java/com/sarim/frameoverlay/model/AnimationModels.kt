@@ -156,7 +156,9 @@ data class FlipaClipDrawConfig(
     /** Optional 0–100 bucket threshold; requires an explicit numeric accessibility slider. */
     val bucketThresholdPercent: Float? = null,
     /** Explicit transforms for a pre-existing lasso selection; empty by default. */
-    val transformActions: List<FlipaClipTransformAction> = emptyList()
+    val transformActions: List<FlipaClipTransformAction> = emptyList(),
+    /** Optional 1-based cel to select after the starting frame; null preserves current cel. */
+    val startFromCel: Int? = null
 )
 
 /** Builds only explicitly requested tool-panel choices; blank labels never trigger a panel. */

@@ -218,4 +218,38 @@ class FlipaClipTimelineStateMatcherTest {
         assertTrue(FlipaClipTimelineStateMatcher.changed(before, celSelected))
     }
 
+    @Test fun selectedCelIndexRejectsAmbiguousSelectedCelsAndFocusOnlyEvidence() {
+        val ambiguous = frames(frame(1, true), cel(1, true), cel(2, true))
+        val focusedOnly = frames(frame(1, true), cel(1, false).copy(focused = true), cel(2, false))
+        assertNull(FlipaClipTimelineStateMatcher.selectedCelIndex(ambiguous))
+        assertNull(FlipaClipTimelineStateMatcher.selectedCelIndex(focusedOnly))
+    }
+
+    @Test fun celSelectionRequiresStableInventoryAndIndependentFrameSelection() {
+        val before = frames(frame(1, true), cel(1, true), cel(2, false))
+        val after = frames(frame(1, true), cel(1, false), cel(2, true))
+        val changedFrame = frames(frame(1, false), frame(2, true), cel(1, false), cel(2, true))
+        val changedInventory = frames(frame(1, true), cel(1, false), cel(2, true), cel(3, false))
+        assertTrue(FlipaClipTimelineStateMatcher.selectedCelChanged(before, after))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedCelChanged(before, changedFrame))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedCelChanged(before, changedInventory))
+    }
+
+    @Test fun celControlRejectsStaleTruncatedAndForeignEvidence() {
+        val now = 50_000L
+        val target = cel(2, false)
+        assertNull(FlipaClipTimelineStateMatcher.celControl(
+            frames(target).copy(capturedAtEpochMs = now - 2_001L), 2, now
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(
+            frames(target).copy(capturedAtEpochMs = now, truncated = true), 2, now
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(
+            frames(target).copy(capturedAtEpochMs = now, packageName = "other.package"), 2, now
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(
+            frames(target.copy(packageName = "com.example.foreign")), 2
+        ))
+    }
+
 }
