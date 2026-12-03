@@ -205,7 +205,7 @@ class FlipaClipLayerRowMatcherTest {
             FlipaClipLayerPropertyStateMatcher.state(snap(lock, truncated = true), FlipaClipControlRole.LAYER_LOCK, now))
         assertEquals(FlipaClipLayerToggleState.UNKNOWN,
             FlipaClipLayerPropertyStateMatcher.state(snap(lock), FlipaClipControlRole.LAYER_VISIBILITY, now))
-        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+        assertEquals(FlipaClipLayerToggleState.OFF,
             FlipaClipLayerPropertyStateMatcher.state(snap(lock.copy(selected = true, checked = false)), FlipaClipControlRole.LAYER_LOCK, now))
     }
 
