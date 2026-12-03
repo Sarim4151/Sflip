@@ -17,6 +17,7 @@ import android.view.Display
 import android.view.WindowManager
 import android.util.DisplayMetrics
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.BackgroundMode
 import com.sarim.frameoverlay.model.ColorRole
