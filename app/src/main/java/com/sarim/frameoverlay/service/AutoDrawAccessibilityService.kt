@@ -143,7 +143,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
      * Acquires fresh FlipaClip window roots. The caller must pass them to a
      * consuming scanner/action path, which recycles every returned node.
      */
-    private fun acquireFlipaClipRoots(): List<AccessibilityNodeInfo> {
+    private fun acquireFlipaClipRoots() = run {
         val activeRoot = rootInActiveWindow
         if (activeRoot != null && activeRoot.packageName?.toString() == FLIPACLIP_PACKAGE) {
             return listOf(activeRoot)
