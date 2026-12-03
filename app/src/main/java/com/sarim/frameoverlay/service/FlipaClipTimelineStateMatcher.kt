@@ -38,6 +38,31 @@ object FlipaClipTimelineStateMatcher {
 
     private val frameLabelPattern = Regex("^(?:frame|cel)(\\d+)$")
 
+    /**
+     * Resolves one exact, clickable frame/cel item for explicit navigation.
+     * Duplicate labels, disabled nodes, stale snapshots and hidden/ambiguous targets fail closed.
+     */
+    fun frameControl(
+        snapshot: FlipaClipUiSnapshot,
+        frameNumber: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? {
+        if (frameNumber <= 0 ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)
+        ) return null
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        val matches = snapshot.controls.filter { control ->
+            if (control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
+                control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
+                !control.enabled || click !in control.actionIds
+            ) return@filter false
+            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+            frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull() == frameNumber
+        }
+        return matches.singleOrNull()
+    }
+
     /** Returns the exact numbered frame/cel indices exposed by the accessibility tree. */
     fun numberedFrameIndices(snapshot: FlipaClipUiSnapshot): Set<Int> {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptySet()

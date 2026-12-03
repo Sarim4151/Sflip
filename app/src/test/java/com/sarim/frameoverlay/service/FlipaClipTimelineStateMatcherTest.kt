@@ -106,4 +106,40 @@ class FlipaClipTimelineStateMatcherTest {
         val ambiguous = frames(frame(1, true), frame(2, true))
         assertNull(FlipaClipTimelineStateMatcher.selectedFrameIndex(ambiguous))
     }
+
+    @Test fun frameControlResolvesOnlyOneExactClickableEnabledFrameOrCel() {
+        val frameTwo = frame(2, false)
+        assertEquals(frameTwo, FlipaClipTimelineStateMatcher.frameControl(
+            frames(frame(1, true), frameTwo), 2
+        ))
+        val celThree = frame(3, false).copy(label = "Cel 3", key = "cel-3")
+        assertEquals(celThree, FlipaClipTimelineStateMatcher.frameControl(frames(celThree), 3))
+    }
+
+    @Test fun frameControlRejectsAmbiguousDisabledNonClickableAndMissingTargets() {
+        val target = frame(2, false)
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(
+            frames(frame(1, true), target, target.copy(key = "duplicate-frame-2")), 2
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(
+            frames(target.copy(enabled = false)), 2
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(
+            frames(target.copy(clickable = false, actionIds = emptyList())), 2
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(frames(frame(1, true)), 2))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(frames(target), 0))
+    }
+
+    @Test fun frameControlRejectsStaleTruncatedAndForeignSnapshots() {
+        val now = 40_000L
+        val target = frame(2, false)
+        val stale = frames(target).copy(capturedAtEpochMs = now - 2_001L)
+        val truncated = frames(target).copy(capturedAtEpochMs = now, truncated = true)
+        val foreign = frames(target).copy(capturedAtEpochMs = now, packageName = "other.package")
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(stale, 2, now))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(truncated, 2, now))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(foreign, 2, now))
+    }
+
 }
