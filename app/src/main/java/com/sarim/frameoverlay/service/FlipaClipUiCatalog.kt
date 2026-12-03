@@ -490,7 +490,7 @@ object FlipaClipToolOptionMatcher {
             val actual = normalize(control.label)
             control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
                 control.enabled && click in control.actionIds &&
-                actual.isNotEmpty() && (actual == requested || actual.contains(requested))
+                actual.isNotEmpty() && actual == requested
         }.singleOrNull()
     }
 

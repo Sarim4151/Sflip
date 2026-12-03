@@ -97,6 +97,9 @@ class FlipaClipUiCatalogTest {
         val snapshot = FlipaClipUiSnapshot(System.currentTimeMillis(), "com.vblast.flipaclip", listOf(control), 1, false)
 
         assertEquals(control, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "soft pencil"))
+        assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "soft"))
+        assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "pencil"))
+        assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "soft pencil extra"))
         assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "marker"))
     }
 
