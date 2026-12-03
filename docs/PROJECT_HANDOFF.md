@@ -4,13 +4,24 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `2a656fbc9cca2d81d5a302aa46ee50bac9f908c1` (CI #161 passed; 1,257 tests across 301 XML suites, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
+**Latest fully verified commit:** `7a51ab7f53ac5692047100bb7a44449803311696` (CI #167 / run `47073237128` passed; 1,268 tests across 302 XML files, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
 - Keep only **background music and sound effects** as audio features. Import user-selected audio files into separate editable KinetiFrame timeline lanes; music uses lane 1 and sound effects use lanes 2–6.
 - Do not generate, synthesize, or automatically insert speech. Historical narration implementation notes below are retained only as development history and are superseded by this instruction.
 - Do not remove the native editor's general audio timeline; it is required for music/SFX editing.
+
+
+## Verified continuation checkpoint — 2026-12-03 (CI #167)
+
+- Live `main` HEAD verified: `7a51ab7f53ac5692047100bb7a44449803311696`, commit `Verify selected brush preset before closing panel`.
+- CI run #167 (`47073237128`) completed successfully. All 17 workflow steps succeeded, including `gradle verify :app:assembleDebug --stacktrace --no-daemon`, debug APK upload and test-report upload. The complete downloaded report archive contains 302 XML files and 1,268 tests: zero failures, zero errors and zero skipped tests. No emulator/device stage ran.
+- Brush preset selection now requires a unique exact preset control and explicit selected/checked state before the same Brush parent is tapped to close the options panel. Focus-only state is not accepted.
+- Explicit starting-frame navigation now requires a fresh FlipaClip Studio snapshot, one exact enabled clickable `frameN` or `celN` control, and a fresh selected/checked state matching the requested frame after the click. Ambiguous or unsupported controls stop safely.
+- Audio remains music/SFX only. Automatic narration, TTS, Kokoro, voice selection/audition and speech generation are removed. User-selected background music and sound effects are imported as editable audio clips with waveform/provenance support; do not reintroduce narration.
+- Next Phase 1 work: audit and improve safe timeline/cel selection and interrupted-action recovery using exact, fresh accessibility evidence and unit tests. Exposure-hold editing still has no verified semantic control contract; do not guess controls, coordinates or drag timing. Live FlipaClip/device verification remains outstanding until user-provided screenshot/accessibility evidence and later actual device testing.
+- Screenshot evidence ZIP is expected from the user later; do not repeatedly request individual screenshots. When it arrives, classify, index and store relevant screenshots under `docs/evidence/flipaclip-5.0.3/` and persist the reusable evidence workflow in Engram/XMemo.
 
 ## Read this first in a new chat
 
