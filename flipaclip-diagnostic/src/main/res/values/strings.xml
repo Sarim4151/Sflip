@@ -1,0 +1,3 @@
+<resources>
+    <string name="diagnostic_accessibility_description">Observes FlipaClip control labels and accessibility state only while diagnostic observation is enabled. It does not tap, edit, screenshot, or upload anything.</string>
+</resources>
