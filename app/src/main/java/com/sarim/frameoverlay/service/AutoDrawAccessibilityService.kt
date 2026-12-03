@@ -70,6 +70,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class SelectTool(val tool: FlipaClipTool) : DrawStep
         data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
         data class SetBrushProperty(val property: FlipaClipBrushPropertyMatcher.Property, val value: Float) : DrawStep
+        data class SetBucketThreshold(val percent: Float) : DrawStep
         data class SwitchEditorMode(val destination: String) : DrawStep
         data class EnsureLayerCount(val requiredCount: Int) : DrawStep
         data class SwitchLayer(val layerIndex: Int) : DrawStep
@@ -474,9 +475,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val queue = mutableListOf<DrawStep>()
         val configuredToolOptions = mutableSetOf<FlipaClipTool>()
         var brushPropertiesQueued = false
+        var bucketThresholdQueued = false
         if (config.brushProperties.any { (key, value) ->
                 FlipaClipBrushPropertyMatcher.Property.fromConfigKey(key) == null || !value.isFinite()
             }) return emptyList()
+        if (config.bucketThresholdPercent?.let { !it.isFinite() || it !in 0f..100f } == true) return emptyList()
         fun enqueueToolSelection(tool: FlipaClipTool) {
             queue.add(DrawStep.SelectTool(tool))
             config.toolOptions[tool]?.trim()?.takeIf { it.isNotEmpty() }?.let { option ->
@@ -488,6 +491,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     queue.add(DrawStep.SetBrushProperty(property, value))
                 }
                 brushPropertiesQueued = true
+            }
+            if (tool == FlipaClipTool.BUCKET && !bucketThresholdQueued) {
+                config.bucketThresholdPercent?.let { queue.add(DrawStep.SetBucketThreshold(it)) }
+                bucketThresholdQueued = true
             }
         }
         val startIdx = config.startFromFrame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
@@ -847,6 +854,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
             is DrawStep.SetBrushProperty -> {
                 setBrushPropertyLive(step.property, step.value, config.toolSwitchDelayMs) { applied ->
+                    if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    else { isCancelled = true; finishDrawing(onFinished) }
+                }
+            }
+            is DrawStep.SetBucketThreshold -> {
+                setBucketThresholdLive(step.percent, config.toolSwitchDelayMs) { applied ->
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     else { isCancelled = true; finishDrawing(onFinished) }
                 }
@@ -1241,6 +1254,83 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
             handler.postDelayed({ applyFromOpenPanel() }, delayMs)
         }, 130L)
+    }
+
+    /** Applies a numeric Bucket threshold only when FlipaClip exposes a real 0..100 slider. */
+    private fun setBucketThresholdLive(
+        requestedPercent: Float,
+        delayMs: Long,
+        onResult: (Boolean) -> Unit
+    ) {
+        if (activeTool != FlipaClipTool.BUCKET || !requestedPercent.isFinite() ||
+            requestedPercent !in 0f..100f || detectCurrentEditorMode() != "Studio"
+        ) { onResult(false); return }
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val baseline = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline)) { onResult(false); return }
+        val baselineBucket = profile.resolve(FlipaClipControlRole.FILL, baseline)?.descriptor
+            ?: run { onResult(false); return }
+        fun fail() { isCancelled = true; onResult(false) }
+
+        fun applyFromOpenPanel() {
+            val before = refreshUiCatalog()
+            val slider = FlipaClipBucketThresholdMatcher.findNumericSlider(before)
+            val value = slider?.let { FlipaClipBucketThresholdMatcher.validatedPercent(it, requestedPercent) }
+            if (slider == null || value == null ||
+                !performBucketThresholdProgressAction(slider.key, value)
+            ) { fail(); return }
+            handler.postDelayed({
+                val after = refreshUiCatalog()
+                if (!FlipaClipBucketThresholdMatcher.hasAppliedPercent(before, after, requestedPercent)) {
+                    fail(); return@postDelayed
+                }
+                if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { fail(); return@postDelayed }
+                handler.postDelayed({
+                    val closed = refreshUiCatalog()
+                    val restored = profile.resolve(FlipaClipControlRole.FILL, closed)?.descriptor
+                    val sliderGone = FlipaClipBucketThresholdMatcher.findNumericSlider(closed) == null
+                    val baselineRestored = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
+                        restored != null && restored.key == baselineBucket.key &&
+                        restored.bounds == baselineBucket.bounds && restored.actionIds == baselineBucket.actionIds
+                    onResult(sliderGone && baselineRestored && detectCurrentEditorMode() == "Studio")
+                }, delayMs)
+            }, delayMs)
+        }
+
+        if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { onResult(false); return }
+        handler.postDelayed({
+            if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { fail(); return@postDelayed }
+            handler.postDelayed({ applyFromOpenPanel() }, delayMs)
+        }, 130L)
+    }
+
+    /** Executes ACTION_SET_PROGRESS only on the same freshly re-resolved threshold slider. */
+    private fun performBucketThresholdProgressAction(controlKey: String, percent: Float): Boolean {
+        val snapshot = refreshUiCatalog()
+        val descriptor = FlipaClipBucketThresholdMatcher.findNumericSlider(snapshot) ?: return false
+        if (descriptor.key != controlKey ||
+            FlipaClipBucketThresholdMatcher.validatedPercent(descriptor, percent) == null
+        ) return false
+        val path = descriptor.hierarchyPath.split("/")
+        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull()
+            ?: return false
+        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
+            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
+        var node = roots.getOrNull(windowIndex) ?: return false
+        for (part in path.drop(1)) node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser || !node.isEnabled ||
+            node.actionList.none { it.id == 0x01020001 }
+        ) return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
+            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom
+        ) return false
+        val args = android.os.Bundle().apply {
+            putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, percent)
+        }
+        return node.performAction(0x01020001, args)
     }
 
     /** Re-resolves slider identity, hierarchy and bounds before ACTION_SET_PROGRESS. */

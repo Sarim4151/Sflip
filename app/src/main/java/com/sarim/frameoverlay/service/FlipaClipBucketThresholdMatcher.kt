@@ -55,6 +55,49 @@ object FlipaClipBucketThresholdMatcher {
             .singleOrNull()
     }
 
+    /** Numeric slider only. The uncalibrated long-press vertical-drag path is never returned here. */
+    fun findNumericSlider(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? = findControl(snapshot, nowEpochMs, maxSnapshotAgeMs)
+        ?.takeIf { ACTION_SET_PROGRESS in it.actionIds && it.rangeInfo != null }
+
+    /** Accept percentage input only when the live control explicitly exposes a 0..100 range. */
+    fun validatedPercent(control: FlipaClipControlDescriptor, percent: Float): Float? {
+        val range = control.rangeInfo ?: return null
+        if (ACTION_SET_PROGRESS !in control.actionIds ||
+            range.type !in 0..2 ||
+            !range.min.isFinite() || !range.max.isFinite() || !range.current.isFinite() ||
+            range.min != 0f || range.max != 100f ||
+            range.current !in 0f..100f ||
+            !percent.isFinite() || percent !in 0f..100f
+        ) return null
+        return percent
+    }
+
+    /** Confirms the same numeric threshold slider reached the requested percentage. */
+    fun hasAppliedPercent(
+        before: FlipaClipUiSnapshot,
+        after: FlipaClipUiSnapshot,
+        requestedPercent: Float,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before, nowEpochMs) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after, nowEpochMs)
+        ) return false
+        val old = findNumericSlider(before, nowEpochMs) ?: return false
+        val current = findNumericSlider(after, nowEpochMs) ?: return false
+        val oldRange = old.rangeInfo ?: return false
+        val newRange = current.rangeInfo ?: return false
+        if (old.key != current.key || old.hierarchyPath != current.hierarchyPath ||
+            old.bounds != current.bounds || old.actionIds != current.actionIds ||
+            oldRange.type != newRange.type || oldRange.min != newRange.min ||
+            oldRange.max != newRange.max || validatedPercent(old, requestedPercent) == null
+        ) return false
+        return kotlin.math.abs(newRange.current - requestedPercent) <= 0.5f
+    }
+
     private fun normalize(value: String): String =
         value.lowercase().filter(Char::isLetterOrDigit)
 

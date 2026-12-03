@@ -135,7 +135,9 @@ data class FlipaClipDrawConfig(
     /** Optional FlipaClip tool-panel choices, keyed by their parent toolbar tool. */
     val toolOptions: Map<FlipaClipTool, String> = emptyMap(),
     /** Optional numeric Brush-panel values: stabilizer, thickness, and opacity. */
-    val brushProperties: Map<String, Float> = emptyMap()
+    val brushProperties: Map<String, Float> = emptyMap(),
+    /** Optional 0–100 bucket threshold; requires an explicit numeric accessibility slider. */
+    val bucketThresholdPercent: Float? = null
 )
 
 /** Builds only explicitly requested tool-panel choices; blank labels never trigger a panel. */

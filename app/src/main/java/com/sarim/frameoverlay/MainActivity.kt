@@ -147,6 +147,8 @@ private fun MainAppScreen() {
     var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
     var brushOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BRUSH].orEmpty()) }
     var bucketOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BUCKET].orEmpty()) }
+    var useBucketThreshold by remember { mutableStateOf(FrameLoader.drawConfig.bucketThresholdPercent != null) }
+    var bucketThresholdPercent by remember { mutableFloatStateOf(FrameLoader.drawConfig.bucketThresholdPercent ?: 50f) }
 
     // Premade Asset Bank UI state
     var savedChars by remember { mutableStateOf(AssetBank.getAllCharacters()) }
@@ -167,7 +169,8 @@ private fun MainAppScreen() {
             startFromFrame = startFromFrame.roundToInt(),
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
             strokeSpeedScale = speedScale,
-            toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel)
+            toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel),
+            bucketThresholdPercent = if (enableBucketFill && useBucketThreshold) bucketThresholdPercent else null
         )
     }
 
@@ -544,6 +547,34 @@ private fun MainAppScreen() {
                                     placeholder = { Text("Optional bucket setting") },
                                     singleLine = true
                                 )
+                                if (enableBucketFill) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Set numeric Bucket threshold")
+                                            Text(
+                                                "Uses only a live 0–100 accessibility slider. Uncalibrated press-and-hold drags are never attempted.",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        Switch(
+                                            checked = useBucketThreshold,
+                                            onCheckedChange = { useBucketThreshold = it; syncConfig() }
+                                        )
+                                    }
+                                    if (useBucketThreshold) {
+                                        Text("Bucket threshold: ${bucketThresholdPercent.roundToInt()}%")
+                                        Slider(
+                                            value = bucketThresholdPercent,
+                                            onValueChange = { bucketThresholdPercent = it; syncConfig() },
+                                            valueRange = 0f..100f,
+                                            steps = 99
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -95,4 +95,41 @@ class FlipaClipBucketThresholdMatcherTest {
         assertNull(FlipaClipBucketThresholdMatcher.findControl(snapshot(bucket, threshold, capturedAt = now, packageName = "other.app"), now))
         assertNull(FlipaClipBucketThresholdMatcher.findControl(snapshot(bucket, bucket.copy(key = "bucket2"), threshold, capturedAt = now), now))
     }
+    @Test fun numericSliderPathRejectsUncalibratedLongPressAndUnknownRanges() {
+        val longPress = threshold()
+        assertNull(FlipaClipBucketThresholdMatcher.findNumericSlider(snapshot(bucket(), longPress)))
+        val decimalRange = control(
+            "decimal", "Threshold", FlipaClipControlKind.BUCKET_PROPERTY,
+            actions = listOf(0x01020001), range = FlipaClipRangeInfo(1, 0f, 1f, 0.5f)
+        )
+        assertNull(FlipaClipBucketThresholdMatcher.validatedPercent(decimalRange, 50f))
+    }
+
+    @Test fun validatesPercentOnlyInsideExplicitZeroToHundredRange() {
+        val slider = control(
+            "threshold-slider", "Threshold", FlipaClipControlKind.BUCKET_PROPERTY,
+            actions = listOf(0x01020001), range = FlipaClipRangeInfo(1, 0f, 100f, 45f)
+        )
+        assertEquals(0f, FlipaClipBucketThresholdMatcher.validatedPercent(slider, 0f)!!)
+        assertEquals(100f, FlipaClipBucketThresholdMatcher.validatedPercent(slider, 100f)!!)
+        assertNull(FlipaClipBucketThresholdMatcher.validatedPercent(slider, 100.1f))
+        assertNull(FlipaClipBucketThresholdMatcher.validatedPercent(slider, Float.NaN))
+    }
+
+    @Test fun appliedPercentRequiresSameStableSliderAndRequestedValue() {
+        val before = control(
+            "threshold-slider", "Threshold", FlipaClipControlKind.BUCKET_PROPERTY,
+            actions = listOf(0x01020001), range = FlipaClipRangeInfo(1, 0f, 100f, 45f)
+        )
+        val after = before.copy(rangeInfo = FlipaClipRangeInfo(1, 0f, 100f, 70f))
+        assertEquals(true, FlipaClipBucketThresholdMatcher.hasAppliedPercent(
+            snapshot(bucket(), before), snapshot(bucket(), after), 70f
+        ))
+        assertEquals(false, FlipaClipBucketThresholdMatcher.hasAppliedPercent(
+            snapshot(bucket(), before), snapshot(bucket(), after.copy(key = "replacement")), 70f
+        ))
+        assertEquals(false, FlipaClipBucketThresholdMatcher.hasAppliedPercent(
+            snapshot(bucket(), before), snapshot(bucket(), after), 65f
+        ))
+    }
 }
