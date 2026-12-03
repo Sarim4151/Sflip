@@ -624,6 +624,8 @@ private fun MainAppScreen() {
                                 visualUiProfile = AutoDrawAccessibilityService.latestVisualUiProfile
                             }
                         )
+                        FlipaClipFrameRangeCard(accessibilityEnabled = hasAccessibility)
+
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("1. Android Permissions", style = MaterialTheme.typography.titleMedium)

@@ -68,7 +68,7 @@ class FlipaClipTransformActionMatcherTest {
 
     @Test fun lassoSelectionNeedsSelectedTransformAndAllExactActions() {
         val now=System.currentTimeMillis(); val t=control("transform","Transform",selected=true)
-        val active=snapshot(t,control("h","Flip Horizontal"),control("v","Flip Vertical"),control("d","Delete Selection"))
+        val active=snapshot(t,control("h","Flip Horizontal"),control("v","Flip Vertical"),control("d","Delete Selection"),capturedAt=now)
         assertEquals(true,FlipaClipLassoSelectionMatcher.hasActiveSelection(active,now))
         assertEquals(false,FlipaClipLassoSelectionMatcher.hasActiveSelection(snapshot(t,control("h","Flip Horizontal"),control("d","Delete Selection")),now))
         assertEquals(false,FlipaClipLassoSelectionMatcher.hasActiveSelection(snapshot(control("transform","Transform"),control("h","Flip Horizontal"),control("v","Flip Vertical"),control("d","Delete Selection")),now))
