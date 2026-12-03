@@ -827,7 +827,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
                         if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val after = refreshUiCatalog()
+                            val after = refreshUiCatalog()
                         val selectedAfter = FlipaClipTimelineStateMatcher.selectedFrameIndex(after)
                         val verified = selectedAfter == step.frameNumber &&
                             FlipaClipTimelineStateMatcher.numberedFrameIndices(after) == frameInventoryBefore &&
@@ -874,7 +874,7 @@ val after = refreshUiCatalog()
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
                         if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val after = refreshUiCatalog()
+                            val after = refreshUiCatalog()
                         val verified = FlipaClipTimelineStateMatcher.selectedCelIndex(after) == step.celNumber &&
                             FlipaClipTimelineStateMatcher.selectedFrameIndex(after) == selectedFrameBefore &&
                             FlipaClipTimelineStateMatcher.numberedCelIndices(after) == celInventoryBefore &&
@@ -935,7 +935,7 @@ val after = refreshUiCatalog()
                             finishDrawing(onFinished)
                         } else handler.postDelayed({
                             if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
+                                val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
                                 .resolve(role, refreshUiCatalog())?.descriptor
                                 ?.let { it.selected || it.checked } == true
                             if (selected) {
@@ -982,7 +982,7 @@ val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
                             }
                             handler.postDelayed({
                                 if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-if (!FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole)) {
+                                    if (!FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole)) {
                                     failSelection("The " + expectedLabel + " action was dispatched but selection was not verified.")
                                     return@postDelayed
                                 }
@@ -995,7 +995,7 @@ if (!FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole))
                                             failSelection("The selected tool is verified, but the explicitly open More Tools menu could not be closed.")
                                         } else handler.postDelayed({
                                             if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val closed = FlipaClipMoreToolsMatcher.menuState(refreshUiCatalog()) ==
+                                                val closed = FlipaClipMoreToolsMatcher.menuState(refreshUiCatalog()) ==
                                                 FlipaClipMoreToolsMenuState.CLOSED
                                             if (closed) completeSelection()
                                             else failSelection("More Tools closure was not verified.")
@@ -1015,7 +1015,7 @@ val closed = FlipaClipMoreToolsMatcher.menuState(refreshUiCatalog()) ==
                                     failSelection("Could not open the positively verified closed More Tools menu.")
                                 } else handler.postDelayed({
                                     if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-clickToolItemAfterMenuVerified()
+                                        clickToolItemAfterMenuVerified()
                                 }, config.toolSwitchDelayMs + 100L)
                             }
                             FlipaClipMoreToolsMenuState.UNKNOWN ->
@@ -1050,12 +1050,12 @@ clickToolItemAfterMenuVerified()
                     finishDrawing(onFinished)
                 } else handler.postDelayed({
                     if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-if (!clickLiveRole("Studio", parentRole)) {
+                        if (!clickLiveRole("Studio", parentRole)) {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
                         if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val optionSnapshot = refreshUiCatalog()
+                            val optionSnapshot = refreshUiCatalog()
                         val option = if (step.parentTool == FlipaClipTool.BRUSH) {
                             FlipaClipBrushPresetMatcher.findPreset(optionSnapshot, step.optionLabel)
                         } else {
@@ -1066,7 +1066,7 @@ val optionSnapshot = refreshUiCatalog()
                             finishDrawing(onFinished)
                         } else handler.postDelayed({
                             if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
+                                val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
                                 FlipaClipBrushPresetMatcher.isSelected(
                                     refreshUiCatalog(), step.optionLabel
                                 )
@@ -1082,7 +1082,7 @@ val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
                                 finishDrawing(onFinished)
                             } else handler.postDelayed({
                                 if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-val closedSnapshot = refreshUiCatalog()
+                                    val closedSnapshot = refreshUiCatalog()
                                 val stillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
                                     closedSnapshot, step.optionLabel
                                 ) != null || (step.parentTool == FlipaClipTool.BRUSH &&
@@ -1214,8 +1214,7 @@ val closedSnapshot = refreshUiCatalog()
                                     return
                                 }
                                 handler.postDelayed({
-                                   if (!isCurrentDrawingRun(onFinished)) return@postDelayed
- if (!isCurrentDrawingRun(onFinished)) {
+                                   if (!isCurrentDrawingRun(onFinished)) {
                                         releaseBeforeImage()
                                         return@postDelayed
                                     }
@@ -1329,8 +1328,7 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
                                 return@tapPoint
                             }
                             handler.postDelayed({
-                                if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-if (!isCurrentDrawingRun(onFinished)) {
+                                if (!isCurrentDrawingRun(onFinished)) {
                                             releaseBeforeImage()
                                     return@postDelayed
                                 }
@@ -1365,7 +1363,7 @@ if (!isCurrentDrawingRun(onFinished)) {
                                     )
                                     handler.postDelayed({
                                         if (!isCurrentDrawingRun(onFinished)) return@postDelayed
-executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                                     }, config.strokeGapMs + 40L)
                                 }
                             }, maxOf(220L, config.strokeGapMs + 120L))
@@ -1419,7 +1417,6 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
- if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                         val after = refreshUiCatalog()
                         val editorStillStudio = detectCurrentEditorMode() == "Studio"
                         val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
@@ -1603,7 +1600,6 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished)
             }
             handler.postDelayed({
                if (!isCurrent()) return@postDelayed
- if (!isCurrent()) return@postDelayed
                 val closed = refreshUiCatalog()
                 val panelDismissed = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
                     profile.resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
@@ -1696,7 +1692,6 @@ ensureIndex(1) }, configSafeDelay())
                 !performBrushProgressAction(slider.key, property, value)) { fail(); return }
             handler.postDelayed({
                if (!isCurrent()) return@postDelayed
- if (!isCurrent()) return@postDelayed
                 val after = refreshUiCatalog()
                 if (!FlipaClipBrushPropertyMatcher.hasAppliedValue(before, after, property, value)) {
                     fail(); return@postDelayed
@@ -1734,7 +1729,6 @@ applyFromOpenPanel() }, delayMs)
         }
         handler.postDelayed({
             if (!isCurrent()) return@postDelayed
-            if (!isCurrent()) { onResult(false); return@postDelayed }
             val after = refreshUiCatalog()
             val verified = detectCurrentEditorMode() == "Studio" &&
                 FlipaClipToolSelectionMatcher.isSelected(after, FlipaClipControlRole.TRANSFORM) &&
@@ -1852,7 +1846,6 @@ applyFromOpenPanel() }, delayMs)
             ) { fail(); return }
             handler.postDelayed({
                if (!isCurrent()) return@postDelayed
- if (!isCurrent()) return@postDelayed
                 val after = refreshUiCatalog()
                 if (!FlipaClipBucketThresholdMatcher.hasAppliedPercent(before, after, requestedPercent)) {
                     fail(); return@postDelayed
@@ -1930,7 +1923,6 @@ applyFromOpenPanel() }, delayMs)
         }
         handler.postDelayed({
                if (!isCurrent()) return@postDelayed
- if (!isCurrent()) return@postDelayed
             val opened = refreshUiCatalog()
             if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(opened)) {
                 onResult(false); return@postDelayed
