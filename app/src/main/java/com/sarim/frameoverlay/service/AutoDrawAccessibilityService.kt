@@ -1047,7 +1047,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.DrawStroke -> {
-                val targetFailure = verifyFrameExecutionTarget(step.contract)
+                val targetFailure = verifyDrawingToolSelection(FlipaClipTool.BRUSH)
+                    ?: verifyFrameExecutionTarget(step.contract)
                 if (targetFailure != null) {
                     recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
                         FlipaClipPostDrawVisualVerificationState.NOT_RUN, targetFailure)
@@ -1173,7 +1174,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.BucketFill -> {
-                val targetFailure = verifyFrameExecutionTarget(step.contract)
+                val targetFailure = verifyDrawingToolSelection(FlipaClipTool.BUCKET)
+                    ?: verifyFrameExecutionTarget(step.contract)
                 if (targetFailure != null) {
                     recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
                         FlipaClipPostDrawVisualVerificationState.NOT_RUN, targetFailure)
@@ -1304,6 +1306,31 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    /**
+     * Re-check the actual toolbar selection immediately before every canvas mutation.
+     * The cached activeTool value is not sufficient because users or mode changes can
+     * alter FlipaClip's toolbar between queued steps.
+     */
+    private fun verifyDrawingToolSelection(tool: FlipaClipTool): String? {
+        val role = when (tool) {
+            FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+            FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+            else -> return "Unsupported drawing tool verification request."
+        }
+        if (activeTool != tool) {
+            return "Cached tool state does not match the requested canvas operation."
+        }
+        if (detectCurrentEditorMode() != "Studio") {
+            return "FlipaClip Studio mode could not be verified immediately before the canvas operation."
+        }
+        val snapshot = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
+            return "A fresh FlipaClip accessibility snapshot was unavailable immediately before the canvas operation."
+        }
+        return if (FlipaClipToolSelectionMatcher.isSelected(snapshot, role)) null
+        else "The live FlipaClip toolbar does not confirm that the requested tool is selected."
     }
 
     private fun verifyFrameExecutionTarget(contract: FlipaClipFrameExecutionContract): String? {
