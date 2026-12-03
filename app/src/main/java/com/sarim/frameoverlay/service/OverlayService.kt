@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -276,9 +277,11 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun setPanelFocusable(focusable: Boolean) {
         if (!::panelParams.isInitialized || !::panelView.isInitialized) return
         panelParams.flags = if (focusable) {
-            panelParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            (panelParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         } else {
-            panelParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            (panelParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
         }
         runCatching { windowManager.updateViewLayout(panelView, panelParams) }
     }
@@ -291,6 +294,9 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             rangeStatus = "Enter positive frame numbers; End must be greater than Start."
             return
         }
+        panelView.clearFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(panelView.windowToken, 0)
         val service = AutoDrawAccessibilityService.instance
         if (service == null) {
             rangeStatus = "Enable Sflip accessibility service before selecting frames."
