@@ -70,6 +70,7 @@ import com.sarim.frameoverlay.model.EyeStyle
 import com.sarim.frameoverlay.model.FlipaClipDrawConfig
 import com.sarim.frameoverlay.model.FlipaClipTool
 import com.sarim.frameoverlay.model.FlipaClipTransformAction
+import com.sarim.frameoverlay.model.buildFlipaClipBrushProperties
 import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
