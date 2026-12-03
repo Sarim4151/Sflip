@@ -7,6 +7,7 @@ object FlipaClipLayerPropertyActionMatcher {
     const val ACTION_SET_PROGRESS = 0x01020001
 
     private val toggleLabels = mapOf(
+        FlipaClipControlRole.LAYER_VISIBILITY to setOf("visibility", "showlayer", "hidelayer"),
         FlipaClipControlRole.LAYER_LOCK to setOf("lock"),
         FlipaClipControlRole.GUIDE_LAYER to setOf("guidelayer"),
         FlipaClipControlRole.ALPHA_LOCK to setOf("alphalock"),

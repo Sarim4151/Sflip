@@ -476,6 +476,11 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 !isLayerActionPending && AutoDrawAccessibilityService.instance != null
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
+                                    onClick = { runLayerToggle(FlipaClipControlRole.LAYER_VISIBILITY, "Layer visibility") },
+                                    enabled = layerControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Visibility") }
+                                Button(
                                     onClick = { runLayerToggle(FlipaClipControlRole.LAYER_LOCK, "Lock") },
                                     enabled = layerControlsEnabled,
                                     modifier = Modifier.weight(1f)

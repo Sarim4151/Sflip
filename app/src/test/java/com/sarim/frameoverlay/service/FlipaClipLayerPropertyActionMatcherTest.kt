@@ -54,6 +54,24 @@ class FlipaClipLayerPropertyActionMatcherTest {
         ))
     }
 
+    @Test fun resolvesVisibilityOnlyFromExactUniqueCheckableControls() {
+        val visible = control("Visibility", checked = true)
+        assertEquals(visible, FlipaClipLayerPropertyActionMatcher.toggleControl(
+            snapshot(visible), FlipaClipControlRole.LAYER_VISIBILITY
+        ))
+        assertEquals(FlipaClipLayerToggleState.ON,
+            FlipaClipLayerPropertyActionMatcher.toggleState(snapshot(visible), FlipaClipControlRole.LAYER_VISIBILITY))
+        assertNull(FlipaClipLayerPropertyActionMatcher.toggleControl(
+            snapshot(control("Layer visibility")), FlipaClipControlRole.LAYER_VISIBILITY
+        ))
+        assertNull(FlipaClipLayerPropertyActionMatcher.toggleControl(
+            snapshot(visible, visible.copy(key = "duplicate")), FlipaClipControlRole.LAYER_VISIBILITY
+        ))
+        assertNull(FlipaClipLayerPropertyActionMatcher.toggleControl(
+            snapshot(control("Visibility", checkable = false)), FlipaClipControlRole.LAYER_VISIBILITY
+        ))
+    }
+
     @Test fun rejectsUnsupportedRolesForeignAndStaleSnapshots() {
         val lock = control("Lock")
         assertNull(FlipaClipLayerPropertyActionMatcher.toggleControl(

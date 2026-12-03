@@ -2181,6 +2181,7 @@ val closed = refreshUiCatalog()
     ): Boolean {
         if (role !in setOf(
                 FlipaClipControlRole.LAYER_LOCK,
+                FlipaClipControlRole.LAYER_VISIBILITY,
                 FlipaClipControlRole.GUIDE_LAYER,
                 FlipaClipControlRole.ALPHA_LOCK,
                 FlipaClipControlRole.CLIPPING_MASK
