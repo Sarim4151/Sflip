@@ -994,11 +994,24 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     fun releaseBeforeImage() {
                         beforeImage?.let { if (!it.isRecycled) it.recycle() }
                     }
+                    if (isCancelled || !isDrawingActive) {
+                        releaseBeforeImage()
+                        return@captureStrokeVerificationImage
+                    }
                     val accepted = try {
                         dispatchGesture(gesture, object : GestureResultCallback() {
                             override fun onCompleted(gestureDescription: GestureDescription?) {
                                 handler.postDelayed({
+                                    if (isCancelled || !isDrawingActive) {
+                                        releaseBeforeImage()
+                                        return@postDelayed
+                                    }
                                     captureStrokeVerificationImage { afterImage ->
+                                        if (isCancelled || !isDrawingActive) {
+                                            releaseBeforeImage()
+                                            afterImage?.let { if (!it.isRecycled) it.recycle() }
+                                            return@captureStrokeVerificationImage
+                                        }
                                         val verification = try {
                                             verifyVisibleCanvasChange(
                                                 beforeImage, afterImage, targets.canvasRect
@@ -1030,6 +1043,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
                             override fun onCancelled(gestureDescription: GestureDescription?) {
                                 releaseBeforeImage()
+                                if (isCancelled || !isDrawingActive) return
                                 val reason = "Android cancelled the stroke gesture."
                                 recordFrameExecutionResult(
                                     step.contract,
@@ -1087,7 +1101,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         mapPoint(step.fill.point, targets.canvasRect),
                         onDone = {
                             handler.postDelayed({
+                                if (isCancelled || !isDrawingActive) {
+                                    releaseBeforeImage()
+                                    return@postDelayed
+                                }
                                 captureStrokeVerificationImage { afterImage ->
+                                    if (isCancelled || !isDrawingActive) {
+                                        releaseBeforeImage()
+                                        afterImage?.let { if (!it.isRecycled) it.recycle() }
+                                        return@captureStrokeVerificationImage
+                                    }
                                     val verification = try {
                                         verifyVisibleCanvasChange(
                                             beforeImage, afterImage, targets.canvasRect
@@ -1119,6 +1142,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         },
                         onCancelled = {
                             releaseBeforeImage()
+                            if (isCancelled || !isDrawingActive) return@tapPoint
                             val reason = "Android cancelled the fill tap."
                             recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
                                 FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
@@ -1128,6 +1152,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         },
                         onRejected = {
                             releaseBeforeImage()
+                            if (isCancelled || !isDrawingActive) return@tapPoint
                             val reason = "Android rejected the fill tap dispatch."
                             recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
                                 FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
