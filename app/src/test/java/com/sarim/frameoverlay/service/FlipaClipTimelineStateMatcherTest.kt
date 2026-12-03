@@ -231,7 +231,10 @@ class FlipaClipTimelineStateMatcherTest {
         val changedFrame = frames(frame(1, false), frame(2, true), cel(1, false), cel(2, true))
         val changedInventory = frames(frame(1, true), cel(1, false), cel(2, true), cel(3, false))
         assertTrue(FlipaClipTimelineStateMatcher.selectedCelChanged(before, after))
-        assertFalse(FlipaClipTimelineStateMatcher.selectedCelChanged(before, changedFrame))
+        // The cel matcher isolates cel inventory/selection; the executor separately
+        // verifies that a cel click did not also change the selected frame.
+        assertEquals(1, FlipaClipTimelineStateMatcher.selectedFrameIndex(after))
+        assertEquals(2, FlipaClipTimelineStateMatcher.selectedFrameIndex(changedFrame))
         assertFalse(FlipaClipTimelineStateMatcher.selectedCelChanged(before, changedInventory))
     }
 
