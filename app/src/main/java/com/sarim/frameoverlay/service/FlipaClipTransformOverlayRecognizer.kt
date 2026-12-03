@@ -1,59 +1,74 @@
 package com.sarim.frameoverlay.service
 
 import android.graphics.Bitmap
-import android.graphics.PointF
 import android.graphics.RectF
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+data class FlipaClipTransformOverlayPoint(val x: Float, val y: Float)
+data class FlipaClipTransformOverlayRect(
+    val left: Float, val top: Float, val right: Float, val bottom: Float
+) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+}
+
 /**
  * Screenshot-derived evidence for FlipaClip's lasso transform overlay.
- *
- * The recognizer deliberately requires the pink selection rectangle AND the two
- * white floating controls above/below it. A pink rectangle by itself can be a
- * transient drag preview and is not enough to authorize a transform.
- *
- * Coordinates are in the supplied screenshot bitmap's pixel space. Callers must
- * convert them to display coordinates using the current screenshot/display scale.
+ * A pink rectangle alone can be a transient drag preview; require both floating
+ * controls above/below it before a transform action may proceed.
  */
 data class FlipaClipTransformOverlay(
-    val bounds: RectF,
-    val topMenuCenter: PointF,
-    val rotationHandleCenter: PointF,
-    val pivotCenter: PointF,
-    val resizeHandleCenters: List<PointF>,
-    val moveAnchor: PointF?
+    val bounds: FlipaClipTransformOverlayRect,
+    val topMenuCenter: FlipaClipTransformOverlayPoint,
+    val rotationHandleCenter: FlipaClipTransformOverlayPoint,
+    val pivotCenter: FlipaClipTransformOverlayPoint,
+    val resizeHandleCenters: List<FlipaClipTransformOverlayPoint>,
+    val moveAnchor: FlipaClipTransformOverlayPoint?
 )
 
 object FlipaClipTransformOverlayRecognizer {
     private data class Candidate(
-        val bounds: RectF,
-        val topMenu: PointF,
-        val rotationHandle: PointF,
-        val score: Float,
-        val coverage: List<Float>
+        val bounds: FlipaClipTransformOverlayRect,
+        val topMenu: FlipaClipTransformOverlayPoint,
+        val rotationHandle: FlipaClipTransformOverlayPoint,
+        val score: Float
     )
 
+    /** Convenience adapter for the private, downscaled screenshot used by the service. */
     fun recognize(bitmap: Bitmap, canvasRect: RectF): FlipaClipTransformOverlay? {
-        if (bitmap.isRecycled || bitmap.width < 64 || bitmap.height < 64 ||
+        if (bitmap.isRecycled) return null
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return recognize(
+            pixels, bitmap.width, bitmap.height,
+            FlipaClipTransformOverlayRect(canvasRect.left, canvasRect.top, canvasRect.right, canvasRect.bottom)
+        )
+    }
+
+    /** Pure pixel-array entry point so the recognizer can be tested without Android graphics runtime. */
+    fun recognize(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        canvasRect: FlipaClipTransformOverlayRect
+    ): FlipaClipTransformOverlay? {
+        if (width < 64 || height < 64 || pixels.size != width * height ||
             !canvasRect.left.isFinite() || !canvasRect.top.isFinite() ||
             !canvasRect.right.isFinite() || !canvasRect.bottom.isFinite() ||
-            canvasRect.width() < 40f || canvasRect.height() < 40f
+            canvasRect.width < 40f || canvasRect.height < 40f
         ) return null
-
-        val width = bitmap.width
-        val height = bitmap.height
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
 
         val left = canvasRect.left.roundToInt().coerceIn(0, width - 1)
         val right = canvasRect.right.roundToInt().coerceIn(left + 1, width)
-        val top = (canvasRect.top - canvasRect.height() * 0.22f).roundToInt().coerceIn(0, height - 1)
-        val bottom = (canvasRect.bottom + canvasRect.height() * 0.22f).roundToInt().coerceIn(top + 1, height)
+        val top = (canvasRect.top - canvasRect.height * 0.22f).roundToInt().coerceIn(0, height - 1)
+        val bottom = (canvasRect.bottom + canvasRect.height * 0.22f).roundToInt().coerceIn(top + 1, height)
         val canvasWidth = (right - left).toFloat()
-        val canvasHeight = canvasRect.height()
+        val canvasHeight = canvasRect.height
 
         val pink = BooleanArray(width * height)
         val xCounts = IntArray(width)
@@ -92,18 +107,18 @@ object FlipaClipTransformOverlayRecognizer {
                         val y2 = yCandidates[bottomYIndex]
                         val rectHeight = (y2 - y1).toFloat()
                         if (rectHeight < max(48f, canvasHeight * 0.20f)) continue
-                        val aspect = rectWidth / rectHeight
-                        if (aspect !in 0.25f..2.5f) continue
+                        if (rectWidth / rectHeight !in 0.25f..2.5f) continue
                         if (x1 < left - canvasWidth * 0.15f || x2 > right + canvasWidth * 0.15f ||
                             y1 < canvasRect.top - canvasHeight * 0.20f ||
                             y2 > canvasRect.bottom + canvasHeight * 0.20f
                         ) continue
 
-                        val vertical1 = verticalCoverage(pink, width, x1, y1, y2)
-                        val vertical2 = verticalCoverage(pink, width, x2, y1, y2)
-                        val horizontal1 = horizontalCoverage(pink, width, x1, x2, y1)
-                        val horizontal2 = horizontalCoverage(pink, width, x1, x2, y2)
-                        val coverage = listOf(vertical1, vertical2, horizontal1, horizontal2)
+                        val coverage = listOf(
+                            verticalCoverage(pink, width, x1, y1, y2),
+                            verticalCoverage(pink, width, x2, y1, y2),
+                            horizontalCoverage(pink, width, x1, x2, y1),
+                            horizontalCoverage(pink, width, x1, x2, y2)
+                        )
                         if (coverage.minOrNull()!! < 0.45f) continue
 
                         val centerX = (x1 + x2) / 2f
@@ -113,13 +128,11 @@ object FlipaClipTransformOverlayRecognizer {
                         val rotationMarker = findWhiteMarker(
                             pixels, width, height, centerX, y2, 1, canvasHeight
                         ) ?: continue
-                        val score = coverage.sum() + topMarker.second + rotationMarker.second
                         candidates += Candidate(
-                            RectF(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat()),
-                            PointF(centerX, topMarker.first),
-                            PointF(centerX, rotationMarker.first),
-                            score,
-                            coverage
+                            FlipaClipTransformOverlayRect(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat()),
+                            FlipaClipTransformOverlayPoint(centerX, topMarker.first),
+                            FlipaClipTransformOverlayPoint(centerX, rotationMarker.first),
+                            coverage.sum() + topMarker.second + rotationMarker.second
                         )
                     }
                 }
@@ -130,25 +143,22 @@ object FlipaClipTransformOverlayRecognizer {
         if (ranked.size > 1 && ranked[0].score - ranked[1].score < 0.12f) return null
         val best = ranked.first()
         val bounds = best.bounds
-        val centerX = bounds.centerX()
-        val centerY = bounds.centerY()
+        val cx = bounds.centerX
+        val cy = bounds.centerY
         val handles = listOf(
-            PointF(bounds.left, bounds.top),
-            PointF(centerX, bounds.top),
-            PointF(bounds.right, bounds.top),
-            PointF(bounds.left, centerY),
-            PointF(bounds.right, centerY),
-            PointF(bounds.left, bounds.bottom),
-            PointF(centerX, bounds.bottom),
-            PointF(bounds.right, bounds.bottom)
+            FlipaClipTransformOverlayPoint(bounds.left, bounds.top),
+            FlipaClipTransformOverlayPoint(cx, bounds.top),
+            FlipaClipTransformOverlayPoint(bounds.right, bounds.top),
+            FlipaClipTransformOverlayPoint(bounds.left, cy),
+            FlipaClipTransformOverlayPoint(bounds.right, cy),
+            FlipaClipTransformOverlayPoint(bounds.left, bounds.bottom),
+            FlipaClipTransformOverlayPoint(cx, bounds.bottom),
+            FlipaClipTransformOverlayPoint(bounds.right, bounds.bottom)
         )
         return FlipaClipTransformOverlay(
-            bounds = bounds,
-            topMenuCenter = best.topMenu,
-            rotationHandleCenter = best.rotationHandle,
-            pivotCenter = PointF(centerX, centerY),
-            resizeHandleCenters = handles,
-            moveAnchor = findMoveAnchor(pixels, width, height, bounds, canvasRect)
+            bounds, best.topMenu, best.rotationHandle,
+            FlipaClipTransformOverlayPoint(cx, cy), handles,
+            findMoveAnchor(pixels, width, height, bounds, canvasRect)
         )
     }
 
@@ -195,15 +205,10 @@ object FlipaClipTransformOverlayRecognizer {
     }
 
     private fun findWhiteMarker(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        centerX: Float,
-        edgeY: Int,
-        direction: Int,
-        canvasHeight: Float
+        pixels: IntArray, width: Int, height: Int, centerX: Float,
+        edgeY: Int, direction: Int, canvasHeight: Float
     ): Pair<Float, Float>? {
-        val radius = (min(18f, canvasHeight * 0.045f)).roundToInt().coerceAtLeast(6)
+        val radius = min(18f, canvasHeight * 0.045f).roundToInt().coerceAtLeast(6)
         val minOffset = max(24, (canvasHeight * 0.08f).roundToInt())
         val maxOffset = max(minOffset + 12, (canvasHeight * 0.30f).roundToInt())
         val step = max(2, (canvasHeight * 0.01f).roundToInt())
@@ -220,17 +225,11 @@ object FlipaClipTransformOverlayRecognizer {
         }
         if (bestScore < 0.70f) return null
         val plateau = scored.filter { it.second >= bestScore - 0.025f }
-        val centerY = plateau.map { it.first }.average().toFloat()
-        return centerY to bestScore
+        return plateau.map { it.first }.average().toFloat() to bestScore
     }
 
     private fun whitePatchScore(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        centerX: Int,
-        centerY: Int,
-        radius: Int
+        pixels: IntArray, width: Int, height: Int, centerX: Int, centerY: Int, radius: Int
     ): Float {
         if (centerX - radius < 0 || centerX + radius >= width ||
             centerY - radius < 0 || centerY + radius >= height
@@ -252,17 +251,14 @@ object FlipaClipTransformOverlayRecognizer {
     }
 
     private fun findMoveAnchor(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        bounds: RectF,
-        canvas: RectF
-    ): PointF? {
+        pixels: IntArray, width: Int, height: Int,
+        bounds: FlipaClipTransformOverlayRect, canvas: FlipaClipTransformOverlayRect
+    ): FlipaClipTransformOverlayPoint? {
         val patches = listOf(
-            RectF(canvas.left + 4f, canvas.top + 4f, canvas.left + canvas.width() * 0.12f, canvas.top + canvas.height() * 0.12f),
-            RectF(canvas.right - canvas.width() * 0.12f, canvas.top + 4f, canvas.right - 4f, canvas.top + canvas.height() * 0.12f),
-            RectF(canvas.left + 4f, canvas.bottom - canvas.height() * 0.12f, canvas.left + canvas.width() * 0.12f, canvas.bottom - 4f),
-            RectF(canvas.right - canvas.width() * 0.12f, canvas.bottom - canvas.height() * 0.12f, canvas.right - 4f, canvas.bottom - 4f)
+            FlipaClipTransformOverlayRect(canvas.left + 4f, canvas.top + 4f, canvas.left + canvas.width * 0.12f, canvas.top + canvas.height * 0.12f),
+            FlipaClipTransformOverlayRect(canvas.right - canvas.width * 0.12f, canvas.top + 4f, canvas.right - 4f, canvas.top + canvas.height * 0.12f),
+            FlipaClipTransformOverlayRect(canvas.left + 4f, canvas.bottom - canvas.height * 0.12f, canvas.left + canvas.width * 0.12f, canvas.bottom - 4f),
+            FlipaClipTransformOverlayRect(canvas.right - canvas.width * 0.12f, canvas.bottom - canvas.height * 0.12f, canvas.right - 4f, canvas.bottom - 4f)
         )
         val samples = mutableListOf<Int>()
         patches.forEach { patch ->
@@ -273,11 +269,7 @@ object FlipaClipTransformOverlayRecognizer {
             for (y in t until b step 2) for (x in l until r step 2) samples += pixels[y * width + x]
         }
         if (samples.size < 40) return null
-        val background = intArrayOf(
-            channelMedian(samples, 16),
-            channelMedian(samples, 8),
-            channelMedian(samples, 0)
-        )
+        val background = intArrayOf(channelMedian(samples, 16), channelMedian(samples, 8), channelMedian(samples, 0))
         val l = (bounds.left + 6f).roundToInt().coerceIn(0, width - 1)
         val r = (bounds.right - 6f).roundToInt().coerceIn(l + 1, width)
         val t = (bounds.top + 6f).roundToInt().coerceIn(0, height - 1)
@@ -301,7 +293,7 @@ object FlipaClipTransformOverlayRecognizer {
             }
         }
         if (count < 30) return null
-        return PointF((totalX / count).toFloat(), (totalY / count).toFloat())
+        return FlipaClipTransformOverlayPoint((totalX / count).toFloat(), (totalY / count).toFloat())
     }
 
     private fun channelMedian(colors: List<Int>, shift: Int): Int {

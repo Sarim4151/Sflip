@@ -1,10 +1,5 @@
 package com.sarim.frameoverlay.service
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -12,87 +7,79 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FlipaClipTransformOverlayRecognizerTest {
-    private val canvasRect = RectF(20f, 600f, 700f, 1000f)
+    private val canvasRect = FlipaClipTransformOverlayRect(20f, 600f, 700f, 1000f)
+    private val width = 720
+    private val height = 1600
+    private val dark = 0xFF303030.toInt()
+    private val white = 0xFFFFFFFF.toInt()
+    private val pink = 0xFFFE547E.toInt()
 
-    private fun bitmap(includeTopMarker: Boolean = true, includeRotationMarker: Boolean = true): Bitmap {
-        val bitmap = Bitmap.createBitmap(720, 1600, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.rgb(48, 48, 48))
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = Color.WHITE
-        canvas.drawRect(canvasRect, paint)
+    private fun pixels(includeTopMarker: Boolean = true, includeRotationMarker: Boolean = true): IntArray {
+        val data = IntArray(width * height) { dark }
+        for (y in 600..1000) for (x in 20..700) data[y * width + x] = white
+        for (y in 600..1000) {
+            data[y * width + 220] = pink
+            data[y * width + 460] = pink
+        }
+        for (x in 220..460) {
+            data[600 * width + x] = pink
+            data[1000 * width + x] = pink
+        }
+        drawCircle(data, 340, 650, 55, 0xFF000000.toInt())
+        if (includeTopMarker) drawCircle(data, 340, 530, 28, white)
+        if (includeRotationMarker) drawCircle(data, 340, 1070, 28, white)
+        return data
+    }
 
-        paint.color = Color.rgb(254, 84, 126)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        canvas.drawRect(RectF(220f, 600f, 460f, 1000f), paint)
-
-        paint.style = Paint.Style.FILL
-        paint.color = Color.BLACK
-        canvas.drawOval(RectF(280f, 650f, 400f, 950f), paint)
-        paint.color = Color.WHITE
-        if (includeTopMarker) canvas.drawCircle(340f, 530f, 28f, paint)
-        if (includeRotationMarker) canvas.drawCircle(340f, 1070f, 28f, paint)
-        return bitmap
+    private fun drawCircle(data: IntArray, cx: Int, cy: Int, radius: Int, color: Int) {
+        for (y in cy - radius..cy + radius) for (x in cx - radius..cx + radius) {
+            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius) {
+                data[y * width + x] = color
+            }
+        }
     }
 
     @Test fun recognizesThePinkSelectionBoundsAndBothFloatingSelectionControls() {
-        val bitmap = bitmap()
-        try {
-            val overlay = FlipaClipTransformOverlayRecognizer.recognize(bitmap, canvasRect)
-            assertNotNull(overlay)
-            overlay!!
-            assertEquals(220f, overlay.bounds.left, 2f)
-            assertEquals(600f, overlay.bounds.top, 2f)
-            assertEquals(460f, overlay.bounds.right, 2f)
-            assertEquals(1000f, overlay.bounds.bottom, 2f)
-            assertEquals(8, overlay.resizeHandleCenters.size)
-            assertEquals(340f, overlay.pivotCenter.x, 1f)
-            assertEquals(800f, overlay.pivotCenter.y, 1f)
-            assertNotNull(overlay.moveAnchor)
-            assertTrue(overlay.rotationHandleCenter.y > overlay.bounds.bottom)
-        } finally {
-            bitmap.recycle()
-        }
+        val overlay = FlipaClipTransformOverlayRecognizer.recognize(pixels(), width, height, canvasRect)
+        assertNotNull(overlay)
+        overlay!!
+        assertEquals(220f, overlay.bounds.left, 2f)
+        assertEquals(600f, overlay.bounds.top, 2f)
+        assertEquals(460f, overlay.bounds.right, 2f)
+        assertEquals(1000f, overlay.bounds.bottom, 2f)
+        assertEquals(8, overlay.resizeHandleCenters.size)
+        assertEquals(340f, overlay.pivotCenter.x, 1f)
+        assertEquals(800f, overlay.pivotCenter.y, 1f)
+        assertNotNull(overlay.moveAnchor)
+        assertTrue(overlay.rotationHandleCenter.y > overlay.bounds.bottom)
     }
 
     @Test fun rejectsASelectionRectangleWithoutTheFloatingControls() {
-        val bitmap = bitmap(includeTopMarker = false, includeRotationMarker = false)
-        try {
-            assertNull(FlipaClipTransformOverlayRecognizer.recognize(bitmap, canvasRect))
-        } finally {
-            bitmap.recycle()
-        }
+        assertNull(FlipaClipTransformOverlayRecognizer.recognize(
+            pixels(includeTopMarker = false, includeRotationMarker = false), width, height, canvasRect
+        ))
     }
 
     @Test fun rejectsASelectionRectangleWhenOnlyOneFloatingControlIsVisible() {
-        val bitmap = bitmap(includeTopMarker = true, includeRotationMarker = false)
-        try {
-            assertNull(FlipaClipTransformOverlayRecognizer.recognize(bitmap, canvasRect))
-        } finally {
-            bitmap.recycle()
-        }
+        assertNull(FlipaClipTransformOverlayRecognizer.recognize(
+            pixels(includeTopMarker = true, includeRotationMarker = false), width, height, canvasRect
+        ))
     }
 
     @Test fun rejectsNonPinkRectanglesAndInvalidCanvasBounds() {
-        val bitmap = bitmap()
-        try {
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            val blue = Color.rgb(80, 120, 255)
-            for (y in 600..1000) {
-                pixels[y * bitmap.width + 220] = blue
-                pixels[y * bitmap.width + 460] = blue
-            }
-            for (x in 220..460) {
-                pixels[600 * bitmap.width + x] = blue
-                pixels[1000 * bitmap.width + x] = blue
-            }
-            bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            assertNull(FlipaClipTransformOverlayRecognizer.recognize(bitmap, canvasRect))
-            assertNull(FlipaClipTransformOverlayRecognizer.recognize(bitmap, RectF(0f, 0f, 0f, 0f)))
-        } finally {
-            bitmap.recycle()
+        val data = pixels()
+        val blue = 0xFF5078FF.toInt()
+        for (y in 600..1000) {
+            data[y * width + 220] = blue
+            data[y * width + 460] = blue
         }
+        for (x in 220..460) {
+            data[600 * width + x] = blue
+            data[1000 * width + x] = blue
+        }
+        assertNull(FlipaClipTransformOverlayRecognizer.recognize(data, width, height, canvasRect))
+        assertNull(FlipaClipTransformOverlayRecognizer.recognize(
+            data, width, height, FlipaClipTransformOverlayRect(0f, 0f, 0f, 0f)
+        ))
     }
 }
