@@ -12,6 +12,12 @@ import org.junit.Test
 class FlipaClipDrawRequestValidatorTest {
     private val validFrames = listOf(AnimationFrame())
 
+    // android.graphics.PointF constructors are stubbed in local JVM tests; assign fields directly.
+    private fun point(x: Float, y: Float) = PointF().apply {
+        this.x = x
+        this.y = y
+    }
+
     @Test
     fun acceptsAValidDefaultDrawRequest() {
         assertNull(FlipaClipDrawRequestValidator.failureReason(validFrames, FlipaClipDrawConfig()))
@@ -85,7 +91,7 @@ class FlipaClipDrawRequestValidatorTest {
     fun rejectsNonFiniteStrokePointsAndNonPositiveStrokeDurations() {
         val invalidPoint = validFrames.map { frame ->
             frame.copy(foregroundStrokes = listOf(
-                NormalizedStroke(points = listOf(PointF(Float.NaN, 0.5f), PointF(0.8f, 0.8f)))
+                NormalizedStroke(points = listOf(point(Float.NaN, 0.5f), point(0.8f, 0.8f)))
             ))
         }
         assertEquals(
@@ -94,7 +100,7 @@ class FlipaClipDrawRequestValidatorTest {
         )
         val invalidDuration = validFrames.map { frame ->
             frame.copy(foregroundStrokes = listOf(
-                NormalizedStroke(points = listOf(PointF(0.2f, 0.2f), PointF(0.8f, 0.8f)), durationMs = 0L)
+                NormalizedStroke(points = listOf(point(0.2f, 0.2f), PointF(0.8f, 0.8f)), durationMs = 0L)
             ))
         }
         assertEquals(
@@ -106,14 +112,14 @@ class FlipaClipDrawRequestValidatorTest {
     @Test
     fun rejectsNonFiniteOrOutOfCanvasBucketFillPoints() {
         val invalid = validFrames.map { frame ->
-            frame.copy(foregroundFills = listOf(FillTarget(PointF(1.01f, 0.5f))))
+            frame.copy(foregroundFills = listOf(FillTarget(point(1.01f, 0.5f))))
         }
         assertEquals(
             "Bucket fill points must be finite and inside the normalized canvas (0..1).",
             FlipaClipDrawRequestValidator.failureReason(invalid, FlipaClipDrawConfig())
         )
         val nonFinite = validFrames.map { frame ->
-            frame.copy(foregroundFills = listOf(FillTarget(PointF(0.5f, Float.POSITIVE_INFINITY))))
+            frame.copy(foregroundFills = listOf(FillTarget(point(0.5f, Float.POSITIVE_INFINITY))))
         }
         assertEquals(
             "Bucket fill points must be finite and inside the normalized canvas (0..1).",
