@@ -41,7 +41,17 @@ enum class ColorRole {
     SKY_BG,
     GROUND_PROP,
     CHARACTER,
-    ACCENT
+    ACCENT,
+    SKIN,
+    HAIR,
+    FABRIC,
+    SHADOW,
+    HIGHLIGHT,
+    WOOD,
+    METAL,
+    WATER,
+    FOLIAGE,
+    STONE
 }
 
 enum class HairStyle {

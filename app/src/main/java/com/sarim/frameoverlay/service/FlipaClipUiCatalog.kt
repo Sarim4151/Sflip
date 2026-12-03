@@ -327,7 +327,19 @@ object FlipaClipPaletteColorMatcher {
         com.sarim.frameoverlay.model.ColorRole.SKY_BG to setOf("skyblue", "sky", "blue"),
         com.sarim.frameoverlay.model.ColorRole.GROUND_PROP to setOf("mint", "mintgreen", "green", "grass"),
         com.sarim.frameoverlay.model.ColorRole.CHARACTER to setOf("cream", "skin", "beige", "character"),
-        com.sarim.frameoverlay.model.ColorRole.ACCENT to setOf("orange", "accent")
+        com.sarim.frameoverlay.model.ColorRole.ACCENT to setOf("orange", "accent"),
+        // Material-specific roles intentionally resolve only explicit semantic labels.
+        // A missing/unnamed swatch is a safe miss; no guessed RGB or screen-coordinate fallback.
+        com.sarim.frameoverlay.model.ColorRole.SKIN to setOf("skin", "peach", "flesh", "skintone"),
+        com.sarim.frameoverlay.model.ColorRole.HAIR to setOf("hair", "haircolor", "blackhair", "brownhair"),
+        com.sarim.frameoverlay.model.ColorRole.FABRIC to setOf("fabric", "cloth", "textile", "clothing"),
+        com.sarim.frameoverlay.model.ColorRole.SHADOW to setOf("shadow", "shade", "shading"),
+        com.sarim.frameoverlay.model.ColorRole.HIGHLIGHT to setOf("highlight", "light", "highlightcolor"),
+        com.sarim.frameoverlay.model.ColorRole.WOOD to setOf("wood", "timber", "woodgrain"),
+        com.sarim.frameoverlay.model.ColorRole.METAL to setOf("metal", "steel", "silver", "iron"),
+        com.sarim.frameoverlay.model.ColorRole.WATER to setOf("water", "ocean", "sea", "aqua"),
+        com.sarim.frameoverlay.model.ColorRole.FOLIAGE to setOf("foliage", "leaf", "leaves", "plant"),
+        com.sarim.frameoverlay.model.ColorRole.STONE to setOf("stone", "rock", "granite", "slate")
     )
 
     fun findSwatch(

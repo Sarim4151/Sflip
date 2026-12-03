@@ -277,6 +277,28 @@ class FlipaClipUiCatalogTest {
     }
 
     @Test
+    fun paletteMatcherSupportsExplicitMaterialRolesWithoutGuessingOtherColors() {
+        val skin = control("skin", "Skin Tone", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val fabric = control("fabric", "Fabric", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val wood = control("wood", "Wood", true, true).copy(kind = FlipaClipControlKind.COLOR)
+        val snapshot = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(skin, fabric, wood), 3, false
+        )
+        assertEquals(skin, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.SKIN
+        ))
+        assertEquals(fabric, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.FABRIC
+        ))
+        assertEquals(wood, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.WOOD
+        ))
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.METAL
+        ))
+    }
+
+    @Test
     fun paletteMatcherRejectsAmbiguousNamesAndDoesNotTreatFocusAsSelection() {
         val blackA = control("black-a", "Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
         val blackB = control("black-b", "Near Black", true, true).copy(kind = FlipaClipControlKind.COLOR)
