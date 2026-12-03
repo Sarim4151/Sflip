@@ -117,4 +117,24 @@ class FlipaClipEditorLayoutProfileTest {
         ))
     }
 
+
+    @Test fun resolvesClassicFrameContextMenuItemsOnlyByExactLabels() {
+        val classic = FlipaClipEditorLayoutProfile.forMode("Classic")
+        val studio = FlipaClipEditorLayoutProfile.forMode("Studio")
+
+        assertNotNull(classic.resolve(FlipaClipControlRole.SET_FRAME_DURATION, snapshot(control("Set duration"))))
+        assertNotNull(classic.resolve(FlipaClipControlRole.SET_AS_BACKGROUND, snapshot(control("Set as Background"))))
+        assertNotNull(classic.resolve(FlipaClipControlRole.ADD_FRAME, snapshot(control("Add frame"))))
+
+        assertNull(classic.resolve(FlipaClipControlRole.SET_FRAME_DURATION, snapshot(control("Set duration settings"))))
+        assertNull(classic.resolve(FlipaClipControlRole.SET_AS_BACKGROUND, snapshot(control("Background"))))
+        assertNull(studio.resolve(FlipaClipControlRole.SET_FRAME_DURATION, snapshot(control("Set duration"))))
+        assertNull(studio.resolve(FlipaClipControlRole.SET_AS_BACKGROUND, snapshot(control("Set as Background"))))
+        assertNull(classic.resolve(
+            FlipaClipControlRole.SET_FRAME_DURATION,
+            snapshot(control("Set duration"), control("Set duration", 90))
+        ))
+    }
+
+
 }

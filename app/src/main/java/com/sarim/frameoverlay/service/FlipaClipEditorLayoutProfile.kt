@@ -12,7 +12,7 @@ enum class FlipaClipEditorMode { STUDIO, CLASSIC, UNKNOWN }
 enum class FlipaClipControlRole {
     BRUSH, ERASER, FILL, LASSO, TEXT, SMUDGE, BLUR, TRANSFORM, MORE_TOOLS,
     TIMELINE, LAYER_PANEL, COLOR, BRUSH_SIZE,
-    UNDO, REDO, COPY, PASTE, ADD_FRAME, NEXT_FRAME, PLAYBACK,
+    UNDO, REDO, COPY, PASTE, ADD_FRAME, NEXT_FRAME, PLAYBACK, SET_FRAME_DURATION, SET_AS_BACKGROUND,
     ADD_LAYER, LAYER_VISIBILITY, LAYER_RENAME, LAYER_LOCK,
     GUIDE_LAYER, BLEND_MODE, OPACITY, ALPHA_LOCK, CLIPPING_MASK,
     PIXEL_EFFECT, GLOW_EFFECT
@@ -100,7 +100,9 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.ALPHA_LOCK,
             FlipaClipControlRole.CLIPPING_MASK,
             FlipaClipControlRole.PIXEL_EFFECT,
-            FlipaClipControlRole.GLOW_EFFECT
+            FlipaClipControlRole.GLOW_EFFECT,
+            FlipaClipControlRole.SET_FRAME_DURATION,
+            FlipaClipControlRole.SET_AS_BACKGROUND
         )
 
         private val COMMON_ALIASES = mapOf(
@@ -139,7 +141,11 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.ALPHA_LOCK to setOf("alphalock"),
             FlipaClipControlRole.CLIPPING_MASK to setOf("clippingmask"),
             FlipaClipControlRole.PIXEL_EFFECT to setOf("pixeleffect"),
-            FlipaClipControlRole.GLOW_EFFECT to setOf("gloweffect")
+            FlipaClipControlRole.GLOW_EFFECT to setOf("gloweffect"),
+            // Context-menu labels are directly visible in the supplied Classic timeline recording.
+            // These roles only identify exact controls; no action is considered verified by recognition alone.
+            FlipaClipControlRole.SET_FRAME_DURATION to setOf("setduration"),
+            FlipaClipControlRole.SET_AS_BACKGROUND to setOf("setasbackground")
         )
 
         fun forMode(mode: String): FlipaClipEditorLayoutProfile = when (mode) {
