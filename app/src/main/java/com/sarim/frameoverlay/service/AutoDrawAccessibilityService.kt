@@ -1229,8 +1229,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
             handler.postDelayed({
                 val afterAdd = refreshUiCatalog()
-                val created = FlipaClipUiSnapshotGuard.isFreshFlipaClip(afterAdd) &&
-                    FlipaClipLayerRowMatcher.hasContiguousLayers(afterAdd, index)
+                val created = FlipaClipLayerRowMatcher.layerAdded(snapshot, afterAdd, index)
                 if (!created) {
                     onResult(false)
                 } else if (index >= requiredCount) {

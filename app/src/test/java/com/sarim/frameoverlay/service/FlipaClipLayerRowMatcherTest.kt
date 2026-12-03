@@ -105,6 +105,46 @@ class FlipaClipLayerRowMatcherTest {
         assertFalse(FlipaClipLayerRowMatcher.hasContiguousLayers(inventory, 3))
     }
 
+    @Test fun layerAddedRequiresExactlyOneSequentialLayerCreation() {
+        val before = snapshot(row("Layer 1", 1))
+        val after = snapshot(row("Layer 1", 1), row("Layer 2", 2))
+        assertTrue(FlipaClipLayerRowMatcher.layerAdded(before, after, 2))
+        assertTrue(FlipaClipLayerRowMatcher.layerAdded(snapshot(), snapshot(row("Layer 1", 1)), 1))
+    }
+
+    @Test fun layerAddedRejectsNoChangeMultipleAddsGapsDuplicatesAndUnexpectedIndices() {
+        val before = snapshot(row("Layer 1", 1))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(before, before, 2))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before, snapshot(row("Layer 1", 1), row("Layer 2", 2), row("Layer 3", 3)), 2
+        ))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before, snapshot(row("Layer 1", 1), row("Layer 3", 3)), 2
+        ))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before, snapshot(row("Layer 1", 1), row("Layer 2", 2), row("Layer 2", 3)), 2
+        ))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before, snapshot(row("Layer 1", 1), row("Layer 3", 3)), 3
+        ))
+    }
+
+    @Test fun layerAddedRejectsStaleTruncatedAndForeignSnapshots() {
+        val now = 50_000L
+        val before = snapshot(row("Layer 1", 1), capturedAtEpochMs = now)
+        val after = snapshot(row("Layer 1", 1), row("Layer 2", 2), capturedAtEpochMs = now)
+        assertTrue(FlipaClipLayerRowMatcher.layerAdded(before, after, 2, nowEpochMs = now))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before.copy(capturedAtEpochMs = now - 2_001L), after, 2, nowEpochMs = now
+        ))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before, after.copy(truncated = true), 2, nowEpochMs = now
+        ))
+        assertFalse(FlipaClipLayerRowMatcher.layerAdded(
+            before, after.copy(packageName = "other.package"), 2, nowEpochMs = now
+        ))
+    }
+
     @Test fun selectedIncludesAccessibilitySelectedOrCheckedState() {
         assertTrue(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2, selected = true)))
         assertFalse(FlipaClipLayerRowMatcher.isSelected(row("Layer 2", 2)))

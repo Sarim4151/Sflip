@@ -38,6 +38,44 @@ object FlipaClipLayerRowMatcher {
         return (1..count).all { findLayer(snapshot, it, nowEpochMs, maxSnapshotAgeMs) != null }
     }
 
+    /**
+     * Verifies a single sequential layer creation from before/after inventories.
+     * The prior stack must be exactly 1..expectedIndex-1 and the resulting stack
+     * exactly 1..expectedIndex; duplicate rows, gaps, extra creations and stale
+     * observations are rejected.
+     */
+    fun layerAdded(
+        before: FlipaClipUiSnapshot,
+        after: FlipaClipUiSnapshot,
+        expectedIndex: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Boolean {
+        if (expectedIndex < 1 ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before, nowEpochMs, maxSnapshotAgeMs) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after, nowEpochMs, maxSnapshotAgeMs)
+        ) return false
+        fun inventory(snapshot: FlipaClipUiSnapshot): List<Pair<Int, FlipaClipControlDescriptor>> =
+            snapshot.controls.mapNotNull { control ->
+                if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE) return@mapNotNull null
+                val normalized = normalize(control.label)
+                if (!normalized.startsWith("layer")) return@mapNotNull null
+                val suffix = normalized.removePrefix("layer")
+                if (suffix.isEmpty() || suffix.any { !it.isDigit() }) return@mapNotNull null
+                suffix.toIntOrNull()?.takeIf { it > 0 }?.let { it to control }
+            }
+        val beforeRows = inventory(before)
+        val afterRows = inventory(after)
+        if (beforeRows.groupBy { it.first }.values.any { it.size != 1 } ||
+            afterRows.groupBy { it.first }.values.any { it.size != 1 }
+        ) return false
+        val expectedBefore = (1 until expectedIndex).toSet()
+        val beforeIndices = beforeRows.map { it.first }.toSet()
+        val afterIndices = afterRows.map { it.first }.toSet()
+        if (beforeIndices != expectedBefore || afterIndices != expectedBefore + expectedIndex) return false
+        return findLayer(after, expectedIndex, nowEpochMs, maxSnapshotAgeMs) != null
+    }
+
     fun isSelected(control: FlipaClipControlDescriptor): Boolean =
         control.selected || control.checked
 
