@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `81e602d4f0bc2ad797f1ab69024a18f0c9aa75a4` (CI #159 passed; 1,252 tests across 300 XML suites, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
+**Latest fully verified commit:** `2a656fbc9cca2d81d5a302aa46ee50bac9f908c1` (CI #161 passed; 1,257 tests across 301 XML suites, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
@@ -84,6 +84,7 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 - Import copies original audio bytes into the new project's `project-assets/audio` directory without re-encoding, validates readable positive duration, registers AUDIO assets and editable AudioClipPlacement entries, and extends the timeline through the latest clip. Unsupported/unreadable files fail instead of creating silent placeholder clips.
 - KinetiFrame retains its native audio timeline and existing clip volume/trim/fade/mute/lock controls. The Sflip handoff does not replace or remove those capabilities.
 - CI run #159 (47067702835) for `81e602d4f0bc2ad797f1ab69024a18f0c9aa75a4` completed successfully: all job steps succeeded; full test XML contains 300 suites, 1,252 tests, zero failures, zero errors and zero skipped; Gradle `verify :app:assembleDebug` succeeded; debug APK and test-report artifacts uploaded. No emulator stage ran.
+- CI #161 (47069873193) completed successfully for commit `2a656fbc9cca2d81d5a302aa46ee50bac9f908c1`: all workflow steps succeeded; 301 XML suites, 1,257 tests, zero failures/errors/skips; `gradle verify :app:assembleDebug` succeeded; debug APK artifact 15701242519 and test-report artifact 15702045002 uploaded. No emulator stage ran.
 - CI validates build and unit tests only. Audio document-picker interaction, actual codec compatibility/playback, mix, timing, fade/trim and CMF Phone 1 behavior still need physical-device validation.
 - The previous narration entries below are retained as historical records only and are superseded by this decision. Do not treat them as current requirements or roadmap items.
 
