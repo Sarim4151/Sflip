@@ -65,7 +65,8 @@ object FlipaClipFrameExecutionContractFactory {
             FlipaClipTool.BLUR -> FlipaClipFrameActionType.BLUR_STROKE
             else -> throw IllegalArgumentException("Unsupported FlipaClip path drawing tool: $tool")
         }
-        return create(projectFrameIndex, layerIndex, scope, "stroke-${tool.name.lowercase()}", strokeIndex, actionType)
+        val strokeKind = if (tool == FlipaClipTool.BRUSH) "stroke" else "stroke-${tool.name.lowercase()}"
+        return create(projectFrameIndex, layerIndex, scope, strokeKind, strokeIndex, actionType)
     }
 
     fun forFill(projectFrameIndex: Int, layerIndex: Int, fillIndex: Int, scope: String = "layer") =
