@@ -448,7 +448,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (finishActiveRun) finishDrawing()
     }
 
-    private fun finishDrawing(@Suppress("UNUSED_PARAMETER") onFinished: () -> Unit) {
+    private fun finishDrawing(onFinished: () -> Unit) {
+        // A late callback from a cancelled run must never consume a newer run's callback.
+        if (!completionGate.isCurrent(onFinished)) return
         finishDrawing()
     }
 
@@ -747,7 +749,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         onProgress: (Int, Int, String, String) -> Unit,
         onFinished: () -> Unit
     ) {
-        if (isCancelled) { finishDrawing(onFinished); return }
+        if (!completionGate.isCurrent(onFinished)) return
+        if (isCancelled || !isDrawingActive) { finishDrawing(onFinished); return }
         if (pauseGate.holdIfPaused {
                 executeStep(steps, index, targets, config, onProgress, onFinished)
             }) return

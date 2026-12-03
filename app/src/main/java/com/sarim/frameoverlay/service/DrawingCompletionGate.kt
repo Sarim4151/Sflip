@@ -19,6 +19,9 @@ internal class DrawingCompletionGate {
         return current
     }
 
+    /** True only while [candidate] still owns the active run. */
+    fun isCurrent(candidate: () -> Unit): Boolean = callback === candidate
+
     fun clear() {
         callback = null
     }

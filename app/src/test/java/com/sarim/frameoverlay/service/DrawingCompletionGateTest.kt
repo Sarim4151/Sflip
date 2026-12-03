@@ -47,6 +47,28 @@ class DrawingCompletionGateTest {
     }
 
     @Test
+    fun previousRunCannotClaimOrResumeAReplacementRun() {
+        val gate = DrawingCompletionGate()
+        var previousCalls = 0
+        var currentCalls = 0
+        val previous: () -> Unit = { previousCalls++ }
+        val current: () -> Unit = { currentCalls++ }
+
+        gate.begin(previous)
+        assertEquals(true, gate.isCurrent(previous))
+        gate.take()
+        gate.begin(current)
+
+        assertEquals(false, gate.isCurrent(previous))
+        assertEquals(true, gate.isCurrent(current))
+        assertNull(gate.take().takeIf { gate.isCurrent(previous) })
+        assertEquals(0, previousCalls)
+        assertEquals(0, currentCalls)
+        gate.take()?.invoke()
+        assertEquals(1, currentCalls)
+    }
+
+    @Test
     fun clearDropsCallbackWhenServiceIsUnbound() {
         val gate = DrawingCompletionGate()
         var calls = 0
