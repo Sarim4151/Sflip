@@ -1072,31 +1072,71 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
                 recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.PENDING,
                     FlipaClipPostDrawVisualVerificationState.NOT_RUN, null)
-                tapPoint(
-                    mapPoint(step.fill.point, targets.canvasRect),
-                    onDone = {
-                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
-                            FlipaClipPostDrawVisualVerificationState.NOT_IMPLEMENTED,
-                            "Fill tap completed; rendered artwork was not visually verified.")
-                        handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs + 40L)
-                    },
-                    onCancelled = {
-                        val reason = "Android cancelled the fill tap."
-                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
-                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
-                        latestExecutionFailureReason = reason
-                        isCancelled = true
-                        finishDrawing(onFinished)
-                    },
-                    onRejected = {
-                        val reason = "Android rejected the fill tap dispatch."
-                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
-                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
-                        latestExecutionFailureReason = reason
-                        isCancelled = true
-                        finishDrawing(onFinished)
+                // Bucket fills are verified with the same private, downscaled canvas
+                // comparison used for brush strokes. A changed canvas proves only a visible
+                // write; it does not prove that the intended region or color was correct.
+                captureStrokeVerificationImage { beforeImage ->
+                    fun releaseBeforeImage() {
+                        beforeImage?.let { if (!it.isRecycled) it.recycle() }
                     }
-                )
+                    if (isCancelled || !isDrawing) {
+                        releaseBeforeImage()
+                        return@captureStrokeVerificationImage
+                    }
+                    tapPoint(
+                        mapPoint(step.fill.point, targets.canvasRect),
+                        onDone = {
+                            handler.postDelayed({
+                                captureStrokeVerificationImage { afterImage ->
+                                    val verification = try {
+                                        verifyVisibleCanvasChange(
+                                            beforeImage, afterImage, targets.canvasRect
+                                        )
+                                    } catch (_: RuntimeException) {
+                                        FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+                                    } finally {
+                                        releaseBeforeImage()
+                                        afterImage?.let { if (!it.isRecycled) it.recycle() }
+                                    }
+                                    val detail = if (
+                                        verification == FlipaClipPostDrawVisualVerificationState.VERIFIED
+                                    ) {
+                                        "Fill tap completed and a visible pixel change was detected inside the active canvas. This confirms a canvas write only, not correct region selection, color, or artwork quality."
+                                    } else {
+                                        "Fill tap completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                                    }
+                                    recordFrameExecutionResult(
+                                        step.contract,
+                                        FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                                        verification,
+                                        detail
+                                    )
+                                    handler.postDelayed({
+                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                    }, config.strokeGapMs + 40L)
+                                }
+                            }, maxOf(220L, config.strokeGapMs + 120L))
+                        },
+                        onCancelled = {
+                            releaseBeforeImage()
+                            val reason = "Android cancelled the fill tap."
+                            recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                                FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                            latestExecutionFailureReason = reason
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        },
+                        onRejected = {
+                            releaseBeforeImage()
+                            val reason = "Android rejected the fill tap dispatch."
+                            recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
+                                FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                            latestExecutionFailureReason = reason
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        }
+                    )
+                }
             }
             is DrawStep.ClickRole -> {
                 val before = refreshUiCatalog()
