@@ -94,6 +94,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     @Volatile private var isCancelled = false
     private var isDrawingActive = false
     private val pauseGate = DrawingPauseGate()
+    private val completionGate = DrawingCompletionGate()
     private var activeTool: FlipaClipTool? = null
     private var activeColor: ColorRole? = null
     private var activeLayer: Int? = null
@@ -428,6 +429,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     fun cancelDrawing() {
+        val finishActiveRun = isDrawingActive
         isCancelled = true
         isDrawingActive = false
         latestExecutionFailureReason = "Drawing cancelled by user."
@@ -441,9 +443,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             } else result
         }
         pauseGate.clear()
+        // Cancellation is terminal for the queue. Notify the overlay immediately rather
+        // than waiting for an Android gesture callback that may never arrive.
+        if (finishActiveRun) finishDrawing()
     }
 
-    private fun finishDrawing(onFinished: () -> Unit) {
+    private fun finishDrawing(@Suppress("UNUSED_PARAMETER") onFinished: () -> Unit) {
+        finishDrawing()
+    }
+
+    private fun finishDrawing() {
+        val notifyFinished = completionGate.take() ?: return
         val pending = latestFrameExecutionResults.filter { it.actionOutcome == FlipaClipFrameActionOutcome.PENDING }
         if (pending.isNotEmpty()) {
             val outcome = if (isCancelled) FlipaClipFrameActionOutcome.GESTURE_CANCELLED else FlipaClipFrameActionOutcome.BLOCKED
@@ -462,7 +472,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
         isDrawingActive = false
         pauseGate.clear()
-        onFinished()
+        notifyFinished()
     }
 
     fun drawFrames(
@@ -474,6 +484,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ) {
         isCancelled = false
         isDrawingActive = true
+        completionGate.begin(onFinished)
         pauseGate.clear()
         activeTool = null; activeColor = null; activeLayer = null
         latestFrameExecutionResults = emptyList()

@@ -1,0 +1,25 @@
+package com.sarim.frameoverlay.service
+
+/**
+ * Owns one drawing-run completion callback.
+ *
+ * A user cancellation, accessibility interruption, or a late gesture callback can all
+ * race to finish the same run. take() transfers the callback exactly once.
+ */
+internal class DrawingCompletionGate {
+    private var callback: (() -> Unit)? = null
+
+    fun begin(onFinished: () -> Unit) {
+        callback = onFinished
+    }
+
+    fun take(): (() -> Unit)? {
+        val current = callback ?: return null
+        callback = null
+        return current
+    }
+
+    fun clear() {
+        callback = null
+    }
+}
