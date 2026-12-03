@@ -10,9 +10,9 @@ public final class ControlClassifier {
         if (label == null || label.trim().isEmpty()) return "UNKNOWN";
         String value = label.trim().toLowerCase(Locale.ROOT);
         String[][] known = {
-            {"BRUSH", "brush"}, {"ERASER", "eraser"}, {"BUCKET", "bucket|fill"},
+            {"BRUSH", "brush"}, {"ERASER", "eraser"}, {"BUCKET", "bucket"},
             {"SMUDGE", "smudge"}, {"BLUR", "blur"}, {"COLOR", "colou?r|palette|swatch"},
-            {"LASSO", "lasso|select"}, {"TRANSFORM", "transform"},
+            {"LASSO", "lasso|freeform selection"}, {"TRANSFORM", "transform"},
             {"LAYER", "layers?|layer track"}, {"FRAME", "frames?|cel"}
         };
         for (String[] item : known) {
