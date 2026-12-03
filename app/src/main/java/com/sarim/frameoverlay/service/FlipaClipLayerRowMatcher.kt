@@ -113,3 +113,38 @@ object FlipaClipLayerRowMatcher {
     private fun normalize(value: String): String =
         value.lowercase().filter(Char::isLetterOrDigit)
 }
+
+/** Three-valued observation of a layer property toggle; UNKNOWN never authorizes a mutation. */
+enum class FlipaClipLayerToggleState { ON, OFF, UNKNOWN }
+
+object FlipaClipLayerPropertyStateMatcher {
+    private val labels = mapOf(
+        FlipaClipControlRole.LAYER_LOCK to setOf("lock"),
+        FlipaClipControlRole.GUIDE_LAYER to setOf("guidelayer"),
+        FlipaClipControlRole.ALPHA_LOCK to setOf("alphalock"),
+        FlipaClipControlRole.CLIPPING_MASK to setOf("clippingmask")
+    )
+
+    fun state(
+        snapshot: FlipaClipUiSnapshot,
+        role: FlipaClipControlRole,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipLayerToggleState {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) {
+            return FlipaClipLayerToggleState.UNKNOWN
+        }
+        val aliases = labels[role] ?: return FlipaClipLayerToggleState.UNKNOWN
+        val matches = snapshot.controls.filter { control ->
+            control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                normalize(control.label) in aliases
+        }
+        val control = matches.singleOrNull() ?: return FlipaClipLayerToggleState.UNKNOWN
+        if (!control.checkable) return FlipaClipLayerToggleState.UNKNOWN
+        return if (control.checked) FlipaClipLayerToggleState.ON else FlipaClipLayerToggleState.OFF
+    }
+
+    private fun normalize(value: String): String =
+        value.lowercase().filter(Char::isLetterOrDigit)
+}
+

@@ -168,4 +168,45 @@ class FlipaClipLayerRowMatcherTest {
             snapshot(row("Layer 1", 1), row("Layer 2", 2, selected = true), duplicate), 2
         ))
     }
+
+    @Test fun layerPropertyMatcherDistinguishesCheckedUncheckedAndUnknown() {
+        val now = System.currentTimeMillis()
+        fun toggle(label: String, checked: Boolean, checkable: Boolean = true) =
+            row(label, 1).copy(checkable = checkable, checked = checked)
+        fun snap(vararg controls: FlipaClipControlDescriptor, at: Long = now, truncated: Boolean = false) =
+            FlipaClipUiSnapshot(at, "com.vblast.flipaclip", controls.toList(), controls.size, truncated)
+
+        assertEquals(FlipaClipLayerToggleState.ON,
+            FlipaClipLayerPropertyStateMatcher.state(snap(toggle("Lock", true)), FlipaClipControlRole.LAYER_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.OFF,
+            FlipaClipLayerPropertyStateMatcher.state(snap(toggle("Guide Layer", false)), FlipaClipControlRole.GUIDE_LAYER, now))
+        assertEquals(FlipaClipLayerToggleState.ON,
+            FlipaClipLayerPropertyStateMatcher.state(snap(toggle("Alpha Lock", true)), FlipaClipControlRole.ALPHA_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.OFF,
+            FlipaClipLayerPropertyStateMatcher.state(snap(toggle("Clipping Mask", false)), FlipaClipControlRole.CLIPPING_MASK, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(toggle("Lock", true, checkable = false)), FlipaClipControlRole.LAYER_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(row("Lock", 1)), FlipaClipControlRole.LAYER_LOCK, now))
+    }
+
+    @Test fun layerPropertyMatcherRejectsDuplicatesForeignStaleTruncatedAndUnsupportedRoles() {
+        val now = 40_000L
+        val lock = row("Lock", 1).copy(checkable = true, checked = true)
+        fun snap(vararg controls: FlipaClipControlDescriptor, at: Long = now, packageName: String = "com.vblast.flipaclip", truncated: Boolean = false) =
+            FlipaClipUiSnapshot(at, packageName, controls.toList(), controls.size, truncated)
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(lock, lock.copy(key = "duplicate")), FlipaClipControlRole.LAYER_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(lock, packageName = "other.package"), FlipaClipControlRole.LAYER_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(lock, at = now - 2_001L), FlipaClipControlRole.LAYER_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(lock, truncated = true), FlipaClipControlRole.LAYER_LOCK, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(lock), FlipaClipControlRole.LAYER_VISIBILITY, now))
+        assertEquals(FlipaClipLayerToggleState.UNKNOWN,
+            FlipaClipLayerPropertyStateMatcher.state(snap(lock.copy(selected = true, checked = false)), FlipaClipControlRole.LAYER_LOCK, now))
+    }
+
 }
