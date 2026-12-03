@@ -75,6 +75,31 @@ class FlipaClipBrushPresetMatcherTest {
         ))
     }
 
+    @Test fun selectionVerificationRequiresSelectedOrCheckedStateNotFocus() {
+        val pen = control("Pen")
+        assertEquals(false, FlipaClipBrushPresetMatcher.isSelected(snapshot(pen), "Pen"))
+        assertEquals(false, FlipaClipBrushPresetMatcher.isSelected(
+            snapshot(pen.copy(focused = true)), "Pen"
+        ))
+        assertEquals(true, FlipaClipBrushPresetMatcher.isSelected(
+            snapshot(pen.copy(selected = true)), "Pen"
+        ))
+        assertEquals(true, FlipaClipBrushPresetMatcher.isSelected(
+            snapshot(pen.copy(checked = true)), "Pen"
+        ))
+    }
+
+    @Test fun selectionVerificationRejectsAmbiguousAndStaleEvidence() {
+        val now = 30_000L
+        val pen = control("Pen")
+        assertEquals(false, FlipaClipBrushPresetMatcher.isSelected(
+            snapshot(pen, pen.copy(key = "duplicate")), "Pen"
+        ))
+        assertEquals(false, FlipaClipBrushPresetMatcher.isSelected(
+            snapshot(pen, capturedAt = now - 2_001L), "Pen", nowEpochMs = now
+        ))
+    }
+
     @Test fun rejectsStaleTruncatedAndForeignSnapshots() {
         val now = 20_000L
         val pen = control("Pen")

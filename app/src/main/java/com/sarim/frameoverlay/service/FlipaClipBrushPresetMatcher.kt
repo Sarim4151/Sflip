@@ -37,6 +37,14 @@ object FlipaClipBrushPresetMatcher {
             .singleOrNull()
     }
 
+    fun isSelected(
+        snapshot: FlipaClipUiSnapshot,
+        requestedLabel: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Boolean = findPreset(snapshot, requestedLabel, nowEpochMs, maxSnapshotAgeMs)
+        ?.let { it.selected || it.checked } == true
+
     private fun normalize(value: String): String =
         value.lowercase().filter(Char::isLetterOrDigit)
 }

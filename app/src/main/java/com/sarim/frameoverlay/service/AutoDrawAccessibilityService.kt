@@ -874,6 +874,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             isCancelled = true
                             finishDrawing(onFinished)
                         } else handler.postDelayed({
+                            val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
+                                FlipaClipBrushPresetMatcher.isSelected(
+                                    refreshUiCatalog(), step.optionLabel
+                                )
+                            if (!presetVerified) {
+                                isCancelled = true
+                                latestExecutionFailureReason =
+                                    "Brush preset was clicked but selected state could not be verified."
+                                finishDrawing(onFinished)
+                                return@postDelayed
+                            }
                             if (!clickLiveRole("Studio", parentRole)) {
                                 isCancelled = true
                                 finishDrawing(onFinished)
