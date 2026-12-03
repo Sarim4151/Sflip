@@ -159,7 +159,7 @@ class FlipaClipUiCatalogTest {
     fun actionMatchersRejectDuplicateNodesEvenWhenBoundsAreIdentical() {
         val now = System.currentTimeMillis()
         val first = control("smudge-a", "Smudge", true, true)
-        val duplicate = control("smudge-b", "Smudge Tool", true, true).copy(bounds = first.bounds)
+        val duplicate = control("smudge-b", "Smudge", true, true).copy(bounds = first.bounds)
         val snapshot = FlipaClipUiSnapshot(now, "com.vblast.flipaclip", listOf(first, duplicate), 2, false)
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge", now))
         assertEquals(null, FlipaClipToolOptionMatcher.findEnabledOption(snapshot, "smudge", now))
