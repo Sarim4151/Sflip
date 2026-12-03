@@ -16,7 +16,10 @@ object FlipaClipDrawingToolGuard {
     ): String? {
         val role = when (tool) {
             FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+            FlipaClipTool.ERASER -> FlipaClipControlRole.ERASER
             FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+            FlipaClipTool.SMUDGE -> FlipaClipControlRole.SMUDGE
+            FlipaClipTool.BLUR -> FlipaClipControlRole.BLUR
             else -> return "Unsupported drawing tool verification request."
         }
         if (activeTool != tool) {

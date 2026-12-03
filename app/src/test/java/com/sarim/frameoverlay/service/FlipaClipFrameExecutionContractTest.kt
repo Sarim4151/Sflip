@@ -67,6 +67,31 @@ class FlipaClipFrameExecutionContractTest {
     }
 
     @Test
+    fun strokeContractsRequireTheMatchingSelectedDrawingTool() {
+        val now = System.currentTimeMillis()
+        val cases = listOf(
+            Triple(FlipaClipTool.BRUSH, FlipaClipFrameActionType.STROKE, "Brush"),
+            Triple(FlipaClipTool.ERASER, FlipaClipFrameActionType.ERASER_STROKE, "Eraser"),
+            Triple(FlipaClipTool.SMUDGE, FlipaClipFrameActionType.SMUDGE_STROKE, "Smudge"),
+            Triple(FlipaClipTool.BLUR, FlipaClipFrameActionType.BLUR_STROKE, "Blur")
+        )
+        cases.forEachIndexed { index, (tool, actionType, label) ->
+            val contract = FlipaClipFrameExecutionContractFactory.forStroke(
+                0, 1, index, tool = tool
+            )
+            assertEquals(actionType, contract.actionType)
+            assertNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+                contract, snapshot(now, 1, 1, selectedTool = label), now
+            ))
+            if (tool != FlipaClipTool.BRUSH) {
+                assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+                    contract, snapshot(now, 1, 1, selectedTool = "Brush"), now
+                ))
+            }
+        }
+    }
+
+    @Test
     fun gestureCompletionDoesNotClaimVisualVerification() {
         val contract = FlipaClipFrameExecutionContractFactory.forStroke(2, 1, 0)
         val result = FlipaClipFrameExecutionResult(
@@ -187,6 +212,25 @@ class FlipaClipFrameExecutionContractTest {
         ))
         assertNotNull(FlipaClipDrawingToolGuard.failureReason(
             bucket, brush, "Studio", bucketSnapshot, now
+        ))
+    }
+
+    @Test
+    fun drawingToolGuardSupportsEraserSmudgeAndBlur() {
+        val now = System.currentTimeMillis()
+        val supported = listOf(
+            FlipaClipTool.ERASER to "Eraser",
+            FlipaClipTool.SMUDGE to "Smudge",
+            FlipaClipTool.BLUR to "Blur"
+        )
+        supported.forEach { (tool, label) ->
+            assertNull(FlipaClipDrawingToolGuard.failureReason(
+                tool, tool, "Studio", snapshot(now, 1, 1, selectedTool = label), now
+            ))
+        }
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            FlipaClipTool.LASSO, FlipaClipTool.LASSO, "Studio",
+            snapshot(now, 1, 1, selectedTool = "Lasso"), now
         ))
     }
 

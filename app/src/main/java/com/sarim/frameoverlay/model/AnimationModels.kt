@@ -113,7 +113,9 @@ data class NormalizedStroke(
     val layer: StrokeLayer = StrokeLayer.FOREGROUND,
     val colorRole: ColorRole = ColorRole.OUTLINE,
     /** Optional explicit 1-based FlipaClip layer index; null preserves legacy group routing. */
-    val layerIndex: Int? = null
+    val layerIndex: Int? = null,
+    /** Canvas tool used for this path; non-Brush tools are never colorized as brush strokes. */
+    val tool: FlipaClipTool = FlipaClipTool.BRUSH
 )
 
 data class FillTarget(

@@ -1,6 +1,14 @@
 package com.sarim.frameoverlay.service
 
-enum class FlipaClipFrameActionType { STROKE, BUCKET_FILL }
+import com.sarim.frameoverlay.model.FlipaClipTool
+
+enum class FlipaClipFrameActionType {
+    STROKE,
+    ERASER_STROKE,
+    SMUDGE_STROKE,
+    BLUR_STROKE,
+    BUCKET_FILL
+}
 
 enum class FlipaClipFrameActionOutcome {
     PENDING,
@@ -43,8 +51,22 @@ data class FlipaClipFrameExecutionResult(
 )
 
 object FlipaClipFrameExecutionContractFactory {
-    fun forStroke(projectFrameIndex: Int, layerIndex: Int, strokeIndex: Int, scope: String = "layer") =
-        create(projectFrameIndex, layerIndex, scope, "stroke", strokeIndex, FlipaClipFrameActionType.STROKE)
+    fun forStroke(
+        projectFrameIndex: Int,
+        layerIndex: Int,
+        strokeIndex: Int,
+        scope: String = "layer",
+        tool: FlipaClipTool = FlipaClipTool.BRUSH
+    ): FlipaClipFrameExecutionContract {
+        val actionType = when (tool) {
+            FlipaClipTool.BRUSH -> FlipaClipFrameActionType.STROKE
+            FlipaClipTool.ERASER -> FlipaClipFrameActionType.ERASER_STROKE
+            FlipaClipTool.SMUDGE -> FlipaClipFrameActionType.SMUDGE_STROKE
+            FlipaClipTool.BLUR -> FlipaClipFrameActionType.BLUR_STROKE
+            else -> throw IllegalArgumentException("Unsupported FlipaClip path drawing tool: $tool")
+        }
+        return create(projectFrameIndex, layerIndex, scope, "stroke-${tool.name.lowercase()}", strokeIndex, actionType)
+    }
 
     fun forFill(projectFrameIndex: Int, layerIndex: Int, fillIndex: Int, scope: String = "layer") =
         create(projectFrameIndex, layerIndex, scope, "fill", fillIndex, FlipaClipFrameActionType.BUCKET_FILL)
@@ -90,6 +112,9 @@ object FlipaClipFrameExecutionTargetVerifier {
         }
         val requiredTool = when (contract.actionType) {
             FlipaClipFrameActionType.STROKE -> FlipaClipControlRole.BRUSH
+            FlipaClipFrameActionType.ERASER_STROKE -> FlipaClipControlRole.ERASER
+            FlipaClipFrameActionType.SMUDGE_STROKE -> FlipaClipControlRole.SMUDGE
+            FlipaClipFrameActionType.BLUR_STROKE -> FlipaClipControlRole.BLUR
             FlipaClipFrameActionType.BUCKET_FILL -> FlipaClipControlRole.FILL
         }
         if (!FlipaClipToolSelectionMatcher.isSelected(snapshot, requiredTool, "Studio", nowEpochMs)) {

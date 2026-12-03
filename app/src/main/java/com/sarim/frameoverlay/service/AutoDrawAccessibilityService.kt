@@ -523,15 +523,21 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     val strokes = content.strokes
                     val fills = content.fills
                     if (strokes.isEmpty() && fills.isEmpty()) continue
-                    val colorization = FlipaClipBrushStrokeColorizer.colorize(strokes, fills)
+                    val colorization = FlipaClipBrushStrokeColorizer.colorize(
+                        strokes.filter { it.tool == FlipaClipTool.BRUSH }, fills
+                    )
                     val orderedStrokes = colorization.strokes + strokes
                     queue.add(DrawStep.SwitchLayer(layerIndex))
                     if (orderedStrokes.isNotEmpty()) {
                         queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "Layer $layerIndex Brush Coloring + Linework"))
-                        enqueueToolSelection(FlipaClipTool.BRUSH)
                         orderedStrokes.forEachIndexed { drawingIndex, stroke ->
-                            if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
-                            val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex)
+                            enqueueToolSelection(stroke.tool)
+                            if (config.enableAutoColorSwitch && stroke.tool == FlipaClipTool.BRUSH) {
+                                queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                            }
+                            val contract = FlipaClipFrameExecutionContractFactory.forStroke(
+                                idx, layerIndex, drawingIndex, tool = stroke.tool
+                            )
                             queue.add(DrawStep.DrawStroke(contract, stroke))
                         }
                     }
@@ -589,16 +595,21 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 BackgroundMode.COPY_PASTE_ENTIRE_FRAME -> isFirstOfScene
             }
 
-            val backgroundColorization = if (drawBgNow) FlipaClipBrushStrokeColorizer.colorize(frame.backgroundStrokes, frame.backgroundFills)
-                else BrushStrokeColorizationResult(emptyList(), emptyList())
+            val backgroundColorization = if (drawBgNow) FlipaClipBrushStrokeColorizer.colorize(
+                frame.backgroundStrokes.filter { it.tool == FlipaClipTool.BRUSH }, frame.backgroundFills
+            ) else BrushStrokeColorizationResult(emptyList(), emptyList())
             val backgroundPaintStrokes = backgroundColorization.strokes + if (drawBgNow) frame.backgroundStrokes else emptyList()
             if (backgroundPaintStrokes.isNotEmpty()) {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(1))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "BG Brush Coloring + Linework"))
-                enqueueToolSelection(FlipaClipTool.BRUSH)
                 backgroundPaintStrokes.forEachIndexed { drawingIndex, stroke ->
-                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
-                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, 1, drawingIndex, "background")
+                    enqueueToolSelection(stroke.tool)
+                    if (config.enableAutoColorSwitch && stroke.tool == FlipaClipTool.BRUSH) {
+                        queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                    }
+                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(
+                        idx, 1, drawingIndex, "background", stroke.tool
+                    )
                     queue.add(DrawStep.DrawStroke(contract, stroke))
                 }
             }
@@ -613,17 +624,22 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
 
-            val foregroundColorization = if (!skipRedrawEntireFrame) FlipaClipBrushStrokeColorizer.colorize(frame.foregroundStrokes, frame.foregroundFills)
-                else BrushStrokeColorizationResult(emptyList(), emptyList())
+            val foregroundColorization = if (!skipRedrawEntireFrame) FlipaClipBrushStrokeColorizer.colorize(
+                frame.foregroundStrokes.filter { it.tool == FlipaClipTool.BRUSH }, frame.foregroundFills
+            ) else BrushStrokeColorizationResult(emptyList(), emptyList())
             val foregroundPaintStrokes = foregroundColorization.strokes + if (!skipRedrawEntireFrame) frame.foregroundStrokes else emptyList()
             if (foregroundPaintStrokes.isNotEmpty()) {
                 if (config.enableTwoLayerMode) queue.add(DrawStep.SwitchLayer(2))
                 queue.add(DrawStep.ReportProgress(idx, frames.size, frame.sceneTitle, "FG Brush Coloring + Linework"))
-                enqueueToolSelection(FlipaClipTool.BRUSH)
                 foregroundPaintStrokes.forEachIndexed { drawingIndex, stroke ->
                     val layerIndex = if (config.enableTwoLayerMode) 2 else 1
-                    if (config.enableAutoColorSwitch) queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
-                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(idx, layerIndex, drawingIndex, "foreground")
+                    enqueueToolSelection(stroke.tool)
+                    if (config.enableAutoColorSwitch && stroke.tool == FlipaClipTool.BRUSH) {
+                        queue.add(DrawStep.SelectColor(FlipaClipTool.BRUSH, stroke.colorRole))
+                    }
+                    val contract = FlipaClipFrameExecutionContractFactory.forStroke(
+                        idx, layerIndex, drawingIndex, "foreground", stroke.tool
+                    )
                     queue.add(DrawStep.DrawStroke(contract, stroke))
                 }
             }
@@ -1047,7 +1063,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.DrawStroke -> {
-                val targetFailure = verifyDrawingToolSelection(FlipaClipTool.BRUSH)
+                val targetFailure = verifyDrawingToolSelection(step.stroke.tool)
                     ?: verifyFrameExecutionTarget(step.contract)
                 if (targetFailure != null) {
                     recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED,
