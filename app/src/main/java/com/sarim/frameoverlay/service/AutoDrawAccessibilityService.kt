@@ -1079,7 +1079,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     fun releaseBeforeImage() {
                         beforeImage?.let { if (!it.isRecycled) it.recycle() }
                     }
-                    if (isCancelled || !isDrawing) {
+                    if (isCancelled || !isDrawingActive) {
                         releaseBeforeImage()
                         return@captureStrokeVerificationImage
                     }
