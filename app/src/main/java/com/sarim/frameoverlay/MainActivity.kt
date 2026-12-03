@@ -149,6 +149,7 @@ private fun MainAppScreen() {
     var enableAutoColorSwitch by remember { mutableStateOf(FrameLoader.drawConfig.enableAutoColorSwitch) }
     var enableTwoLayerMode by remember { mutableStateOf(FrameLoader.drawConfig.enableTwoLayerMode) }
     var startFromFrame by remember { mutableFloatStateOf(FrameLoader.drawConfig.startFromFrame.toFloat()) }
+    var startFromCelText by remember { mutableStateOf(FrameLoader.drawConfig.startFromCel?.toString().orEmpty()) }
     var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
     var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
     var brushOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BRUSH].orEmpty()) }
@@ -174,6 +175,7 @@ private fun MainAppScreen() {
             enableAutoColorSwitch = enableAutoColorSwitch,
             enableTwoLayerMode = enableTwoLayerMode,
             startFromFrame = startFromFrame.roundToInt(),
+            startFromCel = startFromCelText.trim().toIntOrNull(),
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
             strokeSpeedScale = speedScale,
             toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel),
@@ -649,6 +651,22 @@ private fun MainAppScreen() {
                                 if (maxFrame > 0f) {
                                     Slider(value = startFromFrame.coerceIn(0f, maxFrame), onValueChange = { startFromFrame = it; syncConfig() }, valueRange = 0f..maxFrame)
                                 }
+                                OutlinedTextField(
+                                    value = startFromCelText,
+                                    onValueChange = { value ->
+                                        if (value.isEmpty() || value.toIntOrNull()?.let { it > 0 } == true) {
+                                            startFromCelText = value
+                                            syncConfig()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Start from Cel (optional, 1-based)") },
+                                    placeholder = { Text("Leave blank to keep current cel") },
+                                    supportingText = {
+                                        Text("Requires one live clickable cel; the selected frame must remain unchanged.")
+                                    },
+                                    singleLine = true
+                                )
 
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) { Text("Use 2 Layers (BG=L1, FG=L2)"); Text("Automatically adds Layer 2 and separates BG & FG", style = MaterialTheme.typography.bodySmall) }

@@ -39,4 +39,10 @@ class FlipaClipToolOptionsTest {
             buildFlipaClipToolOptions("", "Contiguous")
         )
     }
+    @Test
+    fun startingCelSelectionIsOptionalAndOneBased() {
+        assertEquals(null, FlipaClipDrawConfig().startFromCel)
+        assertEquals(3, FlipaClipDrawConfig(startFromCel = 3).startFromCel)
+    }
+
 }
