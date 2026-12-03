@@ -26,6 +26,10 @@ public class MainActivity extends Activity {
     private LinearLayout eventList;
     private TextView status;
     private String promptedEventId = "";
+    private String pendingUnknownId = "";
+    private JSONObject pendingUnknownEvent;
+    private boolean activityResumed = false;
+    private final Runnable pendingPromptRunnable = this::showPendingUnknownPrompt;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -34,7 +38,41 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        activityResumed = true;
         refresh();
+        schedulePendingUnknownPrompt();
+    }
+
+    @Override protected void onPause() {
+        activityResumed = false;
+        if (eventList != null) eventList.removeCallbacks(pendingPromptRunnable);
+        super.onPause();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) schedulePendingUnknownPrompt();
+        else if (eventList != null) eventList.removeCallbacks(pendingPromptRunnable);
+    }
+
+    private void schedulePendingUnknownPrompt() {
+        if (!activityResumed || !hasWindowFocus() || isFinishing() || isDestroyed() ||
+            pendingUnknownId.isEmpty() || pendingUnknownEvent == null ||
+            pendingUnknownId.equals(promptedEventId) || eventList == null) return;
+        eventList.removeCallbacks(pendingPromptRunnable);
+        eventList.post(pendingPromptRunnable);
+    }
+
+    private void showPendingUnknownPrompt() {
+        if (!activityResumed || !hasWindowFocus() || isFinishing() || isDestroyed() ||
+            pendingUnknownId.isEmpty() || pendingUnknownEvent == null ||
+            pendingUnknownId.equals(promptedEventId)) return;
+        String id = pendingUnknownId;
+        JSONObject event = pendingUnknownEvent;
+        pendingUnknownId = "";
+        pendingUnknownEvent = null;
+        promptedEventId = id;
+        annotate(id, event);
     }
 
     private void buildUi() {
@@ -122,11 +160,16 @@ public class MainActivity extends Activity {
             eventList.addView(empty);
         }
         if (!firstUnknown.isEmpty() && !firstUnknown.equals(promptedEventId)) {
-            final String unknownId = firstUnknown;
-            promptedEventId = unknownId;
-            JSONObject unknown = findEvent(events, unknownId);
-            if (unknown != null) eventList.post(() -> annotate(unknownId, unknown));
+            JSONObject unknown = findEvent(events, firstUnknown);
+            if (unknown != null) {
+                pendingUnknownId = firstUnknown;
+                pendingUnknownEvent = unknown;
+            }
+        } else {
+            pendingUnknownId = "";
+            pendingUnknownEvent = null;
         }
+        schedulePendingUnknownPrompt();
     }
 
     private JSONObject findEvent(JSONArray events, String id) {
