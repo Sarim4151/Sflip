@@ -40,7 +40,9 @@ The Lasso/Transform workflow in FlipaClip uses a selection box with drag handles
 2. A recording of the exact hold-to-select and hold-and-swipe selection interactions.
 3. A recording showing an exposure edge being dragged and the resulting timeline state.
 4. A recording of the Lasso selection box, including its resize handles and rotation handle.
-5. A screenshot after returning from FlipaClip to the Diagnostic Companion if the companion still fails to reopen.
+5. If any other FlipaClip interaction behaves unexpectedly, a screenshot or short recording of that exact screen and the action immediately before it.
+
+The separate diagnostic companion is currently removed from the project and is not required for this evidence collection; ordinary screenshots or screen recordings can be uploaded directly.
 
 Once evidence is available, map the observed controls and bounds, add deterministic matchers, add unit tests for preconditions/postconditions, and only then add gesture dispatch. Never infer tap points or drag timing from a generic phone layout.
 
