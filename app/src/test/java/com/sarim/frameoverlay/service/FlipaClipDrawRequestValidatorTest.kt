@@ -2,6 +2,8 @@ package com.sarim.frameoverlay.service
 
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.FlipaClipDrawConfig
+import com.sarim.frameoverlay.model.FillTarget
+import android.graphics.PointF
 import com.sarim.frameoverlay.model.NormalizedStroke
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,6 +61,79 @@ class FlipaClipDrawRequestValidatorTest {
         assertEquals(
             "An explicit FlipaClip layer index is outside the supported range 1..128.",
             FlipaClipDrawRequestValidator.failureReason(frames, FlipaClipDrawConfig())
+        )
+    }
+
+
+    @Test
+    fun rejectsStartingFrameOutsideTheSuppliedFrameList() {
+        assertEquals(
+            "Starting frame index must be between 0 and 0.",
+            FlipaClipDrawRequestValidator.failureReason(
+                validFrames, FlipaClipDrawConfig(startFromFrame = 1)
+            )
+        )
+        assertEquals(
+            "Starting frame index must be between 0 and 0.",
+            FlipaClipDrawRequestValidator.failureReason(
+                validFrames, FlipaClipDrawConfig(startFromFrame = -1)
+            )
+        )
+    }
+
+    @Test
+    fun rejectsNonFiniteStrokePointsAndNonPositiveStrokeDurations() {
+        val invalidPoint = validFrames.map { frame ->
+            frame.copy(foregroundStrokes = listOf(
+                NormalizedStroke(points = listOf(PointF(Float.NaN, 0.5f), PointF(0.8f, 0.8f)))
+            ))
+        }
+        assertEquals(
+            "Stroke durations must be positive and stroke coordinates must be finite.",
+            FlipaClipDrawRequestValidator.failureReason(invalidPoint, FlipaClipDrawConfig())
+        )
+        val invalidDuration = validFrames.map { frame ->
+            frame.copy(foregroundStrokes = listOf(
+                NormalizedStroke(points = listOf(PointF(0.2f, 0.2f), PointF(0.8f, 0.8f)), durationMs = 0L)
+            ))
+        }
+        assertEquals(
+            "Stroke durations must be positive and stroke coordinates must be finite.",
+            FlipaClipDrawRequestValidator.failureReason(invalidDuration, FlipaClipDrawConfig())
+        )
+    }
+
+    @Test
+    fun rejectsNonFiniteOrOutOfCanvasBucketFillPoints() {
+        val invalid = validFrames.map { frame ->
+            frame.copy(foregroundFills = listOf(FillTarget(PointF(1.01f, 0.5f))))
+        }
+        assertEquals(
+            "Bucket fill points must be finite and inside the normalized canvas (0..1).",
+            FlipaClipDrawRequestValidator.failureReason(invalid, FlipaClipDrawConfig())
+        )
+        val nonFinite = validFrames.map { frame ->
+            frame.copy(foregroundFills = listOf(FillTarget(PointF(0.5f, Float.POSITIVE_INFINITY))))
+        }
+        assertEquals(
+            "Bucket fill points must be finite and inside the normalized canvas (0..1).",
+            FlipaClipDrawRequestValidator.failureReason(nonFinite, FlipaClipDrawConfig())
+        )
+    }
+
+    @Test
+    fun rejectsInvalidStrokeSpeedAndNegativeActionDelays() {
+        assertEquals(
+            "Stroke speed scale must be finite and greater than 0.",
+            FlipaClipDrawRequestValidator.failureReason(
+                validFrames, FlipaClipDrawConfig(strokeSpeedScale = Float.NaN)
+            )
+        )
+        assertEquals(
+            "FlipaClip action delays cannot be negative.",
+            FlipaClipDrawRequestValidator.failureReason(
+                validFrames, FlipaClipDrawConfig(nextFrameDelayMs = -1L)
+            )
         )
     }
 

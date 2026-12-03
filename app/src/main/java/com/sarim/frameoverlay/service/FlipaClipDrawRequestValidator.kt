@@ -13,8 +13,30 @@ internal object FlipaClipDrawRequestValidator {
         config: FlipaClipDrawConfig
     ): String? {
         if (frames.isEmpty()) return "No animation frames were supplied."
+        if (config.startFromFrame !in frames.indices) {
+            return "Starting frame index must be between 0 and " + frames.lastIndex + "."
+        }
         if (config.startFromCel != null && config.startFromCel <= 0) {
             return "Starting cel must be a 1-based positive number."
+        }
+        if (!config.strokeSpeedScale.isFinite() || config.strokeSpeedScale <= 0f) {
+            return "Stroke speed scale must be finite and greater than 0."
+        }
+        if (config.strokeGapMs < 0L || config.toolSwitchDelayMs < 0L || config.nextFrameDelayMs < 0L) {
+            return "FlipaClip action delays cannot be negative."
+        }
+        val strokes = frames.flatMap { it.backgroundStrokes + it.foregroundStrokes }
+        if (strokes.any { stroke ->
+                stroke.durationMs <= 0L || stroke.points.any { !it.x.isFinite() || !it.y.isFinite() }
+            }) {
+            return "Stroke durations must be positive and stroke coordinates must be finite."
+        }
+        val fills = frames.flatMap { it.backgroundFills + it.foregroundFills }
+        if (fills.any { fill ->
+                !fill.point.x.isFinite() || !fill.point.y.isFinite() ||
+                    fill.point.x !in 0f..1f || fill.point.y !in 0f..1f
+            }) {
+            return "Bucket fill points must be finite and inside the normalized canvas (0..1)."
         }
         if (config.brushProperties.any { (key, value) ->
                 FlipaClipBrushPropertyMatcher.Property.fromConfigKey(key) == null || !value.isFinite()
