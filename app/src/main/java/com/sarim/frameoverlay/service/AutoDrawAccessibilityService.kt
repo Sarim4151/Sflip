@@ -496,6 +496,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         latestExecutionFailureReason = null
         if (frames.isEmpty()) {
             latestExecutionFailureReason = "No animation frames were supplied."
+            isCancelled = true
+            finishDrawing(runCompletionCallback)
+            return
+        }
+        FlipaClipDrawRequestValidator.failureReason(frames, config)?.let { reason ->
+            latestExecutionFailureReason = reason
+            isCancelled = true
             finishDrawing(runCompletionCallback)
             return
         }
