@@ -112,15 +112,19 @@ object FlipaClipUiCatalog {
         var truncated = false
         val rootPackage = roots.firstOrNull()?.packageName?.toString()
 
+        // Every root/child supplied to visit() is a freshly obtained Android node.
+        // This scanner takes ownership and recycles it on every return path.
         fun visit(node: AccessibilityNodeInfo?, path: String, depth: Int) {
-            if (node == null || truncated) return
-            if (depth > MAX_DEPTH || visited >= MAX_NODES || controls.size >= MAX_CONTROLS) {
-                truncated = true
-                return
-            }
-            visited++
+            if (node == null) return
+            try {
+                if (truncated) return
+                if (depth > MAX_DEPTH || visited >= MAX_NODES || controls.size >= MAX_CONTROLS) {
+                    truncated = true
+                    return
+                }
+                visited++
 
-            if (node.isVisibleToUser) {
+                if (node.isVisibleToUser) {
                 val label = listOfNotNull(
                     node.text?.toString(),
                     node.contentDescription?.toString(),
@@ -178,17 +182,29 @@ object FlipaClipUiCatalog {
                 }
             }
 
-            for (index in 0 until node.childCount) {
-                if (visited >= MAX_NODES || controls.size >= MAX_CONTROLS) {
-                    truncated = true
-                    break
+                for (index in 0 until node.childCount) {
+                    if (truncated || visited >= MAX_NODES || controls.size >= MAX_CONTROLS) {
+                        truncated = true
+                        break
+                    }
+                    visit(node.getChild(index), "$path/$index", depth + 1)
                 }
-                visit(node.getChild(index), "$path/$index", depth + 1)
+            } finally {
+                node.recycle()
             }
         }
 
         roots.forEachIndexed { windowIndex, root ->
-            if (!truncated) visit(root, "window[$windowIndex]", 0)
+            if (!truncated) {
+                try {
+                    visit(root, "window[$windowIndex]", 0)
+                } catch (_: RuntimeException) {
+                    // A detached node should not prevent the remaining windows being scanned.
+                    // visit() still recycles the node whose traversal failed.
+                }
+            } else {
+                root.recycle()
+            }
         }
         return FlipaClipUiSnapshot(
             capturedAtEpochMs = System.currentTimeMillis(),

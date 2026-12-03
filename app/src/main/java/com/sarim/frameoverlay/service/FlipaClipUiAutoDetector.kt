@@ -24,7 +24,8 @@ object FlipaClipUiAutoDetector {
 
         fun visit(node: AccessibilityNodeInfo?) {
             if (node == null) return
-            val label = buildString {
+            try {
+                val label = buildString {
                 node.text?.let { append(it.toString()).append(" ") }
                 node.contentDescription?.let { append(it.toString()).append(" ") }
                 node.viewIdResourceName?.let { append(it).append(" ") }
@@ -65,12 +66,25 @@ object FlipaClipUiAutoDetector {
                 }
             }
 
-            for (i in 0 until node.childCount) {
-                visit(node.getChild(i))
+                for (i in 0 until node.childCount) {
+                    visit(node.getChild(i))
+                }
+            } finally {
+                node.recycle()
             }
         }
 
-        roots.forEach(::visit)
+        roots.forEach { root ->
+            if (root.packageName?.toString() == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE) {
+                try {
+                    visit(root)
+                } catch (_: RuntimeException) {
+                    // Ignore detached hierarchy nodes; visit() recycles its current node.
+                }
+            } else {
+                root.recycle()
+            }
+        }
         return targets to detectedCount
     }
 }

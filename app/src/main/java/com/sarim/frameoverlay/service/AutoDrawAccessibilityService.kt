@@ -138,12 +138,27 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     /** Captures the current live hierarchy; this never clicks or changes a control. */
-    fun refreshUiCatalog(): FlipaClipUiSnapshot {
-        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
-            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        return FlipaClipUiCatalog.scanRoots(roots).also { latestUiSnapshot = it }
+    /**
+     * Acquires fresh FlipaClip window roots. The caller must pass them to a
+     * consuming scanner/action path, which recycles every returned node.
+     */
+    private fun acquireFlipaClipRoots(): List<AccessibilityNodeInfo> {
+        val activeRoot = rootInActiveWindow
+        if (activeRoot != null && activeRoot.packageName?.toString() == FLIPACLIP_PACKAGE) {
+            return listOf(activeRoot)
+        }
+        activeRoot?.recycle()
+        return windows.mapNotNull { it.root }.filter { root ->
+            if (root.packageName?.toString() == FLIPACLIP_PACKAGE) true
+            else {
+                root.recycle()
+                false
+            }
+        }
     }
+
+    fun refreshUiCatalog(): FlipaClipUiSnapshot =
+        FlipaClipUiCatalog.scanRoots(acquireFlipaClipRoots()).also { latestUiSnapshot = it }
 
     /**
      * Captures a temporary, downscaled screenshot after FlipaClip emits a UI event.
@@ -349,22 +364,56 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return false
         val descriptor = snapshot.controls.filter { it.key == controlKey }.singleOrNull() ?: return false
         if (!descriptor.enabled || actionId !in descriptor.actionIds) return false
-        val path = descriptor.hierarchyPath.split("/")
-        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
-        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
-            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        var node = roots.getOrNull(windowIndex) ?: return false
-        for (part in path.drop(1)) {
-            node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+        return performLiveAccessibilityAction(descriptor, actionId)
+    }
+
+    /**
+     * Re-resolves one descriptor against the latest complete FlipaClip snapshot and
+     * current live node. All roots, intermediate nodes and the final node are recycled.
+     */
+    private fun performLiveAccessibilityAction(
+        descriptor: FlipaClipControlDescriptor,
+        actionId: Int,
+        arguments: android.os.Bundle? = null
+    ): Boolean {
+        val snapshot = latestUiSnapshot ?: return false
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return false
+        val live = snapshot.controls.filter { it.key == descriptor.key }.singleOrNull() ?: return false
+        if (!live.enabled || actionId !in live.actionIds ||
+            live.hierarchyPath != descriptor.hierarchyPath || live.bounds != descriptor.bounds
+        ) return false
+
+        val path = live.hierarchyPath.split("/")
+        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull()
+            ?: return false
+        val roots = acquireFlipaClipRoots()
+        val root = roots.getOrNull(windowIndex)
+        if (root == null) {
+            roots.forEach { it.recycle() }
+            return false
         }
-        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser ||
-            !node.isEnabled || node.actionList.none { it.id == actionId }) return false
-        val bounds = android.graphics.Rect()
-        node.getBoundsInScreen(bounds)
-        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
-            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom) return false
-        return node.performAction(actionId)
+
+        var node = root
+        try {
+            for (part in path.drop(1)) {
+                val child = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+                if (node !== root) node.recycle()
+                node = child
+            }
+            if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser ||
+                !node.isEnabled || node.actionList.none { it.id == actionId }
+            ) return false
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.left != live.bounds.left || bounds.top != live.bounds.top ||
+                bounds.right != live.bounds.right || bounds.bottom != live.bounds.bottom
+            ) return false
+            return if (arguments == null) node.performAction(actionId)
+            else node.performAction(actionId, arguments)
+        } finally {
+            if (node !== root) node.recycle()
+            roots.forEach { it.recycle() }
+        }
     }
     override fun onInterrupt() { cancelDrawing() }
 
@@ -459,7 +508,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             finishDrawing(onFinished)
             return
         }
-        val liveRoots = windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(rootInActiveWindow) }
+        val liveRoots = acquireFlipaClipRoots()
         val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
         executeStep(steps, 0, resolvedTargets, config, onProgress, onFinished)
@@ -1753,26 +1802,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (descriptor.key != controlKey ||
             FlipaClipBucketThresholdMatcher.validatedPercent(descriptor, percent) == null
         ) return false
-        val path = descriptor.hierarchyPath.split("/")
-        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull()
-            ?: return false
-        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
-            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        var node = roots.getOrNull(windowIndex) ?: return false
-        for (part in path.drop(1)) node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
-        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser || !node.isEnabled ||
-            node.actionList.none { it.id == 0x01020001 }
-        ) return false
-        val bounds = android.graphics.Rect()
-        node.getBoundsInScreen(bounds)
-        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
-            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom
-        ) return false
         val args = android.os.Bundle().apply {
             putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, percent)
         }
-        return node.performAction(0x01020001, args)
+        return performLiveAccessibilityAction(descriptor, 0x01020001, args)
     }
 
     /** Re-resolves slider identity, hierarchy and bounds before ACTION_SET_PROGRESS. */
@@ -1782,23 +1815,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val snapshot = refreshUiCatalog()
         val descriptor = FlipaClipBrushPropertyMatcher.findSlider(snapshot, property) ?: return false
         if (descriptor.key != controlKey || FlipaClipBrushPropertyMatcher.validatedValue(descriptor, value) == null) return false
-        val path = descriptor.hierarchyPath.split("/")
-        val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull() ?: return false
-        val activeRoot = rootInActiveWindow?.takeIf { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        val roots = activeRoot?.let { listOf(it) } ?: windows.mapNotNull { it.root }
-            .filter { it.packageName?.toString() == FLIPACLIP_PACKAGE }
-        var node = roots.getOrNull(windowIndex) ?: return false
-        for (part in path.drop(1)) node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
-        if (node.packageName?.toString() != FLIPACLIP_PACKAGE || !node.isVisibleToUser || !node.isEnabled ||
-            node.actionList.none { it.id == 0x01020001 }) return false
-        val bounds = android.graphics.Rect()
-        node.getBoundsInScreen(bounds)
-        if (bounds.left != descriptor.bounds.left || bounds.top != descriptor.bounds.top ||
-            bounds.right != descriptor.bounds.right || bounds.bottom != descriptor.bounds.bottom) return false
         val args = android.os.Bundle().apply {
             putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value)
         }
-        return node.performAction(0x01020001, args)
+        return performLiveAccessibilityAction(descriptor, 0x01020001, args)
     }
 
     /**
