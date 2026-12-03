@@ -96,7 +96,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private val pauseGate = DrawingPauseGate()
     private val completionGate = DrawingCompletionGate()
     private var activeTool: FlipaClipTool? = null
-    private var activeColor: ColorRole? = null
+    private val activeColors = FlipaClipActiveColorCache()
     private var activeLayer: Int? = null
 
     override fun onServiceConnected() {
@@ -491,7 +491,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         isDrawingActive = true
         val runCompletionCallback = completionGate.begin(onFinished)
         pauseGate.clear()
-        activeTool = null; activeColor = null; activeLayer = null
+        activeTool = null; activeColors.clear(); activeLayer = null
         latestFrameExecutionResults = emptyList()
         latestExecutionFailureReason = null
         if (frames.isEmpty()) {
@@ -1138,7 +1138,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.SelectColor -> {
-                if (activeColor == step.role) {
+                if (activeColors.isSelected(step.tool, step.role)) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else if (activeTool != step.tool) {
                     isCancelled = true
@@ -1147,7 +1147,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     selectColorLive(step.role, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { selected ->
                         if (!isCurrentDrawingRun(onFinished)) return@selectColorLive
                         if (selected) {
-                            activeColor = step.role
+                            activeColors.recordSelected(step.tool, step.role)
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         } else {
                             isCancelled = true
