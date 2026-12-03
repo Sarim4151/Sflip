@@ -864,9 +864,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
-                        val option = FlipaClipToolOptionMatcher.findEnabledOption(
-                            refreshUiCatalog(), step.optionLabel
-                        )
+                        val optionSnapshot = refreshUiCatalog()
+                        val option = if (step.parentTool == FlipaClipTool.BRUSH) {
+                            FlipaClipBrushPresetMatcher.findPreset(optionSnapshot, step.optionLabel)
+                        } else {
+                            FlipaClipToolOptionMatcher.findEnabledOption(optionSnapshot, step.optionLabel)
+                        }
                         if (option == null || !performDetectedAction(option.key, click)) {
                             isCancelled = true
                             finishDrawing(onFinished)
