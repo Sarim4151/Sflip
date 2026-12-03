@@ -45,7 +45,15 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Upload FlipaClip Diagnostic APK\n        if: success()\n        uses: actions/upload-artifact@v4\n        with:\n          name: FlipaClip-Diagnostic-APK\n          path: flipaclip-diagnostic/build/outputs/apk/debug/flipaclip-diagnostic-debug.apk\n          if-no-files-found: error\n          retention-days: 14\n      - name: Upload test reports
+      - name: Upload FlipaClip Diagnostic APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlipaClip-Diagnostic-APK
+          path: flipaclip-diagnostic/build/outputs/apk/debug/flipaclip-diagnostic-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
