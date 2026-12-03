@@ -13,6 +13,7 @@ The Android accessibility runner contains guarded paths for:
 - Named palette selection and supported numeric brush/bucket properties through accessibility progress actions.
 - Stroke/fill dispatch with frame/layer/tool contracts and post-action visual-change checks.
 - Add-frame transitions, copy/paste paths, pause/cancel gates, and explicit failure reasons.
+- Drawing execution reports distinguish pending work, Android-accepted dispatch, gesture completion, and visible-canvas verification; dispatch acceptance is not completion or proof of intended artwork.
 
 These are implemented source paths, not physical-device validation. A dispatched gesture or visible pixel change does not by itself prove the intended artwork or cel content.
 

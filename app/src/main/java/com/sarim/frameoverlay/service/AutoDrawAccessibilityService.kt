@@ -434,7 +434,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         isDrawingActive = false
         latestExecutionFailureReason = "Drawing cancelled by user."
         latestFrameExecutionResults = latestFrameExecutionResults.map { result ->
-            if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING) {
+            if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING ||
+                result.actionOutcome == FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED
+            ) {
                 result.copy(
                     actionOutcome = FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
                     postDrawVisualVerificationState = FlipaClipPostDrawVisualVerificationState.NOT_RUN,
@@ -465,11 +467,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     private fun finishDrawing() {
         val notifyFinished = completionGate.take() ?: return
-        val pending = latestFrameExecutionResults.filter { it.actionOutcome == FlipaClipFrameActionOutcome.PENDING }
+        val pending = latestFrameExecutionResults.filter {
+            it.actionOutcome == FlipaClipFrameActionOutcome.PENDING ||
+                it.actionOutcome == FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED
+        }
         if (pending.isNotEmpty()) {
             val outcome = if (isCancelled) FlipaClipFrameActionOutcome.GESTURE_CANCELLED else FlipaClipFrameActionOutcome.BLOCKED
             latestFrameExecutionResults = latestFrameExecutionResults.map { result ->
-                if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING) {
+                if (result.actionOutcome == FlipaClipFrameActionOutcome.PENDING ||
+                    result.actionOutcome == FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED
+                ) {
                     result.copy(
                         actionOutcome = outcome,
                         postDrawVisualVerificationState = FlipaClipPostDrawVisualVerificationState.NOT_RUN,
@@ -1358,6 +1365,14 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
                     } catch (_: RuntimeException) {
                         false
                     }
+                    if (accepted && isCurrentDrawingRun(onFinished)) {
+                        recordFrameExecutionResult(
+                            step.contract,
+                            FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                            "Android accepted the stroke gesture dispatch; the completion callback is pending."
+                        )
+                    }
                     if (!accepted) {
                         releaseBeforeImage()
                         val reason = "Android rejected the stroke gesture dispatch."
@@ -1445,6 +1460,16 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
                                     }, config.strokeGapMs + 40L)
                                 }
                             }, maxOf(220L, config.strokeGapMs + 120L))
+                        },
+                        onAccepted = {
+                            if (isCurrentDrawingRun(onFinished)) {
+                                recordFrameExecutionResult(
+                                    step.contract,
+                                    FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED,
+                                    FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                                    "Android accepted the fill tap dispatch; the completion callback is pending."
+                                )
+                            }
                         },
                         onCancelled = {
                             releaseBeforeImage()
@@ -2083,6 +2108,7 @@ val closed = refreshUiCatalog()
         point: PointF,
         isCurrent: () -> Boolean,
         onDone: () -> Unit,
+        onAccepted: () -> Unit = {},
         onCancelled: () -> Unit,
         onRejected: () -> Unit
     ) {
@@ -2096,7 +2122,8 @@ val closed = refreshUiCatalog()
                 if (isCurrent()) onCancelled()
             }
         }, null)
-        if (!accepted && isCurrent()) onRejected()
+        if (accepted && isCurrent()) onAccepted()
+        else if (!accepted && isCurrent()) onRejected()
     }
 
     private fun mapPoint(norm: PointF, rect: RectF): PointF = PointF(

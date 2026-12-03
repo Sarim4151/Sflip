@@ -93,6 +93,19 @@ class FlipaClipFrameExecutionContractTest {
     }
 
     @Test
+    fun dispatchAcceptanceIsDistinctFromGestureCompletionAndVisualVerification() {
+        val contract = FlipaClipFrameExecutionContractFactory.forStroke(2, 1, 0)
+        val accepted = FlipaClipFrameExecutionResult(
+            contract,
+            FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED,
+            FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+            "Android accepted the gesture; completion callback is pending."
+        )
+        assertEquals(FlipaClipFrameActionOutcome.DISPATCH_ACCEPTED, accepted.actionOutcome)
+        assertEquals(FlipaClipPostDrawVisualVerificationState.NOT_RUN, accepted.postDrawVisualVerificationState)
+    }
+
+    @Test
     fun gestureCompletionDoesNotClaimVisualVerification() {
         val contract = FlipaClipFrameExecutionContractFactory.forStroke(2, 1, 0)
         val result = FlipaClipFrameExecutionResult(

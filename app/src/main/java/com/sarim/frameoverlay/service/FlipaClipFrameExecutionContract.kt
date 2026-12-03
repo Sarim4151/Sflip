@@ -13,6 +13,7 @@ enum class FlipaClipFrameActionType {
 
 enum class FlipaClipFrameActionOutcome {
     PENDING,
+    DISPATCH_ACCEPTED,
     GESTURE_COMPLETED,
     BLOCKED,
     DISPATCH_REJECTED,
