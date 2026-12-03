@@ -18,7 +18,6 @@ import com.sarim.frameoverlay.model.AnimationScenePlan
 import com.sarim.frameoverlay.model.AnimationShotPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.AnimationSubjectPlan
-import com.sarim.frameoverlay.narration.Pcm16WavWriter
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,7 +46,7 @@ class KinetiFrameProductionPlanImporterTest {
         )),
         assets = listOf(
             AnimationAssetPlan("cel-image", "original-character-cel", "image/png", AnimationAssetOrigin.USER_CREATED, relativePath = "images/cel.png"),
-            AnimationAssetPlan("voice", "narration", "audio/wav", AnimationAssetOrigin.USER_CREATED, relativePath = "audio/voice.wav"),
+            AnimationAssetPlan("impact-sfx", "impact-sfx", "audio/wav", AnimationAssetOrigin.USER_CREATED, relativePath = "audio/impact.wav"),
         ),
         layers = listOf(AnimationLayerPlan("character-layer", "Character", 0, "character", "subject-1")),
         cels = listOf(AnimationCelPlan("cel-1", "character-layer", 0, 3, "subject-1", "cel-image")),
@@ -57,7 +56,7 @@ class KinetiFrameProductionPlanImporterTest {
             motionIntent = "A soft blink with a small head settle.", method = AnimationMethod.FRAME_BY_FRAME,
             keyPoses = listOf(AnimationKeyPosePlan(0, "Eyes open", artworkAssetId = "cel-image")),
         )),
-        audioClips = listOf(AnimationAudioClipPlan("voice-clip", "voice", 0, 4, 0, "Narration")),
+        audioClips = listOf(AnimationAudioClipPlan("impact-sfx-clip", "impact-sfx", 0, 4, 1, "Sound Effect: impact")),
     )
 
     @Test
@@ -65,7 +64,7 @@ class KinetiFrameProductionPlanImporterTest {
         val app = RuntimeEnvironment.getApplication() as KinetiFrameApplication
         val root = Files.createTempDirectory("sflip-native-plan").toFile()
         val image = File(root, "cel.png")
-        val audio = File(root, "voice.wav")
+        val audio = File(root, "impact.wav")
         val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         FileOutputStream(image).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
@@ -73,7 +72,7 @@ class KinetiFrameProductionPlanImporterTest {
         val resolver = AnimationAssetResolver { asset ->
             when (asset.id) {
                 "cel-image" -> image
-                "voice" -> audio
+                "impact-sfx" -> audio
                 else -> error("Unexpected asset: " + asset.id)
             }
         }
@@ -93,6 +92,8 @@ class KinetiFrameProductionPlanImporterTest {
             assertEquals(setOf(0, 1, 2), document.linkedCels["character-layer"]?.keys)
             assertEquals(1, document.project.audioClips.size)
             assertEquals(4, document.project.audioClips.values.single().durationFrames)
+            assertEquals(1, document.project.audioClips.values.single().trackIndex)
+            assertEquals("Sound Effect: impact", document.project.audioClips.values.single().label)
             assertEquals(1, imported.importedCels)
             assertEquals(2, imported.heldExposureFrames)
             assertEquals(1, imported.importedAudioClips)

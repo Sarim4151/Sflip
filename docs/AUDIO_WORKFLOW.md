@@ -16,4 +16,4 @@ Sflip supports **background music and sound effects only**. It does not generate
 
 The picker accepts Android-recognized audio documents (`audio/*`). The Android media metadata reader must return a positive duration before a clip is created. Files that cannot be read or copied fail the import; Sflip does not create a silent placeholder.
 
-Sflip does not generate or insert automatic narration or speech.
+Sflip does not generate or insert automatic narration or speech. The separate production-plan importer currently validates PCM16 mono WAV audio assets; the user-facing Audio tab uses Android's media metadata reader for the device-supported audio documents it can inspect.
