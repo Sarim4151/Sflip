@@ -1262,31 +1262,46 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.ClickRole -> {
-                val before = refreshUiCatalog()
-                val beforeTimeline = FlipaClipTimelineStateMatcher.signature(before)
-                if (!clickLiveRole("Studio", step.role)) {
-                    isCancelled = true
-                    finishDrawing(onFinished)
-                } else handler.postDelayed({
-                    val after = refreshUiCatalog()
-                    val editorStillStudio = detectCurrentEditorMode() == "Studio"
-                    val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
-                        .resolve(step.role, after) != null
-                    val timelineTransitionValid = when (step.role) {
-                        FlipaClipControlRole.ADD_FRAME ->
-                            FlipaClipTimelineStateMatcher.frameAdded(before, after)
-                        FlipaClipControlRole.NEXT_FRAME ->
-                            FlipaClipTimelineStateMatcher.selectedFrameChanged(before, after)
-                        else -> FlipaClipTimelineStateMatcher.changed(beforeTimeline, after)
+                if (step.role == FlipaClipControlRole.PASTE && step.requireTimelineChange) {
+                    // Pasting modifies the selected cel's artwork, not necessarily the
+                    // timeline's accessibility inventory. Verify a canvas write instead.
+                    clickRoleAndVerifyCanvasChange(step.role, targets.canvasRect, step.delayAfterMs) { changed ->
+                        if (changed) {
+                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                        } else {
+                            latestExecutionFailureReason =
+                                "Paste was dispatched but no visible canvas change was verified. Pixel change alone does not prove intended artwork."
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        }
                     }
-                    if (!editorStillStudio || !controlStillUnique ||
-                        (step.requireTimelineChange && !timelineTransitionValid)) {
+                } else {
+                    val before = refreshUiCatalog()
+                    val beforeTimeline = FlipaClipTimelineStateMatcher.signature(before)
+                    if (!clickLiveRole("Studio", step.role)) {
                         isCancelled = true
                         finishDrawing(onFinished)
-                    } else {
-                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                    }
-                }, step.delayAfterMs)
+                    } else handler.postDelayed({
+                        val after = refreshUiCatalog()
+                        val editorStillStudio = detectCurrentEditorMode() == "Studio"
+                        val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
+                            .resolve(step.role, after) != null
+                        val timelineTransitionValid = when (step.role) {
+                            FlipaClipControlRole.ADD_FRAME ->
+                                FlipaClipTimelineStateMatcher.frameAdded(before, after)
+                            FlipaClipControlRole.NEXT_FRAME ->
+                                FlipaClipTimelineStateMatcher.selectedFrameChanged(before, after)
+                            else -> FlipaClipTimelineStateMatcher.changed(beforeTimeline, after)
+                        }
+                        if (!editorStillStudio || !controlStillUnique ||
+                            (step.requireTimelineChange && !timelineTransitionValid)) {
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        } else {
+                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                        }
+                    }, step.delayAfterMs)
+                }
             }
         }
     }
@@ -1323,6 +1338,63 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (fresh) latestFlipaClipScreenshot?.width ?: 0 else 0,
             if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
         )
+    }
+
+    /**
+     * Paste is a canvas mutation, not reliably a timeline mutation. Require a fresh
+     * before/after canvas pixel difference and a still-valid Studio snapshot. This
+     * confirms a visible write only, never that the pasted artwork was intended.
+     */
+    private fun clickRoleAndVerifyCanvasChange(
+        role: FlipaClipControlRole,
+        canvasRect: RectF,
+        delayMs: Long,
+        onResult: (Boolean) -> Unit
+    ) {
+        captureStrokeVerificationImage { beforeImage ->
+            fun releaseBefore() {
+                beforeImage?.let { if (!it.isRecycled) it.recycle() }
+            }
+            if (isCancelled || !isDrawingActive) {
+                releaseBefore()
+                return@captureStrokeVerificationImage
+            }
+            if (beforeImage == null || beforeImage.isRecycled ||
+                !clickLiveRole("Studio", role)
+            ) {
+                releaseBefore()
+                onResult(false)
+                return@captureStrokeVerificationImage
+            }
+            handler.postDelayed({
+                if (isCancelled || !isDrawingActive) {
+                    releaseBefore()
+                    return@postDelayed
+                }
+                captureStrokeVerificationImage { afterImage ->
+                    if (isCancelled || !isDrawingActive) {
+                        releaseBefore()
+                        afterImage?.let { if (!it.isRecycled) it.recycle() }
+                        return@captureStrokeVerificationImage
+                    }
+                    val visualState = try {
+                        verifyVisibleCanvasChange(beforeImage, afterImage, canvasRect)
+                    } catch (_: RuntimeException) {
+                        FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+                    } finally {
+                        releaseBefore()
+                        afterImage?.let { if (!it.isRecycled) it.recycle() }
+                    }
+                    val after = refreshUiCatalog()
+                    val studioStillValid = FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) &&
+                        detectCurrentEditorMode() == "Studio"
+                    onResult(
+                        visualState == FlipaClipPostDrawVisualVerificationState.VERIFIED &&
+                            studioStillValid
+                    )
+                }
+            }, delayMs.coerceAtLeast(120L))
+        }
     }
 
     /** Clicks only one freshly resolved, enabled accessibility control in the expected mode. */
