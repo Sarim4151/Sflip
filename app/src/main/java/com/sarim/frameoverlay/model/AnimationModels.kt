@@ -162,9 +162,14 @@ data class FlipaClipDrawConfig(
 )
 
 /** Builds only explicitly requested tool-panel choices; blank labels never trigger a panel. */
-fun buildFlipaClipToolOptions(brushOption: String, bucketOption: String): Map<FlipaClipTool, String> = buildMap {
+fun buildFlipaClipToolOptions(
+    brushOption: String,
+    bucketOption: String,
+    eraserOption: String = ""
+): Map<FlipaClipTool, String> = buildMap {
     brushOption.trim().takeIf { it.isNotEmpty() }?.let { put(FlipaClipTool.BRUSH, it) }
     bucketOption.trim().takeIf { it.isNotEmpty() }?.let { put(FlipaClipTool.BUCKET, it) }
+    eraserOption.trim().takeIf { it.isNotEmpty() }?.let { put(FlipaClipTool.ERASER, it) }
 }
 
 data class FlipaClipUiTargets(

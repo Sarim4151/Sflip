@@ -153,6 +153,7 @@ private fun MainAppScreen() {
     var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
     var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
     var brushOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BRUSH].orEmpty()) }
+    var eraserOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.ERASER].orEmpty()) }
     var bucketOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BUCKET].orEmpty()) }
     var useBucketThreshold by remember { mutableStateOf(FrameLoader.drawConfig.bucketThresholdPercent != null) }
     var bucketThresholdPercent by remember { mutableFloatStateOf(FrameLoader.drawConfig.bucketThresholdPercent ?: 50f) }
@@ -178,7 +179,7 @@ private fun MainAppScreen() {
             startFromCel = startFromCelText.trim().toIntOrNull(),
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
             strokeSpeedScale = speedScale,
-            toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel),
+            toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel, eraserOptionLabel),
             bucketThresholdPercent = if (enableBucketFill && useBucketThreshold) bucketThresholdPercent else null,
             transformActions = FlipaClipTransformAction.values().filter { it in transformActions }
         )
@@ -736,6 +737,14 @@ private fun MainAppScreen() {
                                     modifier = Modifier.fillMaxWidth(),
                                     label = { Text("Brush option label") },
                                     placeholder = { Text("e.g. Size, Opacity") },
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    value = eraserOptionLabel,
+                                    onValueChange = { eraserOptionLabel = it; syncConfig() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Eraser option label") },
+                                    placeholder = { Text("Exact visible Eraser option, if needed") },
                                     singleLine = true
                                 )
                                 OutlinedTextField(

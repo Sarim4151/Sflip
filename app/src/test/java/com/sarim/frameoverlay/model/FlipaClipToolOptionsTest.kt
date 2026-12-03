@@ -45,4 +45,20 @@ class FlipaClipToolOptionsTest {
         assertEquals(3, FlipaClipDrawConfig(startFromCel = 3).startFromCel)
     }
 
+    @Test
+    fun eraserOptionIsOptionalAndUsesTheEraserParent() {
+        assertEquals(
+            mapOf(FlipaClipTool.ERASER to "Soft Eraser"),
+            buildFlipaClipToolOptions("", "", " Soft Eraser ")
+        )
+        assertEquals(
+            mapOf(
+                FlipaClipTool.BRUSH to "Pencil",
+                FlipaClipTool.BUCKET to "Contiguous",
+                FlipaClipTool.ERASER to "Hard Eraser"
+            ),
+            buildFlipaClipToolOptions("Pencil", "Contiguous", "Hard Eraser")
+        )
+    }
+
 }
