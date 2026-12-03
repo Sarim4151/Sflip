@@ -172,6 +172,17 @@ fun buildFlipaClipToolOptions(
     eraserOption.trim().takeIf { it.isNotEmpty() }?.let { put(FlipaClipTool.ERASER, it) }
 }
 
+/** Parses only explicitly supplied finite Brush values; live slider ranges are checked later. */
+fun buildFlipaClipBrushProperties(
+    stabilizer: String,
+    thickness: String,
+    opacity: String
+): Map<String, Float> = buildMap {
+    stabilizer.trim().toFloatOrNull()?.takeIf { it.isFinite() }?.let { put("stabilizer", it) }
+    thickness.trim().toFloatOrNull()?.takeIf { it.isFinite() }?.let { put("thickness", it) }
+    opacity.trim().toFloatOrNull()?.takeIf { it.isFinite() }?.let { put("opacity", it) }
+}
+
 data class FlipaClipUiTargets(
     val canvasRect: RectF,
     val nextFramePlus: PointF,

@@ -61,4 +61,17 @@ class FlipaClipToolOptionsTest {
         )
     }
 
+    @Test
+    fun brushPropertiesParseOnlyExplicitFiniteNumericValues() {
+        assertEquals(
+            mapOf("stabilizer" to 0.5f, "thickness" to 12f, "opacity" to 80f),
+            buildFlipaClipBrushProperties(" 0.5 ", "12", "80")
+        )
+        assertEquals(
+            mapOf("thickness" to 8f),
+            buildFlipaClipBrushProperties("", "8", "not-a-number")
+        )
+        assertTrue(buildFlipaClipBrushProperties("NaN", "Infinity", "-Infinity").isEmpty())
+    }
+
 }

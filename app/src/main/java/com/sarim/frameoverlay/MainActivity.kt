@@ -153,6 +153,9 @@ private fun MainAppScreen() {
     var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
     var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
     var brushOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BRUSH].orEmpty()) }
+    var brushStabilizerText by remember { mutableStateOf(FrameLoader.drawConfig.brushProperties["stabilizer"]?.toString().orEmpty()) }
+    var brushThicknessText by remember { mutableStateOf(FrameLoader.drawConfig.brushProperties["thickness"]?.toString().orEmpty()) }
+    var brushOpacityText by remember { mutableStateOf(FrameLoader.drawConfig.brushProperties["opacity"]?.toString().orEmpty()) }
     var eraserOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.ERASER].orEmpty()) }
     var bucketOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BUCKET].orEmpty()) }
     var useBucketThreshold by remember { mutableStateOf(FrameLoader.drawConfig.bucketThresholdPercent != null) }
@@ -180,6 +183,9 @@ private fun MainAppScreen() {
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
             strokeSpeedScale = speedScale,
             toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel, eraserOptionLabel),
+            brushProperties = buildFlipaClipBrushProperties(
+                brushStabilizerText, brushThicknessText, brushOpacityText
+            ),
             bucketThresholdPercent = if (enableBucketFill && useBucketThreshold) bucketThresholdPercent else null,
             transformActions = FlipaClipTransformAction.values().filter { it in transformActions }
         )
@@ -737,6 +743,36 @@ private fun MainAppScreen() {
                                     modifier = Modifier.fillMaxWidth(),
                                     label = { Text("Brush option label") },
                                     placeholder = { Text("e.g. Size, Opacity") },
+                                    singleLine = true
+                                )
+                                Text("Optional numeric Brush properties", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Values are accepted only when the live FlipaClip Brush panel exposes a unique matching slider and confirms the requested value. Leave blank to preserve the current setting.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = brushStabilizerText,
+                                    onValueChange = { brushStabilizerText = it; syncConfig() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Brush stabilizer") },
+                                    placeholder = { Text("Optional numeric value") },
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    value = brushThicknessText,
+                                    onValueChange = { brushThicknessText = it; syncConfig() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Brush thickness / size") },
+                                    placeholder = { Text("Optional numeric value") },
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    value = brushOpacityText,
+                                    onValueChange = { brushOpacityText = it; syncConfig() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Brush opacity") },
+                                    placeholder = { Text("Optional numeric value") },
                                     singleLine = true
                                 )
                                 OutlinedTextField(
