@@ -5,8 +5,8 @@ A separate Android application in the Sflip repository for collecting a user-rev
 
 ## Current implementation boundary
 - Observes accessibility events from package `com.vblast.flipaclip` only.
-- Records event type/time, event text, source node label, class, resource/view ID, screen bounds, clickable/long-clickable/enabled/selected/checked/focusable/scrollable flags, and available accessibility actions.
-- Captures a bounded visible-control tree when an accessibility event arrives.
+- Records click, selection, long-click, scroll, focus and window-state event type/time plus source node label, class, resource/view ID, screen bounds, clickable/long-clickable/enabled/selected/checked/focusable/scrollable flags, and available accessibility actions. It does not store editable-field contents or high-volume window-content/text-change events.
+- Captures a bounded visible-control tree when a supported event arrives. Long-click and scroll events are included to help catalogue hold/scroll controls; focus and window-state events help identify panel transitions.
 - Classifies only labels that are explicitly exposed in text/content-description. A blank or unmatched label remains UNKNOWN and prompts the user for a name, purpose and observed behavior.
 - Saves observations and user annotations locally in app-private preferences.
 - Exports `report.json`, `events.csv` and a limitations/readme file in a ZIP selected by Android's document picker.

@@ -18,7 +18,7 @@ public class DiagnosticAccessibilityService extends AccessibilityService {
         if (event == null || !DiagnosticStore.isObserving(this)) return;
         if (event.getPackageName() == null || !TARGET_PACKAGE.contentEquals(event.getPackageName())) return;
         int type = event.getEventType();
-        if (type != AccessibilityEvent.TYPE_VIEW_CLICKED && type != AccessibilityEvent.TYPE_VIEW_SELECTED) return;
+        if (!isObservedEventType(type)) return;
 
         try {
             JSONObject record = new JSONObject();
@@ -132,10 +132,30 @@ public class DiagnosticAccessibilityService extends AccessibilityService {
         return value.length() > 120 ? value.substring(0, 120) : value;
     }
 
-    private static String eventType(int type) {
+    static boolean isObservedEventType(int type) {
+        switch (type) {
+            case AccessibilityEvent.TYPE_VIEW_CLICKED:
+            case AccessibilityEvent.TYPE_VIEW_SELECTED:
+            case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED:
+            case AccessibilityEvent.TYPE_VIEW_SCROLLED:
+            case AccessibilityEvent.TYPE_VIEW_FOCUSED:
+            case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
+                return true;
+            default:
+                // Window-content and text-change events are intentionally excluded:
+                // they are high-volume and can expose transient/editor text.
+                return false;
+        }
+    }
+
+    static String eventType(int type) {
         switch (type) {
             case AccessibilityEvent.TYPE_VIEW_CLICKED: return "VIEW_CLICKED";
             case AccessibilityEvent.TYPE_VIEW_SELECTED: return "VIEW_SELECTED";
+            case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED: return "VIEW_LONG_CLICKED";
+            case AccessibilityEvent.TYPE_VIEW_SCROLLED: return "VIEW_SCROLLED";
+            case AccessibilityEvent.TYPE_VIEW_FOCUSED: return "VIEW_FOCUSED";
+            case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED: return "WINDOW_STATE_CHANGED";
             default: return "OTHER_" + type;
         }
     }
