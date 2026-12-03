@@ -12,7 +12,8 @@ import java.util.Set;
 
 public class DiagnosticAccessibilityService extends AccessibilityService {
     public static final String TARGET_PACKAGE = "com.vblast.flipaclip";
-    private static final int MAX_NODES = 350;
+    private static final int MAX_NODES = 120;
+    private static final int MAX_EVENT_JSON_CHARS = 48_000;
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || !DiagnosticStore.isObserving(this)) return;
@@ -39,7 +40,16 @@ public class DiagnosticAccessibilityService extends AccessibilityService {
                 if (source != null) source.recycle();
             }
 
-            record.put("visible_controls", scanVisibleControls());
+            JSONArray visibleControls = scanVisibleControls();
+            record.put("visible_controls", visibleControls);
+            boolean visibleControlsTruncated = false;
+            // Keep each synchronous accessibility event bounded so a busy timeline
+            // cannot inflate app-private preferences until the companion becomes unusable.
+            while (record.toString().length() > MAX_EVENT_JSON_CHARS && visibleControls.length() > 0) {
+                visibleControls.remove(visibleControls.length() - 1);
+                visibleControlsTruncated = true;
+            }
+            record.put("visible_controls_truncated", visibleControlsTruncated);
             record.put("classification", ControlClassifier.classify(label));
             record.put("identification_status", label.trim().isEmpty()
                 ? "NEEDS_USER_IDENTIFICATION" : "LABEL_OBSERVED");

@@ -11,8 +11,10 @@ public final class DiagnosticStore {
     private static final String EVENTS = "events";
     private static final String ANNOTATIONS = "annotations";
     private static final String OBSERVING = "observing";
-    private static final int MAX_EVENTS = 300;
+    private static final int MAX_EVENTS = 100;
+    private static final int MAX_STORED_EVENT_CHARS = 450_000;
     private DiagnosticStore() {}
+    static int maxEventsForTest() { return MAX_EVENTS; }
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -24,9 +26,17 @@ public final class DiagnosticStore {
         try {
             JSONArray old = new JSONArray(prefs(c).getString(EVENTS, "[]"));
             JSONArray next = new JSONArray();
-            int start = Math.max(0, old.length() - MAX_EVENTS + 1);
-            for (int i = start; i < old.length(); i++) next.put(old.getJSONObject(i));
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject item = old.optJSONObject(i);
+                if (item != null) next.put(item);
+            }
             next.put(event);
+            // Bound both event count and serialized preference size. This prevents
+            // repeated focus/scroll events from creating an unbounded preferences blob.
+            while (next.length() > MAX_EVENTS || next.toString().length() > MAX_STORED_EVENT_CHARS) {
+                if (next.length() == 0) break;
+                next.remove(0);
+            }
             prefs(c).edit().putString(EVENTS, next.toString()).apply();
         } catch (JSONException ignored) {}
     }
