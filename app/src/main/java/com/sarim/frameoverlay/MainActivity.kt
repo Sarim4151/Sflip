@@ -131,6 +131,9 @@ private fun MainAppScreen() {
     var selectedAudioKind by remember { mutableStateOf(AudioTrackKind.BACKGROUND_MUSIC) }
     var selectedSoundEffectTrack by remember { mutableIntStateOf(1) }
     var audioStartFrameText by remember { mutableStateOf("0") }
+    var audioSourceText by remember { mutableStateOf("User-provided") }
+    var audioLicenseText by remember { mutableStateOf("Unverified") }
+    var audioAttributionText by remember { mutableStateOf("") }
     var fps by remember { mutableIntStateOf(24) }
     var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
 
@@ -248,7 +251,10 @@ private fun MainAppScreen() {
                         displayName = displayName,
                         kind = selectedAudioKind,
                         trackIndex = trackIndex,
-                        startFrame = startFrame
+                        startFrame = startFrame,
+                        source = audioSourceText.trim(),
+                        license = audioLicenseText.trim(),
+                        attribution = audioAttributionText.trim()
                     )
                 }.onSuccess { pendingAudioImports = pendingAudioImports + it }
                     .onFailure { error ->
@@ -525,8 +531,29 @@ private fun MainAppScreen() {
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                OutlinedTextField(
+                                    value = audioSourceText,
+                                    onValueChange = { audioSourceText = it },
+                                    label = { Text("Source / Creator") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = audioLicenseText,
+                                    onValueChange = { audioLicenseText = it },
+                                    label = { Text("Licence / Rights") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = audioAttributionText,
+                                    onValueChange = { audioAttributionText = it },
+                                    label = { Text("Attribution (optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 OutlinedButton(
-                                    enabled = !isImportingToStudio && audioStartFrameText.toIntOrNull() != null,
+                                    enabled = !isImportingToStudio && audioStartFrameText.toIntOrNull() != null && audioSourceText.isNotBlank() && audioLicenseText.isNotBlank(),
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { audioPicker.launch(arrayOf("audio/*")) }
                                 ) {
@@ -555,7 +582,7 @@ private fun MainAppScreen() {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(item.displayName, style = MaterialTheme.typography.bodyMedium)
                                                 Text(
-                                                    "${item.kind.displayName} • lane ${item.trackIndex + 1} • frame ${item.startFrame}",
+                                                    "${item.kind.displayName} • lane ${item.trackIndex + 1} • frame ${item.startFrame} • ${item.license}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )

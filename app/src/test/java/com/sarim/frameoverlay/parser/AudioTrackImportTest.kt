@@ -16,6 +16,8 @@ class AudioTrackImportTest {
         )
         assertEquals(AudioTrackKind.BACKGROUND_MUSIC, item.kind)
         assertEquals(0, item.trackIndex)
+        assertEquals("User-provided", item.source)
+        assertEquals("Unverified", item.license)
     }
 
     @Test
@@ -50,7 +52,7 @@ class AudioTrackImportTest {
     }
 
     @Test
-    fun rejectsBlankUrisNamesAndNegativeStartFrames() {
+    fun rejectsBlankUrisNamesRightsAndNegativeStartFrames() {
         assertThrows(IllegalArgumentException::class.java) {
             AudioTrackImport("", "theme.mp3", AudioTrackKind.BACKGROUND_MUSIC, 0, 0)
         }
@@ -59,6 +61,12 @@ class AudioTrackImportTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             AudioTrackImport("content://audio/music", "theme.mp3", AudioTrackKind.BACKGROUND_MUSIC, 0, -1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AudioTrackImport("content://audio/music", "theme.mp3", AudioTrackKind.BACKGROUND_MUSIC, 0, 0, source = " ")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AudioTrackImport("content://audio/music", "theme.mp3", AudioTrackKind.BACKGROUND_MUSIC, 0, 0, license = " ")
         }
     }
 }

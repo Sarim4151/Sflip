@@ -15,12 +15,17 @@ data class AudioTrackImport(
     val displayName: String,
     val kind: AudioTrackKind,
     val trackIndex: Int,
-    val startFrame: Int
+    val startFrame: Int,
+    val source: String = "User-provided",
+    val license: String = "Unverified",
+    val attribution: String = ""
 ) {
     init {
         require(uri.isNotBlank()) { "Audio URI cannot be blank" }
         require(displayName.isNotBlank()) { "Audio file name cannot be blank" }
         require(startFrame >= 0) { "Audio must start at or after frame 0" }
+        require(source.isNotBlank()) { "Audio source/creator cannot be blank" }
+        require(license.isNotBlank()) { "Audio licence/rights cannot be blank" }
         when (kind) {
             AudioTrackKind.BACKGROUND_MUSIC -> require(trackIndex == 0) {
                 "Background music must use audio lane 1"

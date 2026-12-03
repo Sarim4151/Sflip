@@ -73,6 +73,7 @@ object KinetiFrameProjectImporter {
         try {
             val projectDirectory = container.projectOpener.projectDirectory(manifest.projectId)
             val importedAudioTracks = importAudioTracks(context, audioImports, File(projectDirectory, "project-assets/audio"), fps)
+            writeAudioImportManifest(File(projectDirectory, "audio-import-manifest.json"), importedAudioTracks)
             val frameCache = FrameCacheManager(
                 cacheDir = File(projectDirectory, "frames"),
                 scope = this,
@@ -144,7 +145,13 @@ object KinetiFrameProjectImporter {
     }
 
 
-    internal data class ImportedAudioTrack(val asset: ProjectAsset, val placement: AudioClipPlacement, val copiedFile: File)
+    internal data class ImportedAudioTrack(
+        val asset: ProjectAsset,
+        val placement: AudioClipPlacement,
+        val copiedFile: File,
+        val import: AudioTrackImport,
+        val durationMillis: Long
+    )
 
     /**
      * Imports user-selected music/effects without decoding or re-encoding the source.
@@ -181,8 +188,53 @@ object KinetiFrameProjectImporter {
                 height = 0
             )
             val placement = createAudioClipPlacement(audioImport, assetId, clipId, durationMillis, fps)
-            ImportedAudioTrack(asset, placement, copiedFile)
+            ImportedAudioTrack(asset, placement, copiedFile, audioImport, durationMillis)
         }
+    }
+
+    /**
+     * Keeps audio origin and rights beside the project so imported tracks never lose provenance.
+     * The original content URI is intentionally not persisted because it may expose private paths
+     * or stop resolving after the Android document grant expires.
+     */
+    private fun writeAudioImportManifest(file: File, tracks: List<ImportedAudioTrack>) {
+        if (tracks.isEmpty()) return
+        val root = org.json.JSONObject()
+            .put("schemaVersion", 1)
+            .put("audioAssets", org.json.JSONArray().apply {
+                tracks.forEach { track ->
+                    put(
+                        org.json.JSONObject()
+                            .put("assetId", track.asset.id)
+                            .put("fileName", track.copiedFile.name)
+                            .put("kind", track.import.kind.name)
+                            .put("trackIndex", track.placement.trackIndex)
+                            .put("trackNumber", track.placement.trackIndex + 1)
+                            .put("startFrame", track.placement.startFrame)
+                            .put("durationMillis", track.durationMillis)
+                            .put("durationFrames", track.placement.durationFrames)
+                            .put("sha256", sha256(track.copiedFile))
+                            .put("source", track.import.source.trim())
+                            .put("license", track.import.license.trim())
+                            .put("attribution", track.import.attribution.trim())
+                    )
+                }
+            })
+        file.parentFile?.mkdirs()
+        file.writeText(root.toString(2), Charsets.UTF_8)
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        java.io.FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
     }
 
     private fun readAudioDurationMillis(context: Context, uri: Uri): Long {
