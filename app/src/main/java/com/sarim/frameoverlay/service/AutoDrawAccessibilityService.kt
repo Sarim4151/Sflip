@@ -826,7 +826,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
-                        val after = refreshUiCatalog()
+                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val after = refreshUiCatalog()
                         val selectedAfter = FlipaClipTimelineStateMatcher.selectedFrameIndex(after)
                         val verified = selectedAfter == step.frameNumber &&
                             FlipaClipTimelineStateMatcher.numberedFrameIndices(after) == frameInventoryBefore &&
@@ -872,7 +873,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
-                        val after = refreshUiCatalog()
+                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val after = refreshUiCatalog()
                         val verified = FlipaClipTimelineStateMatcher.selectedCelIndex(after) == step.celNumber &&
                             FlipaClipTimelineStateMatcher.selectedFrameIndex(after) == selectedFrameBefore &&
                             FlipaClipTimelineStateMatcher.numberedCelIndices(after) == celInventoryBefore &&
@@ -932,7 +934,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             isCancelled = true
                             finishDrawing(onFinished)
                         } else handler.postDelayed({
-                            val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
+                            if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
                                 .resolve(role, refreshUiCatalog())?.descriptor
                                 ?.let { it.selected || it.checked } == true
                             if (selected) {
@@ -978,7 +981,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 return
                             }
                             handler.postDelayed({
-                                if (!FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole)) {
+                                if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+if (!FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole)) {
                                     failSelection("The " + expectedLabel + " action was dispatched but selection was not verified.")
                                     return@postDelayed
                                 }
@@ -990,7 +994,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                         if (liveToggle == null || !performDetectedAction(liveToggle.key, click)) {
                                             failSelection("The selected tool is verified, but the explicitly open More Tools menu could not be closed.")
                                         } else handler.postDelayed({
-                                            val closed = FlipaClipMoreToolsMatcher.menuState(refreshUiCatalog()) ==
+                                            if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val closed = FlipaClipMoreToolsMatcher.menuState(refreshUiCatalog()) ==
                                                 FlipaClipMoreToolsMenuState.CLOSED
                                             if (closed) completeSelection()
                                             else failSelection("More Tools closure was not verified.")
@@ -1009,7 +1014,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 if (toggle == null || !performDetectedAction(toggle.key, click)) {
                                     failSelection("Could not open the positively verified closed More Tools menu.")
                                 } else handler.postDelayed({
-                                    clickToolItemAfterMenuVerified()
+                                    if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+clickToolItemAfterMenuVerified()
                                 }, config.toolSwitchDelayMs + 100L)
                             }
                             FlipaClipMoreToolsMenuState.UNKNOWN ->
@@ -1043,11 +1049,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     isCancelled = true
                     finishDrawing(onFinished)
                 } else handler.postDelayed({
-                    if (!clickLiveRole("Studio", parentRole)) {
+                    if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+if (!clickLiveRole("Studio", parentRole)) {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
-                        val optionSnapshot = refreshUiCatalog()
+                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val optionSnapshot = refreshUiCatalog()
                         val option = if (step.parentTool == FlipaClipTool.BRUSH) {
                             FlipaClipBrushPresetMatcher.findPreset(optionSnapshot, step.optionLabel)
                         } else {
@@ -1057,7 +1065,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             isCancelled = true
                             finishDrawing(onFinished)
                         } else handler.postDelayed({
-                            val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
+                            if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
                                 FlipaClipBrushPresetMatcher.isSelected(
                                     refreshUiCatalog(), step.optionLabel
                                 )
@@ -1072,7 +1081,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 isCancelled = true
                                 finishDrawing(onFinished)
                             } else handler.postDelayed({
-                                val closedSnapshot = refreshUiCatalog()
+                                if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+val closedSnapshot = refreshUiCatalog()
                                 val stillOpen = FlipaClipToolOptionMatcher.findEnabledOption(
                                     closedSnapshot, step.optionLabel
                                 ) != null || (step.parentTool == FlipaClipTool.BRUSH &&
@@ -1204,12 +1214,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                     return
                                 }
                                 handler.postDelayed({
-                                    if (!isCurrentDrawingRun(onFinished)) {
+                                   if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+ if (!isCurrentDrawingRun(onFinished)) {
                                         releaseBeforeImage()
                                         return@postDelayed
                                     }
                                     captureStrokeVerificationImage { afterImage ->
-                                        if (isCancelled || !isDrawingActive) {
+                                        if (!isCurrentDrawingRun(onFinished)) {
                                             releaseBeforeImage()
                                             afterImage?.let { if (!it.isRecycled) it.recycle() }
                                             return@captureStrokeVerificationImage
@@ -1229,7 +1240,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                             recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED, state, detail)
                                             if (state != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
                                                 latestExecutionFailureReason = detail; isCancelled = true; finishDrawing(onFinished)
-                                            } else handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
+                                            } else handler.postDelayed({ if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
                                         }
                                         if (stroke.tool == FlipaClipTool.LASSO) {
                                             if (verification != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
@@ -1317,13 +1329,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 return@tapPoint
                             }
                             handler.postDelayed({
-                                if (isCancelled || !isDrawingActive) {
-                                    releaseBeforeImage()
+                                if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+if (!isCurrentDrawingRun(onFinished)) {
+                                            releaseBeforeImage()
                                     return@postDelayed
                                 }
                                 captureStrokeVerificationImage { afterImage ->
-                                    if (isCancelled || !isDrawingActive) {
-                                        releaseBeforeImage()
+                                    if (!isCurrentDrawingRun(onFinished)) {
+                                            releaseBeforeImage()
                                         afterImage?.let { if (!it.isRecycled) it.recycle() }
                                         return@captureStrokeVerificationImage
                                     }
@@ -1351,7 +1364,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                         detail
                                     )
                                     handler.postDelayed({
-                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                                     }, config.strokeGapMs + 40L)
                                 }
                             }, maxOf(220L, config.strokeGapMs + 120L))
@@ -1404,7 +1418,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
-                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+                       if (!isCurrentDrawingRun(onFinished)) return@postDelayed
+ if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                         val after = refreshUiCatalog()
                         val editorStillStudio = detectCurrentEditorMode() == "Studio"
                         val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
@@ -1509,7 +1524,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     return@postDelayed
                 }
                 captureStrokeVerificationImage { afterImage ->
-                    if (isCancelled || !isDrawingActive) {
+                    if (!isCurrent()) {
                         releaseBefore()
                         afterImage?.let { if (!it.isRecycled) it.recycle() }
                         return@captureStrokeVerificationImage
@@ -1587,7 +1602,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 return
             }
             handler.postDelayed({
-                if (!isCurrent()) return@postDelayed
+               if (!isCurrent()) return@postDelayed
+ if (!isCurrent()) return@postDelayed
                 val closed = refreshUiCatalog()
                 val panelDismissed = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
                     profile.resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
@@ -1622,7 +1638,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 return
             }
             handler.postDelayed({
-                val afterAdd = refreshUiCatalog()
+                if (!isCurrent()) return@postDelayed
+val afterAdd = refreshUiCatalog()
                 val created = FlipaClipLayerRowMatcher.layerAdded(snapshot, afterAdd, index)
                 if (!created) {
                     onResult(false)
@@ -1648,7 +1665,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     onResult(false)
                     return
                 }
-                handler.postDelayed({ ensureIndex(1) }, configSafeDelay())
+                handler.postDelayed({ if (!isCurrent()) return@postDelayed
+ensureIndex(1) }, configSafeDelay())
             }
         }
 
@@ -1677,14 +1695,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (slider == null || value == null || progressAction !in slider.actionIds ||
                 !performBrushProgressAction(slider.key, property, value)) { fail(); return }
             handler.postDelayed({
-                if (!isCurrent()) return@postDelayed
+               if (!isCurrent()) return@postDelayed
+ if (!isCurrent()) return@postDelayed
                 val after = refreshUiCatalog()
                 if (!FlipaClipBrushPropertyMatcher.hasAppliedValue(before, after, property, value)) {
                     fail(); return@postDelayed
                 }
                 if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
                 handler.postDelayed({
-                    val closed = refreshUiCatalog()
+                    if (!isCurrent()) return@postDelayed
+val closed = refreshUiCatalog()
                     val restored = profile.resolve(FlipaClipControlRole.BRUSH, closed)?.descriptor
                     val sliderGone = FlipaClipBrushPropertyMatcher.findSlider(closed, property) == null
                     val baselineRestored = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) && restored != null &&
@@ -1697,8 +1717,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         // FlipaClip's tool-options workflow is a double tap; close with the same parent.
         if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { onResult(false); return }
         handler.postDelayed({
-            if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
-            handler.postDelayed({ applyFromOpenPanel() }, delayMs)
+            if (!isCurrent()) return@postDelayed
+if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
+            handler.postDelayed({ if (!isCurrent()) return@postDelayed
+applyFromOpenPanel() }, delayMs)
         }, 130L)
     }
 
@@ -1712,7 +1734,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
         handler.postDelayed({
             if (!isCurrent()) return@postDelayed
-            if (isCancelled || !isDrawingActive) { onResult(false); return@postDelayed }
+            if (!isCurrent()) { onResult(false); return@postDelayed }
             val after = refreshUiCatalog()
             val verified = detectCurrentEditorMode() == "Studio" &&
                 FlipaClipToolSelectionMatcher.isSelected(after, FlipaClipControlRole.TRANSFORM) &&
@@ -1829,14 +1851,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 !performBucketThresholdProgressAction(slider.key, value)
             ) { fail(); return }
             handler.postDelayed({
-                if (!isCurrent()) return@postDelayed
+               if (!isCurrent()) return@postDelayed
+ if (!isCurrent()) return@postDelayed
                 val after = refreshUiCatalog()
                 if (!FlipaClipBucketThresholdMatcher.hasAppliedPercent(before, after, requestedPercent)) {
                     fail(); return@postDelayed
                 }
                 if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { fail(); return@postDelayed }
                 handler.postDelayed({
-                    val closed = refreshUiCatalog()
+                    if (!isCurrent()) return@postDelayed
+val closed = refreshUiCatalog()
                     val restored = profile.resolve(FlipaClipControlRole.FILL, closed)?.descriptor
                     val sliderGone = FlipaClipBucketThresholdMatcher.findNumericSlider(closed) == null
                     val baselineRestored = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
@@ -1849,8 +1873,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
         if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { onResult(false); return }
         handler.postDelayed({
-            if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { fail(); return@postDelayed }
-            handler.postDelayed({ applyFromOpenPanel() }, delayMs)
+            if (!isCurrent()) return@postDelayed
+if (!clickLiveRole("Studio", FlipaClipControlRole.FILL)) { fail(); return@postDelayed }
+            handler.postDelayed({ if (!isCurrent()) return@postDelayed
+applyFromOpenPanel() }, delayMs)
         }, 130L)
     }
 
@@ -1903,7 +1929,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             onResult(false); return
         }
         handler.postDelayed({
-                if (!isCurrent()) return@postDelayed
+               if (!isCurrent()) return@postDelayed
+ if (!isCurrent()) return@postDelayed
             val opened = refreshUiCatalog()
             if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(opened)) {
                 onResult(false); return@postDelayed
@@ -1913,7 +1940,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 onResult(false); return@postDelayed
             }
             handler.postDelayed({
-                val afterSelection = refreshUiCatalog()
+                if (!isCurrent()) return@postDelayed
+val afterSelection = refreshUiCatalog()
                 if (!FlipaClipPaletteColorMatcher.isSelected(afterSelection, role)) {
                     onResult(false); return@postDelayed
                 }
@@ -1929,7 +1957,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     !performDetectedAction(closeControl.key, click)
                 ) { onResult(false); return@postDelayed }
                 handler.postDelayed({
-                    val closed = refreshUiCatalog()
+                    if (!isCurrent()) return@postDelayed
+val closed = refreshUiCatalog()
                     onResult(FlipaClipColorPickerTransitionMatcher.hasReturnedToBaseline(
                         baseline, closed
                     ))
