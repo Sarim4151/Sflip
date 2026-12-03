@@ -147,6 +147,27 @@ class KinetiFrameProjectImporterTest {
     }
 
     @Test
+    fun importedAudioClipPreservesWaveformPeaksForTimelineRendering() {
+        val music = AudioTrackImport(
+            uri = "content://audio/music",
+            displayName = "theme.mp3",
+            kind = AudioTrackKind.BACKGROUND_MUSIC,
+            trackIndex = 0,
+            startFrame = 0
+        )
+        val peaks = listOf(0.1f, 0.75f, 0.35f, 1f)
+        val clip = KinetiFrameProjectImporter.createAudioClipPlacement(
+            audioImport = music,
+            assetId = "music-asset",
+            clipId = "music-clip",
+            durationMillis = 2_000,
+            fps = 24,
+            waveformPeaks = peaks
+        )
+        assertEquals(peaks, clip.waveformPeaks)
+    }
+
+    @Test
     fun audioClipDurationRoundsUpToAvoidCuttingOffTheSource() {
         val effect = AudioTrackImport("content://audio/effect", "short-effect.ogg", AudioTrackKind.SOUND_EFFECT, 1, 12)
         val clip = KinetiFrameProjectImporter.createAudioClipPlacement(effect, "asset", "clip", 101, 24)

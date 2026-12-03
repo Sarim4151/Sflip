@@ -9,10 +9,10 @@ Sflip supports **background music and sound effects only**. It does not generate
 - Sound effects can be assigned to lanes 2–6. Put effects that overlap on different lanes.
 - Each imported file is copied into the new KinetiFrame project's owned `project-assets/audio` directory and registered as an editable audio asset and clip.
 - Clip placement preserves the requested start frame and source duration, rounded up to the next animation frame so the end is not shortened.
-- Original audio bytes are copied without re-encoding. Waveform extraction is optional; an empty waveform is valid and does not prevent playback.
+- Original audio bytes are copied without re-encoding. KinetiFrame `WaveformExtractor` attempts to generate timeline peaks using the same `AudioMixer` decoder as export, capped at 120 seconds. Unsupported or undecodable audio safely receives an empty waveform while remaining an audio clip.
 - Each project receives an `audio-import-manifest.json` sidecar with asset hash, kind, lane, start frame, duration, source/creator, licence/rights and optional attribution. The original content URI is deliberately not retained.
 - Source and licence fields default to `User-provided` and `Unverified`. The app does not fetch copyrighted tracks or claim that an unverified file is royalty-free; users should use audio they own or are licensed to use.
-- The native KinetiFrame editor remains responsible for playback, mixing, mute/lock, volume, trimming and fades.
+- The native KinetiFrame editor remains responsible for playback, mixing, mute/lock, volume, trimming and fades. The extracted waveform is visual guidance for editing, not a substitute for playback verification.
 
 ## Supported formats and validation
 

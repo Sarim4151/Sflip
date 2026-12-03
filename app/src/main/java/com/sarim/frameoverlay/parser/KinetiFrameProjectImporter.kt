@@ -18,6 +18,7 @@ import com.donnclab.kinetiframe.core.document.ProjectAsset
 import com.donnclab.kinetiframe.core.document.ProjectDocument
 import com.donnclab.kinetiframe.core.document.ProjectSaveDocument
 import com.donnclab.kinetiframe.core.document.StageDimensions
+import com.donnclab.kinetiframe.media.audio.WaveformExtractor
 import com.donnclab.kinetiframe.studio.render.FrameCacheManager
 import com.sarim.frameoverlay.parser.AudioTrackImport
 import com.sarim.frameoverlay.parser.AudioTrackKind
@@ -187,7 +188,18 @@ object KinetiFrameProjectImporter {
                 width = 0,
                 height = 0
             )
-            val placement = createAudioClipPlacement(audioImport, assetId, clipId, durationMillis, fps)
+            val waveform = WaveformExtractor.fromFile(
+                sourcePath = copiedFile.absolutePath,
+                durationMicros = Math.multiplyExact(durationMillis, 1_000L)
+            )
+            val placement = createAudioClipPlacement(
+                audioImport = audioImport,
+                assetId = assetId,
+                clipId = clipId,
+                durationMillis = durationMillis,
+                fps = fps,
+                waveformPeaks = waveform.peaks
+            )
             ImportedAudioTrack(asset, placement, copiedFile, audioImport, durationMillis)
         }
     }
@@ -213,6 +225,7 @@ object KinetiFrameProjectImporter {
                             .put("startFrame", track.placement.startFrame)
                             .put("durationMillis", track.durationMillis)
                             .put("durationFrames", track.placement.durationFrames)
+                            .put("waveformPeakCount", track.placement.waveformPeaks.size)
                             .put("sha256", sha256(track.copiedFile))
                             .put("source", track.import.source.trim())
                             .put("license", track.import.license.trim())
@@ -256,7 +269,8 @@ object KinetiFrameProjectImporter {
         assetId: String,
         clipId: String,
         durationMillis: Long,
-        fps: Int
+        fps: Int,
+        waveformPeaks: List<Float> = emptyList()
     ): AudioClipPlacement {
         require(assetId.isNotBlank() && clipId.isNotBlank())
         require(durationMillis > 0L) { "Audio duration must be positive" }
@@ -275,7 +289,7 @@ object KinetiFrameProjectImporter {
             label = "$prefix: ${audioImport.displayName.take(64)}",
             startFrame = audioImport.startFrame,
             durationFrames = durationFramesLong.toInt(),
-            waveformPeaks = emptyList(),
+            waveformPeaks = waveformPeaks,
             sourceDurationMicros = Math.multiplyExact(durationMillis, 1_000L)
         )
     }
