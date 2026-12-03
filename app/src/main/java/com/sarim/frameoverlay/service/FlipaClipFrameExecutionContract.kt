@@ -88,6 +88,14 @@ object FlipaClipFrameExecutionTargetVerifier {
         if (!FlipaClipLayerRowMatcher.hasOnlySelectedLayer(snapshot, contract.expectedLayerIndex, nowEpochMs)) {
             return "Expected only FlipaClip layer " + contract.expectedLayerIndex + " to be selected."
         }
+        val requiredTool = when (contract.actionType) {
+            FlipaClipFrameActionType.STROKE -> FlipaClipControlRole.BRUSH
+            FlipaClipFrameActionType.BUCKET_FILL -> FlipaClipControlRole.FILL
+        }
+        if (!FlipaClipToolSelectionMatcher.isSelected(snapshot, requiredTool, "Studio", nowEpochMs)) {
+            return "Expected the " + requiredTool.name.lowercase() +
+                " tool to be selected immediately before the canvas action."
+        }
         return null
     }
 }

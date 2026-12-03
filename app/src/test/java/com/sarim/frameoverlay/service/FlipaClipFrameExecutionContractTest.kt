@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.service
 
+import android.view.accessibility.AccessibilityNodeInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +43,29 @@ class FlipaClipFrameExecutionContractTest {
     }
 
     @Test
+    fun targetVerifierRequiresTheCorrectLiveSelectedToolForEachCanvasAction() {
+        val now = System.currentTimeMillis()
+        val stroke = FlipaClipFrameExecutionContractFactory.forStroke(0, 1, 0)
+        val fill = FlipaClipFrameExecutionContractFactory.forFill(0, 1, 0)
+
+        assertNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+            stroke, snapshot(now, 1, 1, selectedTool = "Brush"), now
+        ))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+            stroke, snapshot(now, 1, 1, selectedTool = "Eraser"), now
+        ))
+        assertNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+            fill, snapshot(now, 1, 1, selectedTool = "Bucket"), now
+        ))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+            fill, snapshot(now, 1, 1, selectedTool = "Brush"), now
+        ))
+        assertNotNull(FlipaClipFrameExecutionTargetVerifier.failureReason(
+            stroke, snapshot(now, 1, 1, selectedTool = null), now
+        ))
+    }
+
+    @Test
     fun gestureCompletionDoesNotClaimVisualVerification() {
         val contract = FlipaClipFrameExecutionContractFactory.forStroke(2, 1, 0)
         val result = FlipaClipFrameExecutionResult(
@@ -58,9 +82,38 @@ class FlipaClipFrameExecutionContractTest {
         capturedAt: Long,
         selectedFrame: Int?,
         selectedLayer: Int?,
-        ambiguousSelectedFrame: Boolean = false
+        ambiguousSelectedFrame: Boolean = false,
+        selectedTool: String? = "Brush"
     ): FlipaClipUiSnapshot {
         val controls = mutableListOf<FlipaClipControlDescriptor>()
+        selectedTool?.let { label ->
+            controls += FlipaClipControlDescriptor(
+                key = "tool-" + label.lowercase(),
+                label = label,
+                resourceId = null,
+                className = "android.widget.Button",
+                packageName = FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE,
+                hierarchyPath = "window[0]/tool-" + label.lowercase(),
+                kind = FlipaClipControlKind.TOOL,
+                bounds = IntRect(0, 0, 80, 40),
+                clickable = true,
+                longClickable = false,
+                checkable = true,
+                checked = true,
+                scrollable = false,
+                enabled = true,
+                focusable = false,
+                focused = false,
+                selected = true,
+                editable = false,
+                contextClickable = false,
+                dismissable = false,
+                password = false,
+                multiline = false,
+                actionIds = listOf(AccessibilityNodeInfo.ACTION_CLICK),
+                actionLabels = listOf("click")
+            )
+        }
         if (selectedFrame != null) {
             controls += control("Frame " + selectedFrame, FlipaClipControlKind.FRAME_NAVIGATION, true, "frame-" + selectedFrame)
             if (ambiguousSelectedFrame) {
