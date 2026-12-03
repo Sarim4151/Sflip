@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `7a51ab7f53ac5692047100bb7a44449803311696` (CI #167 / run `47073237128` passed; 1,268 tests across 302 XML files, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
+**Latest fully verified commit:** `c08cdfd0d025c577ec2cf06f0beb75f5e21cfede` (CI run `47151126739` passed; 1,309 tests across 306 XML reports, zero failures/errors/skips; Sflip and FlipaClip Diagnostic APK artifacts uploaded and archive-validated; no emulator/device stage).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
@@ -14,15 +14,18 @@
 - The embedded KinetiFrame manual voice-over recorder, recorder dialogs and microphone-capture entry points are disabled by Sflip's idempotent Gradle source overlay. Preserve imported music/SFX file selection, playback, mixing, mute/lock, trimming, fades and six audio lanes.
 
 
-## Verified continuation checkpoint — 2026-12-03 (CI #167)
+## Verified continuation checkpoint — 2026-12-03 (latest CI run 47151126739)
 
-- Live `main` HEAD verified: `7a51ab7f53ac5692047100bb7a44449803311696`, commit `Verify selected brush preset before closing panel`.
-- CI run #167 (`47073237128`) completed successfully. All 17 workflow steps succeeded, including `gradle verify :app:assembleDebug --stacktrace --no-daemon`, debug APK upload and test-report upload. The complete downloaded report archive contains 302 XML files and 1,268 tests: zero failures, zero errors and zero skipped tests. No emulator/device stage ran.
-- Brush preset selection now requires a unique exact preset control and explicit selected/checked state before the same Brush parent is tapped to close the options panel. Focus-only state is not accepted.
-- Explicit starting-frame navigation now requires a fresh FlipaClip Studio snapshot, one exact enabled clickable `frameN` or `celN` control, and a fresh selected/checked state matching the requested frame after the click. Ambiguous or unsupported controls stop safely.
-- Audio remains music/SFX only. Automatic narration, TTS, Kokoro, voice selection/audition and speech generation are removed. User-selected background music and sound effects are imported as editable audio clips with waveform/provenance support; do not reintroduce narration.
-- Next Phase 1 work: audit and improve safe timeline/cel selection and interrupted-action recovery using exact, fresh accessibility evidence and unit tests. Exposure-hold editing still has no verified semantic control contract; do not guess controls, coordinates or drag timing. Live FlipaClip/device verification remains outstanding until user-provided screenshot/accessibility evidence and later actual device testing.
-- Screenshot evidence ZIP is expected from the user later; do not repeatedly request individual screenshots. When it arrives, classify, index and store relevant screenshots under `docs/evidence/flipaclip-5.0.3/` and persist the reusable evidence workflow in Engram/XMemo.
+- Live `main` HEAD verified: `c08cdfd0d025c577ec2cf06f0beb75f5e21cfede`, commit `Track brush and bucket colors independently`.
+- CI run `47151126739` completed successfully. All 19 workflow steps succeeded; `gradle verify :app:assembleDebug --stacktrace --no-daemon` and the combined APK build passed. The downloaded test report archive contains 306 XML reports and 1,309 tests: zero failures, zero errors and zero skipped tests. All XML files parsed successfully.
+- The focused suites passed: `FlipaClipActiveColorCacheTest` (3), `FlipaClipDrawRequestValidatorTest` (6), `DrawingCompletionGateTest` (6), and `DrawingPauseGateTest` (3). The Sflip APK and FlipaClip Diagnostic APK archives and embedded APKs passed ZIP integrity checks; both manifests are present; Sflip contains 24 DEX files and the diagnostic APK contains 4. No emulator/device stage ran.
+- Recovery safeguards now use a unique per-run completion callback token, so even a reused client callback object cannot let an older run own a newer run. Delayed frame/cel/tool/preset/color/brush/bucket/transform/stroke/fill/timeline continuations verify active-run ownership. Cancellation clears any saved pause continuation and completes once; late gesture callbacks are ignored.
+- Commit `8c7efbac4db21e2db9b9458043dd4b522e0d0ad0` adds a fail-closed draw-request preflight. It rejects empty projects, non-positive 1-based starting-cel values, unknown/non-finite brush settings, invalid bucket thresholds, and explicit layer indices outside 1..128 before FlipaClip UI inspection or actions.
+- Commit `c08cdfd` replaces the single shared active-color value with a cache keyed by FlipaClip tool. Brush and Bucket have independent color state, preventing a matching Brush color from incorrectly suppressing Bucket color selection.
+- Audio remains music/SFX only. Automatic narration, TTS, Kokoro, voice selection/audition and speech generation are removed. User-selected background music and sound effects remain editable audio clips with waveform/provenance support; do not reintroduce narration.
+- CI evidence is not live-app evidence. FlipaClip automation is still not validated on the user's phone. Exposure-hold editing has no verified semantic control/gesture contract. Transform move/drag/scale/rotate is not calibrated; only the existing selection and exact flip/delete action path is implemented. Do not guess controls, coordinates or drag/hold timing.
+- The diagnostic companion app's reported launch problem is explicitly paused until the user supplies the promised screen recording/screenshots. Do not repeatedly request individual screenshots or change the diagnostic launch path without that evidence.
+- Next Phase 1 work: complete safe source-level timeline/cel and recovery work where evidence supports it; when the user's evidence ZIP arrives, classify/index it under `docs/evidence/flipaclip-5.0.3/`. Then calibrate and verify exposure holds and transform gestures from fresh live evidence. Do not mark Phase 1 complete before live-device verification.
 
 ## Read this first in a new chat
 
@@ -788,3 +791,25 @@ All standing repository, phone-only, animation-only and CI gates remain unchange
 - Corrected the named arguments to `first` and `last`; range remains inclusive through `endFrameExclusive - 1`.
 - Removed an unnecessary persistAllToDisk call before any cel frames are populated; retain the final disk persistence after cels and holds are written.
 - This corrective source commit is awaiting CI. Do not start another source commit until the complete workflow and artifacts are inspected.
+
+
+---
+
+## 2026-12-03 — active-run recovery, request preflight and per-tool color cache
+
+### Source changes and CI evidence
+- Commit `b0a8749`: guarded delayed frame/cel/tool/preset continuations against stale drawing runs.
+- Commit `b2d82bd`: cleaned up guard formatting and preserved cancellation cleanup.
+- Commit `f1fabcd` initially introduced unique completion callback wrappers but its regression test incorrectly compared the caller callback instead of the returned per-run token; CI failed on that test. The test was corrected in `ec86bcd`; CI run `47148715127` passed 1,300 tests across 304 XML reports, zero failures/errors/skips.
+- Commit `8c7efba`: added `FlipaClipDrawRequestValidator` and six tests. CI run `47150070978` passed 1,306 tests across 305 XML reports, zero failures/errors/skips. Invalid start cel, brush config, bucket threshold and explicit layer index inputs now stop before FlipaClip UI inspection/actions rather than silently yielding an empty queue.
+- Commit `c08cdfd`: added per-tool active color cache and three regression tests. CI run `47151126739` passed 1,309 tests across 306 XML reports, zero failures/errors/skips. Both APK archives and embedded APKs passed ZIP integrity checks; manifests and DEX entries were verified.
+- These runs provide build/unit-test evidence only. They do not prove physical FlipaClip UI operation, visual artwork quality, diagnostic companion launch on the phone, or live exposure/transform gesture behavior.
+
+### Remaining FlipaClip Phase 1 gates
+1. Live screenshot/accessibility catalogue review for the user's FlipaClip 5.0.3 install.
+2. Exposure-hold/stretch contract and execution. The static APK analysis confirms timeline/exposure surfaces exist but does not establish a safe gesture or exact live control.
+3. Transform move/scale/rotate/drag lifecycle; current source only covers lasso selection and exact flip/delete actions. Do not add guessed coordinates or gesture timing.
+4. Device verification for Brush, Eraser, Bucket, Smudge, Blur, Color Picker, Lasso, Transform, layers, frame/cel selection, panel transitions, cancellation, pause/resume and recovery.
+5. The diagnostic companion launch failure remains paused pending the user's screen recording/screenshots.
+
+Do not commit another source change while a CI run is active. After every commit, wait for all workflow steps, inspect complete logs, all XML reports, and all APK artifacts before continuing. Never report CI success as device validation.
