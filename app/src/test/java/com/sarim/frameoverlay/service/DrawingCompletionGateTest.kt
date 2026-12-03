@@ -3,6 +3,7 @@ package com.sarim.frameoverlay.service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class DrawingCompletionGateTest {
@@ -61,11 +62,15 @@ class DrawingCompletionGateTest {
 
         assertEquals(false, gate.isCurrent(previous))
         assertEquals(true, gate.isCurrent(current))
-        assertNull(gate.take().takeIf { gate.isCurrent(previous) })
         assertEquals(0, previousCalls)
         assertEquals(0, currentCalls)
-        gate.take()?.invoke()
+
+        // Taking after the old run has finished must return the replacement callback.
+        val claimed = gate.take()
+        assertSame(current, claimed)
+        claimed?.invoke()
         assertEquals(1, currentCalls)
+        assertNull(gate.take())
     }
 
     @Test
