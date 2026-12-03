@@ -380,6 +380,7 @@ object FlipaClipPaletteColorMatcher {
         val click = AccessibilityNodeInfo.ACTION_CLICK
         return snapshot.controls.asSequence().filter { control ->
             control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                control.kind == FlipaClipControlKind.COLOR &&
                 control.enabled && click in control.actionIds &&
                 normalize(control.label) in accepted
         }.singleOrNull()

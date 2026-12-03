@@ -281,6 +281,17 @@ class FlipaClipUiCatalogTest {
     }
 
     @Test
+    fun paletteMatcherRejectsNamedButtonsThatAreNotClassifiedAsColorSwatches() {
+        val namedButton = control("black-button", "Black", true, true)
+        val snapshot = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(namedButton), 1, false
+        )
+        assertEquals(null, FlipaClipPaletteColorMatcher.findSwatch(
+            snapshot, com.sarim.frameoverlay.model.ColorRole.OUTLINE
+        ))
+    }
+
+    @Test
     fun paletteMatcherSupportsExplicitMaterialRolesWithoutGuessingOtherColors() {
         val skin = control("skin", "Skin Tone", true, true).copy(kind = FlipaClipControlKind.COLOR)
         val fabric = control("fabric", "Fabric", true, true).copy(kind = FlipaClipControlKind.COLOR)
