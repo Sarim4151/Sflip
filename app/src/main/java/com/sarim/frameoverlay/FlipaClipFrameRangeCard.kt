@@ -12,13 +12,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
+import kotlinx.coroutines.delay
 
 /**
  * User-facing entry point for the existing verified frame-range gesture.
@@ -30,7 +33,20 @@ fun FlipaClipFrameRangeCard(accessibilityEnabled: Boolean) {
     var startFrameText by remember { mutableStateOf("") }
     var endFrameText by remember { mutableStateOf("") }
     var isSelecting by remember { mutableStateOf(false) }
+    var requestToken by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("Open FlipaClip Studio and keep its timeline visible.") }
+
+    LaunchedEffect(isSelecting, requestToken) {
+        if (isSelecting) {
+            val activeToken = requestToken
+            delay(8_000L)
+            if (isSelecting && requestToken == activeToken) {
+                requestToken += 1 // Ignore any late callback from this attempt.
+                isSelecting = false
+                status = "No confirmation within 8 seconds. Inspect the timeline before retrying; the gesture may have completed without a callback."
+            }
+        }
+    }
 
     val startFrame = startFrameText.toIntOrNull()
     val endFrame = endFrameText.toIntOrNull()
@@ -77,19 +93,23 @@ fun FlipaClipFrameRangeCard(accessibilityEnabled: Boolean) {
                         status = "Accessibility service is unavailable. Enable it and retry."
                         return@Button
                     }
+                    requestToken += 1
+                    val activeToken = requestToken
                     isSelecting = true
-                    status = "Checking the live timeline and selecting frames…"
+                    status = "Checking the live Studio timeline and selecting frames…"
                     val accepted = service.selectFrameRange(start, end) { selected ->
-                        isSelecting = false
-                        status = if (selected) {
-                            "Verified: frames $start–$end are selected."
-                        } else {
-                            "Selection was not verified. Check the timeline and try again."
+                        if (requestToken == activeToken) {
+                            isSelecting = false
+                            status = if (selected) {
+                                "Verified: frames $start–$end are selected."
+                            } else {
+                                "Selection was not verified. Check the timeline and try again."
+                            }
                         }
                     }
-                    if (!accepted) {
+                    if (!accepted && requestToken == activeToken) {
                         isSelecting = false
-                        status = "Could not start: refresh FlipaClip's timeline, select a boundary frame, and retry."
+                        status = "Could not start: confirm FlipaClip is in Studio, refresh its timeline, select a boundary frame, and retry."
                     }
                 },
                 enabled = serviceAvailable && validRange && !isSelecting,

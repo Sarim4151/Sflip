@@ -381,6 +381,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isDrawingActive) return false
         val before = refreshUiCatalog()
+        // Studio's expanded timeline supports range selection; never send this gesture
+        // in Classic or an ambiguous editor layout, even if frame-like nodes are present.
+        if (detectEditorMode(before) != "Studio") return false
         val plan = FlipaClipFrameRangeGesturePlanner.create(before, startFrame, endFrame) ?: return false
         val holdPath = Path().apply { moveTo(plan.anchorX.toFloat(), plan.anchorY.toFloat()) }
         val holdDuration = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(1L)
@@ -1649,9 +1652,10 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
         latestFrameExecutionResults = updated
     }
 
-    private fun detectCurrentEditorMode(): String? {
-        val snapshot = refreshUiCatalog()
-        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) return null
+    private fun detectEditorMode(snapshot: FlipaClipUiSnapshot): String? {
+        if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)
+        ) return null
         val now = System.currentTimeMillis()
         val shotAt = latestScreenshotCapturedAtEpochMs
         val fresh = shotAt != null && now >= shotAt && now - shotAt <= 2_000L
@@ -1665,6 +1669,9 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
             if (fresh) latestFlipaClipScreenshot?.height ?: 0 else 0
         )
     }
+
+    private fun detectCurrentEditorMode(): String? =
+        detectEditorMode(refreshUiCatalog())
 
     /**
      * Paste is a canvas mutation, not reliably a timeline mutation. Require a fresh
