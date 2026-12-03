@@ -38,6 +38,60 @@ object FlipaClipTimelineStateMatcher {
         return afterSignature.isNotEmpty() && before != afterSignature
     }
 
+    /** Selected frame indices are derived from selected/checked state, never focus alone. */
+    fun selectedFrameIndices(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Set<Int> {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return emptySet()
+        return snapshot.controls.asSequence()
+            .filter {
+                it.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    it.kind == FlipaClipControlKind.FRAME_NAVIGATION &&
+                    (it.selected || it.checked)
+            }
+            .mapNotNull { control ->
+                val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+                frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+            }
+            .filter { it > 0 }
+            .toSet()
+    }
+
+    /** Returns a range only when selected frames form one contiguous interval. */
+    fun selectedFrameRange(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): IntRange? {
+        val selected = selectedFrameIndices(snapshot, nowEpochMs, maxSnapshotAgeMs)
+        if (selected.isEmpty()) return null
+        val first = selected.minOrNull() ?: return null
+        val last = selected.maxOrNull() ?: return null
+        return if (selected.size == last - first + 1) first..last else null
+    }
+
+    /** Verifies a newly selected contiguous range while the numbered frame inventory stays fixed. */
+    fun rangeSelectionTransition(
+        before: FlipaClipUiSnapshot,
+        after: FlipaClipUiSnapshot,
+        expectedStartFrame: Int,
+        expectedEndFrame: Int
+    ): Boolean {
+        if (expectedStartFrame <= 0 || expectedEndFrame < expectedStartFrame ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after)
+        ) return false
+        val beforeInventory = numberedFrameIndices(before)
+        val afterInventory = numberedFrameIndices(after)
+        if (beforeInventory.isEmpty() || beforeInventory != afterInventory) return false
+        val beforeSelected = selectedFrameIndices(before)
+        val afterSelected = selectedFrameIndices(after)
+        return afterSelected == (expectedStartFrame..expectedEndFrame).toSet() &&
+            beforeSelected != afterSelected
+    }
+
     private val frameLabelPattern = Regex("^frame(\\d+)$")
     private val celLabelPattern = Regex("^cel(\\d+)$")
 

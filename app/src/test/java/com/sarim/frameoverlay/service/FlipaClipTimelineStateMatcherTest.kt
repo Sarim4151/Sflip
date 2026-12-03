@@ -313,4 +313,41 @@ class FlipaClipTimelineStateMatcherTest {
         )
     }
 
+    @Test fun selectedFrameRangeRequiresAContiguousExplicitSelection() {
+        val contiguous = frames(
+            frame(1, false), frame(2, true), frame(3, true), frame(4, true), frame(5, false)
+        )
+        assertEquals(setOf(2, 3, 4), FlipaClipTimelineStateMatcher.selectedFrameIndices(contiguous))
+        assertEquals(2..4, FlipaClipTimelineStateMatcher.selectedFrameRange(contiguous))
+
+        val gap = frames(frame(1, true), frame(2, false), frame(3, true))
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameRange(gap))
+        val focusOnly = frames(frame(1, false).copy(focused = true), frame(2, false))
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameRange(focusOnly))
+    }
+
+    @Test fun rangeSelectionTransitionRequiresExactRangeAndStableInventory() {
+        val before = frames(frame(1, true), frame(2, false), frame(3, false), frame(4, false))
+        val after = frames(frame(1, false), frame(2, true), frame(3, true), frame(4, true))
+        assertTrue(FlipaClipTimelineStateMatcher.rangeSelectionTransition(before, after, 2, 4))
+        assertFalse(FlipaClipTimelineStateMatcher.rangeSelectionTransition(before, after, 1, 3))
+        val changedInventory = frames(
+            frame(1, false), frame(2, true), frame(3, true), frame(4, true), frame(5, false)
+        )
+        assertFalse(FlipaClipTimelineStateMatcher.rangeSelectionTransition(before, changedInventory, 2, 4))
+    }
+
+    @Test fun selectedFrameRangeRejectsStaleTruncatedAndForeignEvidence() {
+        val selected = frames(frame(1, true), frame(2, true))
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameRange(
+            selected.copy(capturedAtEpochMs = 1L)
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameRange(
+            selected.copy(truncated = true)
+        ))
+        val foreign = frames(frame(1, true).copy(packageName = "other.package"))
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameRange(foreign))
+        assertTrue(FlipaClipTimelineStateMatcher.selectedFrameIndices(foreign).isEmpty())
+    }
+
 }

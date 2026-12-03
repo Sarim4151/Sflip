@@ -5,7 +5,7 @@
 **Archive size:** 159,581,374 bytes (152.2 MiB)  
 **Archive integrity:** ZIP CRC check passed; 17 entries; 160,864,631 uncompressed bytes.  
 **Reviewed:** 16 PNG screenshots and one MP4 recording.  
-**Important version caveat:** FlipaClip 5.0.3 is the target version identified by the project/user context. The visible screenshots/video show the editor modes labelled **Studio** and **Classic**, but do not independently expose an app-version screen or package version. Do not treat the media alone as proof of the installed version.
+**Important version caveat:** FlipaClip 5.0.3 is the target version identified by the project/user context. The visible screenshots/video show the editor modes labelled **Studio** and **Classic**, but do not independently expose an app-version screen or package version. The top layout-switcher label names the destination layout: a visible **Classic** label means Studio is currently active, and a visible **Studio** label means Classic is currently active. Do not treat the media alone as proof of the installed version.
 
 ## 1. Media inventory
 
@@ -30,18 +30,19 @@ Confidence refers to how clearly the control/state is visible in the supplied me
 | Numeric color controls | Screenshot 193803 | Value view exposes H/S/V, R/G/B, and alpha-style controls; exact color values are visible in the screenshot but are not treated as required automation targets. | High |
 | Lasso selection | Video 01:03–01:06 | Lasso tool draws a dashed selection boundary around canvas content. A subsequent selection box is shown. | High |
 | Transform action buttons | Video 01:06–01:09 | With a selection active, bottom actions include Flip X, Flip Y, and Delete. | High |
-| Transform handles | Video 01:06 | Selection rectangle and at least one visible handle/control point appear. The media does not demonstrate a complete calibrated move/resize/rotate gesture sequence. | Medium |
+| Transform handles | Video 01:04–01:10 | The pink selection rectangle shows eight resize handles, a center pivot, a top ellipsis control, and a circular-arrow rotation handle below the box. The recording shows the selection being moved across the canvas, but does not isolate a resize or rotate gesture. | High for overlay; medium for move; not evidenced for resize/rotate |
 | Fill/Bucket | Video 01:18–01:21; screenshot 193727 | Fill tool is selected; side panel shows Threshold and Color. The canvas background subsequently appears filled with a dark magenta color. The temporal sequence is consistent with a fill operation, but the exact tap target and threshold value are not documented. | High for controls; medium for causal interpretation |
 | Text tool | Video 01:21–01:30; screenshots 193731, 193743 | Text tool is selectable; side panel includes Add, Font, Size, and Color. A secondary text-related panel appears in screenshot 193743. No completed text insertion is demonstrated. | High for controls; low for text creation workflow |
 | Blur tool | Video 01:33–01:36 | Blur tool is selected and a side panel displays Brush, Size, Blur, and Ruler. | High |
-| Classic timeline | Video 01:33–01:45; screenshots 193820, 193844, 223606 | Classic mode displays transport controls, time readout, numbered frame columns, layer rows, and a separate Audio row/track. Timeline can be expanded to show more rows and columns. | High |
-| Frame context menu | Video 01:45–01:48 | A timeline/frame context menu visibly includes Set duration, Add frame, and Set as Background. | High |
+| Studio timeline | Video 01:33–02:54; screenshots 193820, 193844, 223606 | Expanded Studio timeline displays transport controls, time readout, numbered frame columns, multiple layer rows, and a separate Audio row/track. The timeline can be expanded to show more rows and columns. | High |
+| Frame context menu | Video 02:05–02:08 | A Studio timeline frame context menu visibly includes Set duration, Add frame, and Set as thumbnail. | High |
 | Multiple layers | Video 01:45–02:54; screenshots 193844, 193920, 223606 | Layer rows are visible, including labels such as Layer, Layer 2, Layer 3, and Audio. Layer visibility/selection controls appear beside rows. | High |
 | Layer properties | Video 02:27–02:33; screenshot 223638 | Layer properties panel exposes Rename, Lock, Guide layer, Blend mode, Opacity, Alpha lock, and Clipping mask. The shown blend mode is Multiply and opacity is 100% in this capture. | High |
 | Pixel/Glow effects | Video 02:27–02:33; screenshot 223650 | Effects panel shows Pixel effect (1 px in the capture), Glow effect toggle, Size, Hardness, and Alpha controls. | High |
 | Import/media menu | Screenshot 193852 | Import sheet lists Photos/Images, Videos, Photo camera, Video camera, and File. | High |
 | Audio affordance | Video 00:00 and timeline at 01:33 onward; screenshots 193704, 223606 | Add audio is available in the editor bottom toolbar and an Audio track/row is shown in the expanded timeline. No specific audio import/playback sequence is demonstrated. | High for affordance; low for workflow |
 | Frame/cel strip | Video 02:12–02:24; screenshot 223606 | Numbered columns 1–4 and multiple layer rows are visible; cel thumbnails/blank checkerboard cells and a Loop label appear. | High |
+| Group/range toolbar | Video 02:25–02:35; screenshot 223606 | A selected frame/group strip shows Copy, Paste, Image/Video, Split, Ungroup, and Select actions. The controls are visible, but the exact hold-to-select gesture is not fully demonstrated. | High for controls; not evidenced for gesture |
 | Exposure extension | Not demonstrated | No clear timeline-edge drag that extends a cel's exposure span, followed by verification of the resulting span, is present. | Not evidenced |
 | Hold-to-select / range selection | Not demonstrated clearly | No reliable demonstration of hold-to-select across layers or hold-and-swipe range selection is present. | Not evidenced |
 | Duplicate cel / copy-paste cel | Not demonstrated as a verified workflow | Copy/Paste toolbar items are visible in some states, but no source/destination cel sequence with verified cel identity is established. | Not evidenced |
@@ -49,9 +50,10 @@ Confidence refers to how clearly the control/state is visible in the supplied me
 
 ## 3. Timeline observations
 
-1. The editor can present a compact frame strip and an expanded Classic timeline.
-2. Expanded timeline evidence shows numbered frame columns and separate rows for multiple layers plus Audio.
-3. The frame context menu exposes **Set duration**, **Add frame**, and **Set as Background**.
+1. The editor can present a compact Classic mini timeline and an expanded Studio timeline. The top layout-switcher label is the destination layout, not the active layout.
+2. Expanded Studio timeline evidence shows numbered frame columns and separate rows for multiple layers plus Audio.
+3. The frame context menu exposes **Set duration**, **Add frame**, and **Set as thumbnail**.
+4. The selected-frame toolbar exposes **Split**, **Ungroup**, and **Select**; a grouped strip is visible with a Loop label.
 4. The layer properties sheet is a separate panel and contains stateful toggles/sliders; automation must re-read the visible state after opening it rather than assume a default.
 5. The supplied media does **not** prove exposure-span extension, cel duplication into a selected destination, range selection, or correct cel identity after paste.
 6. A Loop label is visible on a cel strip. The media does not explain its semantics or demonstrate a loop-setting workflow.
@@ -63,7 +65,7 @@ Confidence refers to how clearly the control/state is visible in the supplied me
 - Extend the UI catalog with the visible top-toolbar tool family and side-panel labels: Brush, Eraser, Lasso, Fill/Bucket, Text, Blur, Size, Color, Fade, Alpha, Ruler, Threshold, Font, and Add.
 - Model Studio/Classic as distinct editor modes. Require a fresh mode/layout snapshot before resolving controls.
 - Add state matchers for the Classic timeline, numbered frame headers, layer rows, Audio row, frame context menu, and layer-properties panel.
-- Add read-only recognition for the visible frame menu labels: Set duration, Add frame, Set as Background.
+- Add read-only recognition for the visible Studio timeline labels: Set duration, Add frame, Set as thumbnail, Group, Ungroup, Split, and Select.
 - Add matchers for the lasso action row: Flip X, Flip Y, Delete.
 - Add layer-property recognition for Rename, Lock, Guide layer, Blend mode, Opacity, Alpha lock, and Clipping mask.
 - Add effect-panel recognition for Pixel effect and Glow effect with Size, Hardness, and Alpha.
@@ -74,7 +76,7 @@ Confidence refers to how clearly the control/state is visible in the supplied me
 - Do not infer tap coordinates, drag coordinates, long-press duration, or gesture paths from these screenshots.
 - Do not infer the actual semantics or resulting duration of Set duration without a before/after recording.
 - Do not implement cel duplication or exposure extension as successful until source/destination identity and post-action timeline state can be independently verified.
-- Do not claim move/resize/rotate support from the selection rectangle alone.
+- Do not claim general move/resize/rotate support from one recorded selection movement; resize and rotate gestures are not demonstrated separately.
 - Do not treat a visible pixel change as proof that the correct layer/cel was modified.
 - Do not treat a selected toolbar icon as proof that the tool action succeeded.
 
@@ -83,7 +85,7 @@ Confidence refers to how clearly the control/state is visible in the supplied me
 1. **Exposure extension:** show one cel, its frame span, dragging its edge, and the resulting span after release.
 2. **Cel duplication:** show selected source cel, copy action, destination layer/frame selection, paste, and resulting thumbnail/cel identity.
 3. **Range selection:** show the exact hold and swipe gesture and the selected range across layers.
-4. **Transform:** show move, resize, and rotate separately, with the selection box and resulting artwork after each.
+4. **Transform:** show repeatable move operations in more than one direction, plus resize and rotate separately, with the selection box and resulting artwork after each.
 5. **Set duration:** show opening the menu, choosing a duration, and the resulting timing/readout.
 6. **Audio:** show importing an audio file and the resulting audio track.
 7. **Text:** show Add, text entry, confirmation, and the resulting editable text object.

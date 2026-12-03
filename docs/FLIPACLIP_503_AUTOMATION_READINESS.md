@@ -7,6 +7,7 @@ This document separates source-level automation paths from device-verified behav
 The Android accessibility runner contains guarded paths for:
 
 - Fresh FlipaClip Studio snapshot checks and editor-mode detection.
+- Screenshot-derived lasso overlay recognition: Flip X/Flip Y/Delete require the pink selection rectangle and both floating selection controls before dispatch; Flip X/Flip Y also require the overlay to remain visible after the action.
 - Layer-count setup through Classic mode, Studio layer selection, and selected-layer verification.
 - Frame navigation and cel selection when unique, fresh timeline controls are exposed.
 - Brush, eraser, smudge, blur, lasso, and bucket tool selection checks.
@@ -21,7 +22,7 @@ These are implemented source paths, not physical-device validation. A dispatched
 
 The workflow planner can describe `DuplicateCel`, `ExtendExposure`, and `VerifyCelExposure`, but these operations are not yet wired into the live runner.
 
-The current runner must not treat these planner operations as completed:
+The current frame compiler now provides a visual-equivalent fallback: duplicate and held cels replay the same stroke/fill artwork into each target frame. This keeps the visible animation moving through the frame-by-frame runner, but it does **not** create a native linked cel or stretched exposure in FlipaClip. The current runner must not treat the native planner operations as completed:
 
 - **Duplicate a cel into a selected destination:** requires a proven source/destination and active-layer sequence, plus a verified paste result.
 - **Extend exposure:** requires a timeline-edge drag using a uniquely identified cel boundary, followed by independent verification of the resulting exposure span.
@@ -31,9 +32,13 @@ FlipaClip's current Knowledge Base describes the Studio timeline as supporting h
 
 ## Transform operations
 
-The current transform matcher only recognizes exact accessible actions for horizontal flip, vertical flip, and delete-selection. It does not implement move, resize, or rotate handle gestures.
+The current transform matcher recognizes exact accessible actions for horizontal flip, vertical flip, and delete-selection, and now also requires screenshot evidence of the lasso transform overlay. The supplied recording shows one selection-movement sequence, but there is no calibrated move executor yet; resize and rotate gestures are not demonstrated separately and remain unimplemented.
 
 The Lasso/Transform workflow in FlipaClip uses a selection box with drag handles for moving, resizing, and rotating. These need a live screen recording or screenshots from the target device before safe automation can be calibrated.
+
+## Additional controls visible in the supplied device evidence
+
+The expanded Studio timeline recording shows **Set duration**, **Add frame**, **Set as thumbnail**, and selected-frame actions **Group**, **Ungroup**, **Split**, and **Select**. The screenshots show a separate **Audio** row and the **Add audio** toolbar entry point. Layer settings are visible in both layouts and include Rename, Lock, Guide layer, Blend mode, Opacity, Alpha lock, Clipping mask, Pixel effect, and Glow effect. These are evidence-backed control labels, not proof that every setting has a live executor. The Add audio/file-picker and audio-clip editing workflow remain unimplemented.
 
 ## Required device evidence before closing the remaining work
 

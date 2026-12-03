@@ -118,23 +118,56 @@ class FlipaClipEditorLayoutProfileTest {
     }
 
 
-    @Test fun resolvesClassicFrameContextMenuItemsOnlyByExactLabels() {
-        val classic = FlipaClipEditorLayoutProfile.forMode("Classic")
+    @Test fun resolvesStudioTimelineContextMenuAndGroupActionsByExactLabels() {
         val studio = FlipaClipEditorLayoutProfile.forMode("Studio")
-
-        assertNotNull(classic.resolve(FlipaClipControlRole.SET_FRAME_DURATION, snapshot(control("Set duration"))))
+        val classic = FlipaClipEditorLayoutProfile.forMode("Classic")
+        val cases = listOf(
+            FlipaClipControlRole.SET_FRAME_DURATION to "Set duration",
+            FlipaClipControlRole.SET_AS_THUMBNAIL to "Set as thumbnail",
+            FlipaClipControlRole.GROUP_FRAMES to "Group",
+            FlipaClipControlRole.UNGROUP_FRAMES to "Ungroup",
+            FlipaClipControlRole.SPLIT_FRAMES to "Split",
+            FlipaClipControlRole.SELECT_FRAMES to "Select"
+        )
+        for ((role, label) in cases) {
+            assertNotNull(studio.resolve(role, snapshot(control(label))))
+            assertNull(studio.resolve(role, snapshot(control("$label settings"))))
+            assertNull(classic.resolve(role, snapshot(control(label))))
+        }
+        assertNotNull(studio.resolve(FlipaClipControlRole.ADD_FRAME, snapshot(control("Add frame"))))
         assertNotNull(classic.resolve(FlipaClipControlRole.SET_AS_BACKGROUND, snapshot(control("Set as Background"))))
-        assertNotNull(classic.resolve(FlipaClipControlRole.ADD_FRAME, snapshot(control("Add frame"))))
-
-        assertNull(classic.resolve(FlipaClipControlRole.SET_FRAME_DURATION, snapshot(control("Set duration settings"))))
-        assertNull(classic.resolve(FlipaClipControlRole.SET_AS_BACKGROUND, snapshot(control("Background"))))
-        assertNull(studio.resolve(FlipaClipControlRole.SET_FRAME_DURATION, snapshot(control("Set duration"))))
         assertNull(studio.resolve(FlipaClipControlRole.SET_AS_BACKGROUND, snapshot(control("Set as Background"))))
-        assertNull(classic.resolve(
-            FlipaClipControlRole.SET_FRAME_DURATION,
-            snapshot(control("Set duration"), control("Set duration", 90))
-        ))
     }
 
+    @Test fun layerSettingsAndAddAudioResolveInBothLayouts() {
+        val cases = listOf(
+            FlipaClipControlRole.ADD_LAYER to "Add layer",
+            FlipaClipControlRole.LAYER_RENAME to "Rename",
+            FlipaClipControlRole.LAYER_LOCK to "Lock",
+            FlipaClipControlRole.GUIDE_LAYER to "Guide layer",
+            FlipaClipControlRole.BLEND_MODE to "Blend mode",
+            FlipaClipControlRole.OPACITY to "Opacity",
+            FlipaClipControlRole.ALPHA_LOCK to "Alpha lock",
+            FlipaClipControlRole.CLIPPING_MASK to "Clipping mask",
+            FlipaClipControlRole.PIXEL_EFFECT to "Pixel effect",
+            FlipaClipControlRole.GLOW_EFFECT to "Glow effect",
+            FlipaClipControlRole.ADD_AUDIO to "Add audio"
+        )
+        for (mode in listOf("Classic", "Studio")) {
+            val profile = FlipaClipEditorLayoutProfile.forMode(mode)
+            for ((role, label) in cases) {
+                assertNotNull("$mode should resolve $label", profile.resolve(role, snapshot(control(label))))
+            }
+        }
+    }
+
+    @Test fun audioTrackIsStudioTimelineOnlyAndUsesAnExactLabel() {
+        val studio = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val classic = FlipaClipEditorLayoutProfile.forMode("Classic")
+        val audio = control("Audio").copy(kind = FlipaClipControlKind.AUDIO_TRACK)
+        assertNotNull(studio.resolve(FlipaClipControlRole.AUDIO_TRACK, snapshot(audio)))
+        assertNull(classic.resolve(FlipaClipControlRole.AUDIO_TRACK, snapshot(audio)))
+        assertNull(studio.resolve(FlipaClipControlRole.AUDIO_TRACK, snapshot(control("Audio Track Settings"))))
+    }
 
 }
