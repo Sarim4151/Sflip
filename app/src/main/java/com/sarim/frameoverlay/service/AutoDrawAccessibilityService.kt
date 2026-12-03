@@ -765,7 +765,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 executeStep(steps, index + 1, targets, config, onProgress, onFinished)
             }
             is DrawStep.SwitchEditorMode -> {
-                switchEditorMode(step.destination) { switched ->
+                switchEditorMode(step.destination, isCurrent = { isCurrentDrawingRun(onFinished) }) { switched ->
+                    if (!isCurrentDrawingRun(onFinished)) return@switchEditorMode
                     if (switched) {
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     } else {
@@ -775,7 +776,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.EnsureLayerCount -> {
-                ensureLayerCountLive(step.requiredCount) { ensured ->
+                ensureLayerCountLive(step.requiredCount, isCurrent = { isCurrentDrawingRun(onFinished) }) { ensured ->
+                    if (!isCurrentDrawingRun(onFinished)) return@ensureLayerCountLive
                     if (ensured) {
                         activeLayer = null
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
@@ -787,7 +789,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }
             is DrawStep.SwitchLayer -> {
                 val layerIndex = step.layerIndex
-                selectStudioLayerLive(layerIndex) { selected ->
+                selectStudioLayerLive(layerIndex, isCurrent = { isCurrentDrawingRun(onFinished) }) { selected ->
+                    if (!isCurrentDrawingRun(onFinished)) return@selectStudioLayerLive
                     if (selected) {
                         activeLayer = step.layerIndex
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
@@ -1092,19 +1095,22 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }, 130L)
             }
             is DrawStep.SetBrushProperty -> {
-                setBrushPropertyLive(step.property, step.value, config.toolSwitchDelayMs) { applied ->
+                setBrushPropertyLive(step.property, step.value, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { applied ->
+                    if (!isCurrentDrawingRun(onFinished)) return@setBrushPropertyLive
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     else { isCancelled = true; finishDrawing(onFinished) }
                 }
             }
             is DrawStep.SetBucketThreshold -> {
-                setBucketThresholdLive(step.percent, config.toolSwitchDelayMs) { applied ->
+                setBucketThresholdLive(step.percent, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { applied ->
+                    if (!isCurrentDrawingRun(onFinished)) return@setBucketThresholdLive
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     else { isCancelled = true; finishDrawing(onFinished) }
                 }
             }
             is DrawStep.ApplyTransformAction -> {
-                applyTransformActionLive(step.action, targets.canvasRect, config.toolSwitchDelayMs) { applied ->
+                applyTransformActionLive(step.action, targets.canvasRect, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { applied ->
+                    if (!isCurrentDrawingRun(onFinished)) return@applyTransformActionLive
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     else {
                         latestExecutionFailureReason =
@@ -1121,7 +1127,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     isCancelled = true
                     finishDrawing(onFinished)
                 } else {
-                    selectColorLive(step.role, config.toolSwitchDelayMs) { selected ->
+                    selectColorLive(step.role, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { selected ->
+                        if (!isCurrentDrawingRun(onFinished)) return@selectColorLive
                         if (selected) {
                             activeColor = step.role
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
@@ -1227,7 +1234,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                         if (stroke.tool == FlipaClipTool.LASSO) {
                                             if (verification != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
                                                 continueAfterStroke(FlipaClipPostDrawVisualVerificationState.UNAVAILABLE, "Lasso gesture completed, but no visible selection boundary change was detected.")
-                                            } else verifyLassoSelectionLive(config.toolSwitchDelayMs) { selected ->
+                                            } else verifyLassoSelectionLive(config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { selected ->
+                                                if (!isCurrentDrawingRun(onFinished)) return@verifyLassoSelectionLive
                                                 if (selected) continueAfterStroke(FlipaClipPostDrawVisualVerificationState.VERIFIED,
                                                     "Closed Lasso path changed the canvas selection boundary; Transform was selected and exact Flip Horizontal, Flip Vertical, and Delete Selection actions were exposed.")
                                                 else continueAfterStroke(FlipaClipPostDrawVisualVerificationState.UNAVAILABLE,
@@ -1537,7 +1545,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         return click in descriptor.actionIds && performDetectedAction(descriptor.key, click)
     }
 
-    private fun switchEditorMode(destination: String, onResult: (Boolean) -> Unit) {
+    private fun switchEditorMode(destination: String, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) return
         if (destination !in setOf("Classic", "Studio")) { onResult(false); return }
         if (detectCurrentEditorMode() == destination) { onResult(true); return }
         val snapshot = refreshUiCatalog()
@@ -1553,7 +1562,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 selector.key, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
             )) { onResult(false); return }
         // Wait for FlipaClip's mode transition and a fresh screenshot/OCR observation.
-        handler.postDelayed({ onResult(detectCurrentEditorMode() == destination) }, 1_250L)
+        handler.postDelayed({ if (isCurrent()) onResult(detectCurrentEditorMode() == destination) }, 1_250L)
     }
 
     /**
@@ -1561,7 +1570,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
      * Premium permits unlimited layers; every addition is still verified from a
      * fresh, contiguous accessibility inventory before the next action.
      */
-    private fun ensureLayerCountLive(requiredCount: Int, onResult: (Boolean) -> Unit) {
+    private fun ensureLayerCountLive(requiredCount: Int, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) return
         if (requiredCount < 1 || detectCurrentEditorMode() != "Classic") {
             onResult(false)
             return
@@ -1571,11 +1581,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
 
         fun closePanelAndVerify() {
+            if (!isCurrent()) return
             if (!clickLiveRole("Classic", FlipaClipControlRole.LAYER_PANEL)) {
                 onResult(false)
                 return
             }
             handler.postDelayed({
+                if (!isCurrent()) return@postDelayed
                 val closed = refreshUiCatalog()
                 val panelDismissed = FlipaClipUiSnapshotGuard.isFreshFlipaClip(closed) &&
                     profile.resolve(FlipaClipControlRole.ADD_LAYER, closed) == null &&
@@ -1585,6 +1597,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
 
         fun ensureIndex(index: Int) {
+            if (!isCurrent()) return
             val snapshot = refreshUiCatalog()
             if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
                 onResult(false)
@@ -1622,6 +1635,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }
 
         fun openPanelIfNeeded() {
+            if (!isCurrent()) return
             val snapshot = refreshUiCatalog()
             if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) {
                 onResult(false)
@@ -1644,8 +1658,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     /** Applies a numeric Brush setting only inside the verified Brush options panel. */
     private fun setBrushPropertyLive(
         property: FlipaClipBrushPropertyMatcher.Property, requestedValue: Float,
-        delayMs: Long, onResult: (Boolean) -> Unit
+        delayMs: Long, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit
     ) {
+        if (!isCurrent()) return
         if (activeTool != FlipaClipTool.BRUSH || detectCurrentEditorMode() != "Studio") { onResult(false); return }
         val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
         val baseline = refreshUiCatalog()
@@ -1653,14 +1668,16 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val baselineBrush = profile.resolve(FlipaClipControlRole.BRUSH, baseline)?.descriptor
             ?: run { onResult(false); return }
         val progressAction = 0x01020001
-        fun fail() { isCancelled = true; onResult(false) }
+        fun fail() { if (!isCurrent()) return; isCancelled = true; onResult(false) }
         fun applyFromOpenPanel() {
+            if (!isCurrent()) return
             val before = refreshUiCatalog()
             val slider = FlipaClipBrushPropertyMatcher.findSlider(before, property)
             val value = slider?.let { FlipaClipBrushPropertyMatcher.validatedValue(it, requestedValue) }
             if (slider == null || value == null || progressAction !in slider.actionIds ||
                 !performBrushProgressAction(slider.key, property, value)) { fail(); return }
             handler.postDelayed({
+                if (!isCurrent()) return@postDelayed
                 val after = refreshUiCatalog()
                 if (!FlipaClipBrushPropertyMatcher.hasAppliedValue(before, after, property, value)) {
                     fail(); return@postDelayed
@@ -1686,13 +1703,15 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     /** Lasso is complete only after Transform exposes the exact selection actions. */
-    private fun verifyLassoSelectionLive(delayMs: Long, onResult: (Boolean) -> Unit) {
+    private fun verifyLassoSelectionLive(delayMs: Long, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) return
         val failure = verifyDrawingToolSelection(FlipaClipTool.LASSO)
         if (failure != null || !clickLiveRole("Studio", FlipaClipControlRole.TRANSFORM)) {
             latestExecutionFailureReason = failure ?: "Could not switch from Lasso to Transform after selection."
             onResult(false); return
         }
         handler.postDelayed({
+            if (!isCurrent()) return@postDelayed
             if (isCancelled || !isDrawingActive) { onResult(false); return@postDelayed }
             val after = refreshUiCatalog()
             val verified = detectCurrentEditorMode() == "Studio" &&
@@ -1713,8 +1732,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         action: FlipaClipTransformAction,
         canvasRect: RectF,
         delayMs: Long,
+        isCurrent: () -> Boolean,
         onResult: (Boolean) -> Unit
     ) {
+        if (!isCurrent()) return
         if (activeTool != FlipaClipTool.TRANSFORM || detectCurrentEditorMode() != "Studio") {
             onResult(false)
             return
@@ -1732,6 +1753,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
 
         captureStrokeVerificationImage { beforeImage ->
+            if (!isCurrent()) { beforeImage?.let { if (!it.isRecycled) it.recycle() }; return@captureStrokeVerificationImage }
             if (beforeImage == null || beforeImage.isRecycled) {
                 onResult(false)
                 return@captureStrokeVerificationImage
@@ -1749,7 +1771,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 return@captureStrokeVerificationImage
             }
             handler.postDelayed({
+                if (!isCurrent()) { releaseBefore(); return@postDelayed }
                 captureStrokeVerificationImage { afterImage ->
+                    if (!isCurrent()) { releaseBefore(); afterImage?.let { if (!it.isRecycled) it.recycle() }; return@captureStrokeVerificationImage }
                     val verification = try {
                         verifyVisibleCanvasChange(beforeImage, afterImage, canvasRect)
                     } catch (_: RuntimeException) {
@@ -1782,8 +1806,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private fun setBucketThresholdLive(
         requestedPercent: Float,
         delayMs: Long,
+        isCurrent: () -> Boolean,
         onResult: (Boolean) -> Unit
     ) {
+        if (!isCurrent()) return
         if (activeTool != FlipaClipTool.BUCKET || !requestedPercent.isFinite() ||
             requestedPercent !in 0f..100f || detectCurrentEditorMode() != "Studio"
         ) { onResult(false); return }
@@ -1792,9 +1818,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline)) { onResult(false); return }
         val baselineBucket = profile.resolve(FlipaClipControlRole.FILL, baseline)?.descriptor
             ?: run { onResult(false); return }
-        fun fail() { isCancelled = true; onResult(false) }
+        fun fail() { if (!isCurrent()) return; isCancelled = true; onResult(false) }
 
         fun applyFromOpenPanel() {
+            if (!isCurrent()) return
             val before = refreshUiCatalog()
             val slider = FlipaClipBucketThresholdMatcher.findNumericSlider(before)
             val value = slider?.let { FlipaClipBucketThresholdMatcher.validatedPercent(it, requestedPercent) }
@@ -1802,6 +1829,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 !performBucketThresholdProgressAction(slider.key, value)
             ) { fail(); return }
             handler.postDelayed({
+                if (!isCurrent()) return@postDelayed
                 val after = refreshUiCatalog()
                 if (!FlipaClipBucketThresholdMatcher.hasAppliedPercent(before, after, requestedPercent)) {
                     fail(); return@postDelayed
@@ -1858,7 +1886,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
      * -> observe automatic dismissal or close via the semantic Color control ->
      * verify the original Color and Brush controls have returned.
      */
-    private fun selectColorLive(role: ColorRole, delayMs: Long, onResult: (Boolean) -> Unit) {
+    private fun selectColorLive(role: ColorRole, delayMs: Long, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) return
         if (detectCurrentEditorMode() != "Studio") { onResult(false); return }
         val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
         val baseline = refreshUiCatalog()
@@ -1874,6 +1903,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             onResult(false); return
         }
         handler.postDelayed({
+                if (!isCurrent()) return@postDelayed
             val opened = refreshUiCatalog()
             if (!FlipaClipColorPickerStateMatcher.hasOpenPickerEvidence(opened)) {
                 onResult(false); return@postDelayed
@@ -1908,7 +1938,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         }, delayMs.coerceAtLeast(180L))
     }
 
-    private fun selectStudioLayerLive(layerIndex: Int, onResult: (Boolean) -> Unit) {
+    private fun selectStudioLayerLive(layerIndex: Int, isCurrent: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (!isCurrent()) return
         if (detectCurrentEditorMode() != "Studio") { onResult(false); return }
         val snapshot = refreshUiCatalog()
         if (snapshot.packageName != FLIPACLIP_PACKAGE || snapshot.truncated) { onResult(false); return }
@@ -1918,6 +1949,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
         if (click !in row.actionIds || !performDetectedAction(row.key, click)) { onResult(false); return }
         handler.postDelayed({
+            if (!isCurrent()) return@postDelayed
             val after = refreshUiCatalog()
             val selected = FlipaClipLayerRowMatcher.hasOnlySelectedLayer(after, layerIndex) &&
                 detectCurrentEditorMode() == "Studio"
