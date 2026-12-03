@@ -76,7 +76,7 @@ object FlipaClipTimelineStateMatcher {
         after: FlipaClipUiSnapshot,
         expectedRange: IntRange
     ): Boolean {
-        if (expectedRange.first <= 0 || expectedRange.isEmpty() ||
+        if (expectedRange.first <= 0 || expectedRange.isEmpty() || expectedRange.first == expectedRange.last ||
             !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
             !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) ||
             !hasUniqueFrameInventory(before) || !hasUniqueFrameInventory(after)

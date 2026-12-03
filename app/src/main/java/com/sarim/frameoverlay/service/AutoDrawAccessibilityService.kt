@@ -460,6 +460,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val before = refreshUiCatalog()
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
         val selectedRange = FlipaClipTimelineStateMatcher.selectedFrameRange(before) ?: return false
+        if (selectedRange.first == selectedRange.last) return false
         val control = FlipaClipEditorLayoutProfile.forMode("Studio")
             .resolve(role, before)?.descriptor ?: return false
         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK

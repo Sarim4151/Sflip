@@ -49,6 +49,14 @@ class FlipaClipTimelineStateMatcherTest {
         assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
             selectedRange, changedRange.copy(truncated = true), 1..2
         ))
+        val singleFrame = frames(frame(1, true), frame(2, false))
+        val changedSingleFrame = frames(frame(1, true), frame(2, false).copy(
+            resourceId = "timeline_frame_2_changed",
+            hierarchyPath = "window[0]/timeline/frame[2]/changed"
+        ))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+            singleFrame, changedSingleFrame, 1..1
+        ))
     }
 
     @Test fun detectsSelectedFrameTransition() {
