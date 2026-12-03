@@ -313,6 +313,37 @@ class FlipaClipTimelineStateMatcherTest {
         )
     }
 
+
+    @Test fun frameRangeGesturePlannerUsesSelectedBoundaryAndOrderedSameRowBounds() {
+        val valid = frames(frame(1, false), frame(2, true), frame(3, false), frame(4, false))
+        val plan = FlipaClipFrameRangeGesturePlanner.create(valid, 2, 4)
+        assertNotNull(plan)
+        assertEquals(2, plan!!.anchorFrame)
+        assertEquals(4, plan.targetFrame)
+        assertTrue(plan.targetX > plan.anchorX)
+
+        val reverseAnchor = frames(frame(1, false), frame(2, false), frame(3, false), frame(4, true))
+        val reverse = FlipaClipFrameRangeGesturePlanner.create(reverseAnchor, 2, 4)
+        assertNotNull(reverse)
+        assertEquals(4, reverse!!.anchorFrame)
+        assertEquals(2, reverse.targetFrame)
+    }
+
+    @Test fun frameRangeGesturePlannerRejectsNonBoundarySelectionMissingFramesAndAmbiguousRows() {
+        val middleSelected = frames(frame(1, false), frame(2, false), frame(3, true), frame(4, false))
+        assertNull(FlipaClipFrameRangeGesturePlanner.create(middleSelected, 2, 4))
+
+        val missing = frames(frame(1, false), frame(2, true), frame(4, false))
+        assertNull(FlipaClipFrameRangeGesturePlanner.create(missing, 2, 4))
+
+        val differentRows = frames(
+            frame(1, false), frame(2, true),
+            frame(3, false).copy(bounds = IntRect(100, 100, 140, 140)),
+            frame(4, false).copy(bounds = IntRect(150, 100, 190, 140))
+        )
+        assertNull(FlipaClipFrameRangeGesturePlanner.create(differentRows, 2, 4))
+    }
+
     @Test fun selectedFrameRangeRequiresAContiguousExplicitSelection() {
         val contiguous = frames(
             frame(1, false), frame(2, true), frame(3, true), frame(4, true), frame(5, false)

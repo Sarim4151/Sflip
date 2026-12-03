@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.util.DisplayMetrics
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.ViewConfiguration
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.BackgroundMode
 import com.sarim.frameoverlay.model.ColorRole
@@ -365,6 +366,76 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val descriptor = snapshot.controls.filter { it.key == controlKey }.singleOrNull() ?: return false
         if (!descriptor.enabled || actionId !in descriptor.actionIds) return false
         return performLiveAccessibilityAction(descriptor, actionId)
+    }
+
+
+    /**
+     * Selects a contiguous timeline frame range using FlipaClip's documented
+     * long-press-and-swipe interaction. Coordinates come only from a fresh,
+     * unique frame inventory; success requires a verified post-gesture selection.
+     */
+    fun selectFrameRange(
+        startFrame: Int,
+        endFrame: Int,
+        onResult: (Boolean) -> Unit
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isDrawingActive) return false
+        val before = refreshUiCatalog()
+        val plan = FlipaClipFrameRangeGesturePlanner.create(before, startFrame, endFrame) ?: return false
+        val holdPath = Path().apply { moveTo(plan.anchorX.toFloat(), plan.anchorY.toFloat()) }
+        val holdDuration = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(1L)
+        val hold = try {
+            GestureDescription.StrokeDescription(holdPath, 0L, holdDuration, true)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val dragPath = Path().apply {
+            moveTo(plan.anchorX.toFloat(), plan.anchorY.toFloat())
+            lineTo(plan.targetX.toFloat(), plan.targetY.toFloat())
+        }
+        val continuation = try {
+            hold.continueStroke(dragPath, 0L, 300L, false)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val holdGesture = GestureDescription.Builder().addStroke(hold).build()
+        val dragGesture = GestureDescription.Builder().addStroke(continuation).build()
+        val accepted = try {
+            dispatchGesture(holdGesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    if (isDrawingActive) {
+                        onResult(false)
+                        return
+                    }
+                    val dragAccepted = try {
+                        dispatchGesture(dragGesture, object : GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                handler.postDelayed({
+                                    val after = refreshUiCatalog()
+                                    onResult(FlipaClipTimelineStateMatcher.rangeSelectionTransition(
+                                        before, after, startFrame, endFrame
+                                    ))
+                                }, 180L)
+                            }
+
+                            override fun onCancelled(gestureDescription: GestureDescription?) {
+                                onResult(false)
+                            }
+                        }, null)
+                    } catch (_: RuntimeException) {
+                        false
+                    }
+                    if (!dragAccepted) onResult(false)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    onResult(false)
+                }
+            }, null)
+        } catch (_: RuntimeException) {
+            false
+        }
+        return accepted
     }
 
     /**
