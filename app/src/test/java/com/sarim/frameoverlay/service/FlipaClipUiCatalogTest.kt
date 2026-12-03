@@ -396,6 +396,40 @@ class FlipaClipUiCatalogTest {
         ))
     }
 
+    @Test
+    fun moreToolsMenuStateRequiresExplicitToggleState() {
+        val toggle = control("more-tools", "More Tools", true, true)
+        val closed = toggle.copy(checkable = true, checked = false)
+        val open = toggle.copy(checkable = true, checked = true)
+        fun snapshot(node: FlipaClipControlDescriptor, at: Long = System.currentTimeMillis()) =
+            FlipaClipUiSnapshot(at, "com.vblast.flipaclip", listOf(node), 1, false)
+
+        assertEquals(FlipaClipMoreToolsMenuState.CLOSED,
+            FlipaClipMoreToolsMatcher.menuState(snapshot(closed)))
+        assertEquals(FlipaClipMoreToolsMenuState.OPEN,
+            FlipaClipMoreToolsMatcher.menuState(snapshot(open)))
+        assertEquals(FlipaClipMoreToolsMenuState.UNKNOWN,
+            FlipaClipMoreToolsMatcher.menuState(snapshot(toggle)))
+        assertEquals(FlipaClipMoreToolsMenuState.UNKNOWN,
+            FlipaClipMoreToolsMatcher.menuState(snapshot(open).copy(truncated = true)))
+        assertEquals(FlipaClipMoreToolsMenuState.UNKNOWN,
+            FlipaClipMoreToolsMatcher.menuState(snapshot(open).copy(packageName = "other.package")))
+        assertEquals(FlipaClipMoreToolsMenuState.UNKNOWN,
+            FlipaClipMoreToolsMatcher.menuState(snapshot(open, System.currentTimeMillis() - 2_001L)))
+    }
+
+    @Test
+    fun moreToolsMenuStateRejectsAmbiguousToggleEvenWhenOneIsChecked() {
+        val first = control("more-tools-a", "More Tools", true, true)
+            .copy(checkable = true, checked = true)
+        val second = first.copy(key = "more-tools-b", bounds = IntRect(100, 20, 150, 70))
+        val snapshot = FlipaClipUiSnapshot(
+            System.currentTimeMillis(), "com.vblast.flipaclip", listOf(first, second), 2, false
+        )
+        assertEquals(FlipaClipMoreToolsMenuState.UNKNOWN,
+            FlipaClipMoreToolsMatcher.menuState(snapshot))
+    }
+
     private fun control(
         key: String,
         label: String,

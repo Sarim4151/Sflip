@@ -401,7 +401,31 @@ object FlipaClipPaletteColorMatcher {
  * Resolves More Tools actions only from the live accessibility snapshot.
  * Ambiguous matches are rejected instead of guessing a screen coordinate.
  */
+enum class FlipaClipMoreToolsMenuState { OPEN, CLOSED, UNKNOWN }
+
+/**
+ * Reports menu visibility only when the More Tools toggle exposes explicit state.
+ * A visible Smudge/Blur label alone is insufficient because it may also be a
+ * persistent toolbar control. Uncheckable toggles yield UNKNOWN, never CLOSED.
+ */
 object FlipaClipMoreToolsMatcher {
+    fun menuState(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipMoreToolsMenuState {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) {
+            return FlipaClipMoreToolsMenuState.UNKNOWN
+        }
+        val toggle = findToggle(snapshot, nowEpochMs, maxSnapshotAgeMs)
+            ?: return FlipaClipMoreToolsMenuState.UNKNOWN
+        return when {
+            toggle.selected || (toggle.checkable && toggle.checked) -> FlipaClipMoreToolsMenuState.OPEN
+            toggle.checkable -> FlipaClipMoreToolsMenuState.CLOSED
+            else -> FlipaClipMoreToolsMenuState.UNKNOWN
+        }
+    }
+
     fun findToolItem(
         snapshot: FlipaClipUiSnapshot,
         expectedLabel: String,

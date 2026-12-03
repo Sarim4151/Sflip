@@ -795,52 +795,68 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             FlipaClipControlRole.BLUR
                         }
                         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                        fun failSelection(reason: String) {
+                            latestExecutionFailureReason = reason
+                            isCancelled = true
+                            finishDrawing(onFinished)
+                        }
                         fun completeSelection() {
-                            val selected = FlipaClipToolSelectionMatcher.isSelected(
-                                refreshUiCatalog(), selectedRole
-                            )
-                            if (selected) {
+                            if (FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole)) {
                                 activeTool = step.tool
                                 executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                             } else {
-                                isCancelled = true
-                                finishDrawing(onFinished)
+                                failSelection("FlipaClip did not expose a verified selected state for " + expectedLabel + ".")
                             }
                         }
-                        val toggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
-                        if (toggle == null || !performDetectedAction(toggle.key, click)) {
-                            isCancelled = true
-                            finishDrawing(onFinished)
-                        } else handler.postDelayed({
-                            val item = FlipaClipMoreToolsMatcher.findToolItem(refreshUiCatalog(), expectedLabel)
+                        fun clickToolItemAfterMenuVerified() {
+                            val live = refreshUiCatalog()
+                            if (FlipaClipMoreToolsMatcher.menuState(live) != FlipaClipMoreToolsMenuState.OPEN) {
+                                failSelection("More Tools did not expose a positively verified open state.")
+                                return
+                            }
+                            val item = FlipaClipMoreToolsMatcher.findToolItem(live, expectedLabel)
                             if (item == null || !performDetectedAction(item.key, click)) {
-                                isCancelled = true
-                                finishDrawing(onFinished)
-                            } else handler.postDelayed({
-                                val menuStillVisible = FlipaClipMoreToolsMatcher.findToolItem(
-                                    refreshUiCatalog(), expectedLabel
-                                ) != null
-                                if (!menuStillVisible) {
-                                    completeSelection()
-                                } else {
-                                    val liveToggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
-                                    if (liveToggle == null || !performDetectedAction(liveToggle.key, click)) {
-                                        isCancelled = true
-                                        finishDrawing(onFinished)
-                                    } else handler.postDelayed({
-                                        val stillOpen = FlipaClipMoreToolsMatcher.findToolItem(
-                                            refreshUiCatalog(), expectedLabel
-                                        ) != null
-                                        if (stillOpen) {
-                                            isCancelled = true
-                                            finishDrawing(onFinished)
-                                        } else {
-                                            completeSelection()
-                                        }
-                                    }, config.toolSwitchDelayMs)
+                                failSelection("Could not uniquely resolve the live " + expectedLabel + " menu item.")
+                                return
+                            }
+                            handler.postDelayed({
+                                if (!FlipaClipToolSelectionMatcher.isSelected(refreshUiCatalog(), selectedRole)) {
+                                    failSelection("The " + expectedLabel + " action was dispatched but selection was not verified.")
+                                    return@postDelayed
+                                }
+                                val after = refreshUiCatalog()
+                                when (FlipaClipMoreToolsMatcher.menuState(after)) {
+                                    FlipaClipMoreToolsMenuState.OPEN -> {
+                                        // Close only when the toggle explicitly reports OPEN.
+                                        val liveToggle = FlipaClipMoreToolsMatcher.findToggle(after)
+                                        if (liveToggle == null || !performDetectedAction(liveToggle.key, click)) {
+                                            failSelection("The selected tool is verified, but the explicitly open More Tools menu could not be closed.")
+                                        } else handler.postDelayed({
+                                            val closed = FlipaClipMoreToolsMatcher.menuState(refreshUiCatalog()) ==
+                                                FlipaClipMoreToolsMenuState.CLOSED
+                                            if (closed) completeSelection()
+                                            else failSelection("More Tools closure was not verified.")
+                                        }, config.toolSwitchDelayMs)
+                                    }
+                                    FlipaClipMoreToolsMenuState.CLOSED,
+                                    FlipaClipMoreToolsMenuState.UNKNOWN -> completeSelection()
                                 }
                             }, config.toolSwitchDelayMs + 120L)
-                        }, config.toolSwitchDelayMs + 100L)
+                        }
+                        val initial = refreshUiCatalog()
+                        when (FlipaClipMoreToolsMatcher.menuState(initial)) {
+                            FlipaClipMoreToolsMenuState.OPEN -> clickToolItemAfterMenuVerified()
+                            FlipaClipMoreToolsMenuState.CLOSED -> {
+                                val toggle = FlipaClipMoreToolsMatcher.findToggle(initial)
+                                if (toggle == null || !performDetectedAction(toggle.key, click)) {
+                                    failSelection("Could not open the positively verified closed More Tools menu.")
+                                } else handler.postDelayed({
+                                    clickToolItemAfterMenuVerified()
+                                }, config.toolSwitchDelayMs + 100L)
+                            }
+                            FlipaClipMoreToolsMenuState.UNKNOWN ->
+                                failSelection("More Tools visibility is ambiguous; refusing to toggle it blindly.")
+                        }
                     }
                 }
             }
