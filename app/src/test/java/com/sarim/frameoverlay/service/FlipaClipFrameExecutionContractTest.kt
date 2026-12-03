@@ -161,4 +161,45 @@ class FlipaClipFrameExecutionContractTest {
             actionIds = emptyList(),
             actionLabels = emptyList()
         )
+    @Test
+    fun drawingToolGuardRequiresCachedIntentAndMatchingLiveSelection() {
+        val now = System.currentTimeMillis()
+        val brush = FlipaClipTool.BRUSH
+        val bucket = FlipaClipTool.BUCKET
+        val brushSnapshot = snapshot(now, 1, 1, selectedTool = "Brush")
+        val bucketSnapshot = snapshot(now, 1, 1, selectedTool = "Bucket")
+
+        assertNull(FlipaClipDrawingToolGuard.failureReason(
+            brush, brush, "Studio", brushSnapshot, now
+        ))
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            brush, bucket, "Studio", brushSnapshot, now
+        ))
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            brush, brush, "Classic", brushSnapshot, now
+        ))
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            brush, brush, "Studio", snapshot(now, 1, 1, selectedTool = "Eraser"), now
+        ))
+        assertNull(FlipaClipDrawingToolGuard.failureReason(
+            bucket, bucket, "Studio", bucketSnapshot, now
+        ))
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            bucket, brush, "Studio", bucketSnapshot, now
+        ))
+    }
+
+    @Test
+    fun drawingToolGuardRejectsStaleAndAmbiguousLiveSnapshots() {
+        val now = System.currentTimeMillis()
+        val brush = FlipaClipTool.BRUSH
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            brush, brush, "Studio", snapshot(now - 5_000L, 1, 1), now
+        ))
+        assertNotNull(FlipaClipDrawingToolGuard.failureReason(
+            brush, brush, "Studio",
+            snapshot(now, 1, 1).copy(truncated = true), now
+        ))
+    }
+
 }
