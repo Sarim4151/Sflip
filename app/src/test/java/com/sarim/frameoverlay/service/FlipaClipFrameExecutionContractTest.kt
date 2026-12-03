@@ -73,7 +73,8 @@ class FlipaClipFrameExecutionContractTest {
             Triple(FlipaClipTool.BRUSH, FlipaClipFrameActionType.STROKE, "Brush"),
             Triple(FlipaClipTool.ERASER, FlipaClipFrameActionType.ERASER_STROKE, "Eraser"),
             Triple(FlipaClipTool.SMUDGE, FlipaClipFrameActionType.SMUDGE_STROKE, "Smudge"),
-            Triple(FlipaClipTool.BLUR, FlipaClipFrameActionType.BLUR_STROKE, "Blur")
+            Triple(FlipaClipTool.BLUR, FlipaClipFrameActionType.BLUR_STROKE, "Blur"),
+            Triple(FlipaClipTool.LASSO, FlipaClipFrameActionType.LASSO_SELECTION, "Lasso")
         )
         cases.forEachIndexed { index, (tool, actionType, label) ->
             val contract = FlipaClipFrameExecutionContractFactory.forStroke(
@@ -221,7 +222,8 @@ class FlipaClipFrameExecutionContractTest {
         val supported = listOf(
             FlipaClipTool.ERASER to "Eraser",
             FlipaClipTool.SMUDGE to "Smudge",
-            FlipaClipTool.BLUR to "Blur"
+            FlipaClipTool.BLUR to "Blur",
+            FlipaClipTool.LASSO to "Lasso"
         )
         supported.forEach { (tool, label) ->
             assertNull(FlipaClipDrawingToolGuard.failureReason(

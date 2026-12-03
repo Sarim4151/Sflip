@@ -165,3 +165,23 @@ object FlipaClipStrokeTiming {
 
 private fun distance(a: FlipaClipStrokePoint, b: FlipaClipStrokePoint) =
     hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
+
+
+/** Validates a closed, non-degenerate normalized polygon before sending it to Lasso. */
+object FlipaClipLassoPathValidator {
+    private const val EPSILON = 0.0001f
+    fun isValidPolygon(points: List<FlipaClipStrokePoint>): Boolean {
+        if (points.size < 3 || points.any { !it.x.isFinite() || !it.y.isFinite() }) return false
+        val compact = ArrayList<FlipaClipStrokePoint>(points.size)
+        points.forEach { raw ->
+            val point = FlipaClipStrokePoint(raw.x.coerceIn(0f,1f), raw.y.coerceIn(0f,1f))
+            if (compact.lastOrNull()?.let { distance(it,point) > EPSILON } != false) compact += point
+        }
+        if (compact.size > 1 && distance(compact.first(),compact.last()) <= EPSILON) compact.removeAt(compact.lastIndex)
+        if (compact.distinct().size < 3) return false
+        var area=0.0
+        compact.indices.forEach { i -> val a=compact[i]; val b=compact[(i+1)%compact.size]; area += a.x.toDouble()*b.y-b.x.toDouble()*a.y }
+        return kotlin.math.abs(area) > 0.00001
+    }
+    private fun distance(a: FlipaClipStrokePoint,b: FlipaClipStrokePoint) = hypot((a.x-b.x).toDouble(),(a.y-b.y).toDouble()).toFloat()
+}

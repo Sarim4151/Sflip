@@ -66,6 +66,23 @@ class FlipaClipTransformActionMatcherTest {
         ))
     }
 
+    @Test fun lassoSelectionNeedsSelectedTransformAndAllExactActions() {
+        val now=System.currentTimeMillis(); val t=control("transform","Transform",selected=true)
+        val active=snapshot(t,control("h","Flip Horizontal"),control("v","Flip Vertical"),control("d","Delete Selection"))
+        assertEquals(true,FlipaClipLassoSelectionMatcher.hasActiveSelection(active,now))
+        assertEquals(false,FlipaClipLassoSelectionMatcher.hasActiveSelection(snapshot(t,control("h","Flip Horizontal"),control("d","Delete Selection")),now))
+        assertEquals(false,FlipaClipLassoSelectionMatcher.hasActiveSelection(snapshot(control("transform","Transform"),control("h","Flip Horizontal"),control("v","Flip Vertical"),control("d","Delete Selection")),now))
+        assertEquals(false,FlipaClipLassoSelectionMatcher.hasActiveSelection(active.copy(capturedAtEpochMs=now-5000L),now))
+    }
+
+    @Test fun lassoPolygonValidationRejectsDegeneratePaths() {
+        assertEquals(true,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.9f,.1f),FlipaClipStrokePoint(.9f,.9f))))
+        assertEquals(true,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.9f,.1f),FlipaClipStrokePoint(.9f,.9f),FlipaClipStrokePoint(.1f,.1f))))
+        assertEquals(false,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.5f,.5f),FlipaClipStrokePoint(.9f,.9f))))
+        assertEquals(false,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.1f,.1f))))
+        assertEquals(false,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(Float.NaN,.1f),FlipaClipStrokePoint(.9f,.1f),FlipaClipStrokePoint(.9f,.9f))))
+    }
+
     @Test fun rejectsStaleTruncatedAndForeignSnapshots() {
         val now = 10_000L
         val controls = arrayOf(

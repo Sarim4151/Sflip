@@ -7,6 +7,7 @@ enum class FlipaClipFrameActionType {
     ERASER_STROKE,
     SMUDGE_STROKE,
     BLUR_STROKE,
+    LASSO_SELECTION,
     BUCKET_FILL
 }
 
@@ -63,6 +64,7 @@ object FlipaClipFrameExecutionContractFactory {
             FlipaClipTool.ERASER -> FlipaClipFrameActionType.ERASER_STROKE
             FlipaClipTool.SMUDGE -> FlipaClipFrameActionType.SMUDGE_STROKE
             FlipaClipTool.BLUR -> FlipaClipFrameActionType.BLUR_STROKE
+            FlipaClipTool.LASSO -> FlipaClipFrameActionType.LASSO_SELECTION
             else -> throw IllegalArgumentException("Unsupported FlipaClip path drawing tool: $tool")
         }
         val strokeKind = if (tool == FlipaClipTool.BRUSH) "stroke" else "stroke-${tool.name.lowercase()}"
@@ -116,6 +118,7 @@ object FlipaClipFrameExecutionTargetVerifier {
             FlipaClipFrameActionType.ERASER_STROKE -> FlipaClipControlRole.ERASER
             FlipaClipFrameActionType.SMUDGE_STROKE -> FlipaClipControlRole.SMUDGE
             FlipaClipFrameActionType.BLUR_STROKE -> FlipaClipControlRole.BLUR
+            FlipaClipFrameActionType.LASSO_SELECTION -> FlipaClipControlRole.LASSO
             FlipaClipFrameActionType.BUCKET_FILL -> FlipaClipControlRole.FILL
         }
         if (!FlipaClipToolSelectionMatcher.isSelected(snapshot, requiredTool, "Studio", nowEpochMs)) {

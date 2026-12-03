@@ -34,3 +34,13 @@ object FlipaClipTransformActionMatcher {
     private fun normalize(value: String): String =
         value.lowercase().filter(Char::isLetterOrDigit)
 }
+
+
+/** A selection is proven only when Transform exposes every exact selection action. */
+object FlipaClipLassoSelectionMatcher {
+    fun hasActiveSelection(snapshot: FlipaClipUiSnapshot, nowEpochMs: Long = System.currentTimeMillis(), maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return false
+        return listOf(FlipaClipTransformAction.FLIP_HORIZONTAL, FlipaClipTransformAction.FLIP_VERTICAL, FlipaClipTransformAction.DELETE_SELECTION)
+            .all { FlipaClipTransformActionMatcher.findAction(snapshot, it, nowEpochMs, maxSnapshotAgeMs) != null }
+    }
+}

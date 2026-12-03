@@ -20,6 +20,7 @@ object FlipaClipDrawingToolGuard {
             FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
             FlipaClipTool.SMUDGE -> FlipaClipControlRole.SMUDGE
             FlipaClipTool.BLUR -> FlipaClipControlRole.BLUR
+            FlipaClipTool.LASSO -> FlipaClipControlRole.LASSO
             else -> return "Unsupported drawing tool verification request."
         }
         if (activeTool != tool) {

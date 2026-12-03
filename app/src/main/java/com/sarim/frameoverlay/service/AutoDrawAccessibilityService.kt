@@ -1082,16 +1082,22 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     return
                 }
-                val geometry = FlipaClipStrokeGeometryBuilder.build(
-                    stroke.points.map { FlipaClipStrokePoint(it.x, it.y) }
-                )
+                val normalizedPoints = stroke.points.map { FlipaClipStrokePoint(it.x, it.y) }
+                if (stroke.tool == FlipaClipTool.LASSO && !FlipaClipLassoPathValidator.isValidPolygon(normalizedPoints)) {
+                    val reason = "Lasso requires at least three distinct, non-collinear points forming a polygon."
+                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.BLOCKED, FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                    latestExecutionFailureReason = reason; isCancelled = true; finishDrawing(onFinished); return
+                }
+                val geometry = FlipaClipStrokeGeometryBuilder.build(normalizedPoints)
                 if (geometry.segments.isEmpty()) {
                     recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.SKIPPED,
                         FlipaClipPostDrawVisualVerificationState.NOT_RUN, "Stroke collapsed to fewer than two distinct points.")
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     return
                 }
-                val path = FlipaClipStrokePathRenderer.toPath(geometry, targets.canvasRect)
+                val path = FlipaClipStrokePathRenderer.toPath(geometry, targets.canvasRect).apply {
+                    if (stroke.tool == FlipaClipTool.LASSO) close()
+                }
                 val duration = FlipaClipStrokeTiming.durationMs(
                     geometry = geometry,
                     canvasWidthPx = targets.canvasRect.width(),
@@ -1137,21 +1143,27 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                             releaseBeforeImage()
                                             afterImage?.let { if (!it.isRecycled) it.recycle() }
                                         }
-                                        val detail = when (verification) {
-                                            FlipaClipPostDrawVisualVerificationState.VERIFIED ->
-                                                "Visible pixel change detected inside the active canvas. This verifies a canvas write only, not drawing accuracy or illustration quality."
-                                            else ->
-                                                "Gesture callback completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                                        fun continueAfterStroke(state: FlipaClipPostDrawVisualVerificationState, detail: String) {
+                                            recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED, state, detail)
+                                            if (state != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
+                                                latestExecutionFailureReason = detail; isCancelled = true; finishDrawing(onFinished)
+                                            } else handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
                                         }
-                                        recordFrameExecutionResult(
-                                            step.contract,
-                                            FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
-                                            verification,
-                                            detail
-                                        )
-                                        handler.postDelayed({
-                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                                        }, config.strokeGapMs)
+                                        if (stroke.tool == FlipaClipTool.LASSO) {
+                                            if (verification != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
+                                                continueAfterStroke(FlipaClipPostDrawVisualVerificationState.UNAVAILABLE, "Lasso gesture completed, but no visible selection boundary change was detected.")
+                                            } else verifyLassoSelectionLive(config.toolSwitchDelayMs) { selected ->
+                                                if (selected) continueAfterStroke(FlipaClipPostDrawVisualVerificationState.VERIFIED,
+                                                    "Closed Lasso path changed the canvas selection boundary; Transform was selected and exact Flip Horizontal, Flip Vertical, and Delete Selection actions were exposed.")
+                                                else continueAfterStroke(FlipaClipPostDrawVisualVerificationState.UNAVAILABLE,
+                                                    "Lasso path was dispatched, but active selection could not be proven from live Transform controls.")
+                                            }
+                                        } else {
+                                            val detail = if (verification == FlipaClipPostDrawVisualVerificationState.VERIFIED)
+                                                "Visible pixel change detected inside the active canvas. This verifies a canvas write only, not drawing accuracy or illustration quality."
+                                            else "Gesture callback completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                                            continueAfterStroke(verification, detail)
+                                        }
                                     }
                                 }, 140L)
                             }
@@ -1585,6 +1597,24 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
             handler.postDelayed({ applyFromOpenPanel() }, delayMs)
         }, 130L)
+    }
+
+    /** Lasso is complete only after Transform exposes the exact selection actions. */
+    private fun verifyLassoSelectionLive(delayMs: Long, onResult: (Boolean) -> Unit) {
+        val failure = verifyDrawingToolSelection(FlipaClipTool.LASSO)
+        if (failure != null || !clickLiveRole("Studio", FlipaClipControlRole.TRANSFORM)) {
+            latestExecutionFailureReason = failure ?: "Could not switch from Lasso to Transform after selection."
+            onResult(false); return
+        }
+        handler.postDelayed({
+            if (isCancelled || !isDrawingActive) { onResult(false); return@postDelayed }
+            val after = refreshUiCatalog()
+            val verified = detectCurrentEditorMode() == "Studio" &&
+                FlipaClipToolSelectionMatcher.isSelected(after, FlipaClipControlRole.TRANSFORM) &&
+                FlipaClipLassoSelectionMatcher.hasActiveSelection(after)
+            if (verified) activeTool = FlipaClipTool.TRANSFORM
+            onResult(verified)
+        }, delayMs.coerceAtLeast(180L))
     }
 
     /**
