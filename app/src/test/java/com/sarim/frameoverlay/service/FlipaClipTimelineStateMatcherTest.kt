@@ -41,6 +41,9 @@ class FlipaClipTimelineStateMatcherTest {
             selectedRange, changedRange, 1..2
         ))
         assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+            selectedRange, frames(frame(1, true), frame(2, true), frame(3, false).copy(focused = true)), 1..2
+        ))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
             selectedRange, frames(frame(1, true), frame(2, false), frame(3, false)), 1..2
         ))
         assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(

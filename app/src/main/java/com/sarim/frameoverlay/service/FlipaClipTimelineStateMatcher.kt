@@ -39,9 +39,37 @@ object FlipaClipTimelineStateMatcher {
     }
 
     /**
+     * Structural identity excludes transient focus, selection, and checked state.
+     * Those can change when a context menu closes without mutating selected frames.
+     */
+    fun structuralSignature(snapshot: FlipaClipUiSnapshot): List<String> {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptyList()
+        return snapshot.controls.asSequence()
+            .filter { control ->
+                control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    (control.kind == FlipaClipControlKind.TIMELINE ||
+                    control.kind == FlipaClipControlKind.FRAME_NAVIGATION ||
+                    control.label.contains("frame", ignoreCase = true) ||
+                    Regex("(^|[^a-z0-9])cel([^a-z0-9]|$)", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(control.label) ||
+                    control.label.contains("playhead", ignoreCase = true))
+            }
+            .map { control ->
+                listOf(
+                    control.resourceId.orEmpty(),
+                    control.className.orEmpty(),
+                    control.label,
+                    control.hierarchyPath
+                ).joinToString("|")
+            }
+            .sorted()
+            .toList()
+    }
+
+    /**
      * Verifies a Group/Ungroup/Split mutation for the exact selected contiguous range.
-     * The range and frame inventory must remain stable and the timeline signature must
-     * change; dismissing a context menu alone is not accepted as a successful mutation.
+     * The range and frame inventory must remain stable and structural identity must
+     * change; focus or context-menu dismissal alone is not accepted as success.
      */
     fun selectedRangeMutationTransition(
         before: FlipaClipUiSnapshot,
@@ -59,7 +87,10 @@ object FlipaClipTimelineStateMatcher {
         val beforeInventory = numberedFrameIndices(before)
         val afterInventory = numberedFrameIndices(after)
         if (beforeInventory.isEmpty() || beforeInventory != afterInventory) return false
-        return changed(signature(before), after)
+        val beforeStructure = structuralSignature(before)
+        val afterStructure = structuralSignature(after)
+        return beforeStructure.isNotEmpty() && afterStructure.isNotEmpty() &&
+            beforeStructure != afterStructure
     }
 
     /** Selected frame indices are derived from selected/checked state, never focus alone. */
