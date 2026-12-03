@@ -67,4 +67,21 @@ class FlipaClipWorkflowFrameCompilerTest {
         val longScene = scene(emptyList()).copy(durationMs = 500_000L, fps = 24)
         assertTrue(FlipaClipWorkflowFrameCompiler.compile(longScene, 1, emptyMap()) is FlipaClipWorkflowCompileResult.Invalid)
     }
+
+    @Test fun rejectsScenesWithoutDrawableCels() {
+        val result = FlipaClipWorkflowFrameCompiler.compile(scene(emptyList()), 1, emptyMap())
+        assertTrue(result is FlipaClipWorkflowCompileResult.Invalid)
+        assertTrue((result as FlipaClipWorkflowCompileResult.Invalid).reasons.any { it.contains("at least one drawable cel") })
+    }
+
+    @Test fun rejectsMoreLayersThanTheLiveRouterCanAddress() {
+        val layers = (1..129).map { FlipaClipLayerSpec("layer-$it", "Layer $it", LayerRole.FOREGROUND) }
+        val oversized = FlipaClipSceneSpec(
+            durationMs = 125L, fps = 24, layers = layers,
+            cels = listOf(FlipaClipCelSpec("layer-129", 0, "pose"))
+        )
+        val result = FlipaClipWorkflowFrameCompiler.compile(oversized, 1, artwork())
+        assertTrue(result is FlipaClipWorkflowCompileResult.Invalid)
+        assertTrue((result as FlipaClipWorkflowCompileResult.Invalid).reasons.any { it.contains("at most 128 layers") })
+    }
 }

@@ -21,6 +21,7 @@ sealed interface FlipaClipWorkflowCompileResult {
 /** Converts only independently drawable planner cels; native holds/duplicates fail closed. */
 object FlipaClipWorkflowFrameCompiler {
     const val MAX_COMPILED_FRAMES = 10_000
+    const val MAX_ROUTED_LAYERS = 128
 
     fun compile(
         scene: FlipaClipSceneSpec,
@@ -33,6 +34,8 @@ object FlipaClipWorkflowFrameCompiler {
         val errors = mutableListOf<String>()
         if (existingFrameCount != 1) errors += "The current sequential frame runner requires exactly one existing starting frame."
         if (plan.requiredFrameCount > MAX_COMPILED_FRAMES) errors += "The current workflow compiler is limited to $MAX_COMPILED_FRAMES frames per run."
+        if (scene.cels.isEmpty()) errors += "A workflow scene must contain at least one drawable cel."
+        if (scene.layers.size > MAX_ROUTED_LAYERS) errors += "The live FlipaClip layer router supports at most $MAX_ROUTED_LAYERS layers per scene."
         val layerIndexById = scene.layers.mapIndexed { index, layer -> layer.id to (index + 1) }.toMap()
         scene.cels.forEachIndexed { index, cel ->
             if (cel.duplicateFromFrameIndex != null) errors += "Cel $index requests native duplication, which is not yet executable by the live runner."
