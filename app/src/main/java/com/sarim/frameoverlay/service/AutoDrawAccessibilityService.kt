@@ -23,6 +23,7 @@ import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.FlipaClipDrawConfig
 import com.sarim.frameoverlay.model.FlipaClipTool
+import com.sarim.frameoverlay.model.FlipaClipTransformAction
 import com.sarim.frameoverlay.model.FlipaClipUiTargets
 import com.sarim.frameoverlay.model.NormalizedStroke
 
@@ -71,6 +72,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         data class SelectToolOption(val parentTool: FlipaClipTool, val optionLabel: String) : DrawStep
         data class SetBrushProperty(val property: FlipaClipBrushPropertyMatcher.Property, val value: Float) : DrawStep
         data class SetBucketThreshold(val percent: Float) : DrawStep
+        data class ApplyTransformAction(val action: FlipaClipTransformAction) : DrawStep
         data class SwitchEditorMode(val destination: String) : DrawStep
         data class EnsureLayerCount(val requiredCount: Int) : DrawStep
         data class SwitchLayer(val layerIndex: Int) : DrawStep
@@ -473,6 +475,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         config: FlipaClipDrawConfig
     ): List<DrawStep> {
         val queue = mutableListOf<DrawStep>()
+        if (config.transformActions.isNotEmpty()) {
+            queue.add(DrawStep.SelectTool(FlipaClipTool.TRANSFORM))
+            config.transformActions.distinct().forEach { queue.add(DrawStep.ApplyTransformAction(it)) }
+        }
         val configuredToolOptions = mutableSetOf<FlipaClipTool>()
         var brushPropertiesQueued = false
         var bucketThresholdQueued = false
@@ -862,6 +868,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 setBucketThresholdLive(step.percent, config.toolSwitchDelayMs) { applied ->
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     else { isCancelled = true; finishDrawing(onFinished) }
+                }
+            }
+            is DrawStep.ApplyTransformAction -> {
+                applyTransformActionLive(step.action, targets.canvasRect, config.toolSwitchDelayMs) { applied ->
+                    if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                    else {
+                        latestExecutionFailureReason =
+                            "Transform action ${step.action.name} was not visually verified; drawing stopped."
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
                 }
             }
             is DrawStep.SelectColor -> {
@@ -1254,6 +1271,63 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             if (!clickLiveRole("Studio", FlipaClipControlRole.BRUSH)) { fail(); return@postDelayed }
             handler.postDelayed({ applyFromOpenPanel() }, delayMs)
         }, 130L)
+    }
+
+    /**
+     * Applies a transform only to an existing selection exposed by FlipaClip.
+     * A fresh selected Transform tool and one exact action node are required.
+     * Before/after screenshots must prove a visible canvas write; this is not a
+     * semantic correctness check. No coordinate-based move/drag is attempted.
+     */
+    private fun applyTransformActionLive(
+        action: FlipaClipTransformAction,
+        canvasRect: RectF,
+        delayMs: Long,
+        onResult: (Boolean) -> Unit
+    ) {
+        if (activeTool != FlipaClipTool.TRANSFORM || detectCurrentEditorMode() != "Studio") {
+            onResult(false)
+            return
+        }
+        val baseline = refreshUiCatalog()
+        val target = FlipaClipTransformActionMatcher.findAction(baseline, action)
+            ?: run { onResult(false); return }
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+
+        captureStrokeVerificationImage { beforeImage ->
+            if (beforeImage == null || beforeImage.isRecycled) {
+                onResult(false)
+                return@captureStrokeVerificationImage
+            }
+            fun releaseBefore() {
+                if (!beforeImage.isRecycled) beforeImage.recycle()
+            }
+            val current = refreshUiCatalog()
+            val live = FlipaClipTransformActionMatcher.findAction(current, action)
+            if (live == null || live.key != target.key || live.bounds != target.bounds ||
+                click !in live.actionIds || !performDetectedAction(live.key, click)
+            ) {
+                releaseBefore()
+                onResult(false)
+                return@captureStrokeVerificationImage
+            }
+            handler.postDelayed({
+                captureStrokeVerificationImage { afterImage ->
+                    val verification = try {
+                        verifyVisibleCanvasChange(beforeImage, afterImage, canvasRect)
+                    } catch (_: RuntimeException) {
+                        FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+                    } finally {
+                        releaseBefore()
+                        afterImage?.let { if (!it.isRecycled) it.recycle() }
+                    }
+                    onResult(
+                        verification == FlipaClipPostDrawVisualVerificationState.VERIFIED &&
+                            detectCurrentEditorMode() == "Studio"
+                    )
+                }
+            }, delayMs.coerceAtLeast(180L))
+        }
     }
 
     /** Applies a numeric Bucket threshold only when FlipaClip exposes a real 0..100 slider. */

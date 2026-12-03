@@ -36,6 +36,13 @@ enum class FlipaClipTool {
     LAYER_PANEL
 }
 
+/** Transform commands act only on an already-created FlipaClip lasso selection. */
+enum class FlipaClipTransformAction {
+    FLIP_HORIZONTAL,
+    FLIP_VERTICAL,
+    DELETE_SELECTION
+}
+
 enum class ColorRole {
     OUTLINE,
     SKY_BG,
@@ -147,7 +154,9 @@ data class FlipaClipDrawConfig(
     /** Optional numeric Brush-panel values: stabilizer, thickness, and opacity. */
     val brushProperties: Map<String, Float> = emptyMap(),
     /** Optional 0–100 bucket threshold; requires an explicit numeric accessibility slider. */
-    val bucketThresholdPercent: Float? = null
+    val bucketThresholdPercent: Float? = null,
+    /** Explicit transforms for a pre-existing lasso selection; empty by default. */
+    val transformActions: List<FlipaClipTransformAction> = emptyList()
 )
 
 /** Builds only explicitly requested tool-panel choices; blank labels never trigger a panel. */

@@ -68,6 +68,7 @@ import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.EyeStyle
 import com.sarim.frameoverlay.model.FlipaClipDrawConfig
 import com.sarim.frameoverlay.model.FlipaClipTool
+import com.sarim.frameoverlay.model.FlipaClipTransformAction
 import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
@@ -149,6 +150,7 @@ private fun MainAppScreen() {
     var bucketOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BUCKET].orEmpty()) }
     var useBucketThreshold by remember { mutableStateOf(FrameLoader.drawConfig.bucketThresholdPercent != null) }
     var bucketThresholdPercent by remember { mutableFloatStateOf(FrameLoader.drawConfig.bucketThresholdPercent ?: 50f) }
+    var transformActions by remember { mutableStateOf(FrameLoader.drawConfig.transformActions.toSet()) }
 
     // Premade Asset Bank UI state
     var savedChars by remember { mutableStateOf(AssetBank.getAllCharacters()) }
@@ -170,7 +172,8 @@ private fun MainAppScreen() {
             nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
             strokeSpeedScale = speedScale,
             toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel),
-            bucketThresholdPercent = if (enableBucketFill && useBucketThreshold) bucketThresholdPercent else null
+            bucketThresholdPercent = if (enableBucketFill && useBucketThreshold) bucketThresholdPercent else null,
+            transformActions = FlipaClipTransformAction.values().filter { it in transformActions }
         )
     }
 
@@ -516,10 +519,47 @@ private fun MainAppScreen() {
                                 }
 
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) { Text("Auto-select Brush Colors"); Text("Selects the semantic swatch for each stroke role: outline, sky, ground, character or accent", style = MaterialTheme.typography.bodySmall) }
+                                    Column(modifier = Modifier.weight(1f)) { Text("Auto-select Brush Colors"); Text("Selects exact named semantic swatches for linework and material roles such as skin, hair, fabric, shadow, metal, water and foliage", style = MaterialTheme.typography.bodySmall) }
                                     Switch(checked = enableAutoColorSwitch, onCheckedChange = { enableAutoColorSwitch = it; syncConfig() })
                                 }
 
+                                Text("Optional lasso-selection transforms", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Create a lasso selection in FlipaClip before starting automation. Sflip will use only one exact, enabled Transform action control and require a before/after canvas pixel change. Selection movement is disabled until drag calibration is available.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = FlipaClipTransformAction.FLIP_HORIZONTAL in transformActions,
+                                        onClick = {
+                                            transformActions = if (FlipaClipTransformAction.FLIP_HORIZONTAL in transformActions)
+                                                transformActions - FlipaClipTransformAction.FLIP_HORIZONTAL
+                                            else transformActions + FlipaClipTransformAction.FLIP_HORIZONTAL
+                                            syncConfig()
+                                        },
+                                        label = { Text("Flip horizontal") }
+                                    )
+                                    FilterChip(
+                                        selected = FlipaClipTransformAction.FLIP_VERTICAL in transformActions,
+                                        onClick = {
+                                            transformActions = if (FlipaClipTransformAction.FLIP_VERTICAL in transformActions)
+                                                transformActions - FlipaClipTransformAction.FLIP_VERTICAL
+                                            else transformActions + FlipaClipTransformAction.FLIP_VERTICAL
+                                            syncConfig()
+                                        },
+                                        label = { Text("Flip vertical") }
+                                    )
+                                }
+                                FilterChip(
+                                    selected = FlipaClipTransformAction.DELETE_SELECTION in transformActions,
+                                    onClick = {
+                                        transformActions = if (FlipaClipTransformAction.DELETE_SELECTION in transformActions)
+                                            transformActions - FlipaClipTransformAction.DELETE_SELECTION
+                                        else transformActions + FlipaClipTransformAction.DELETE_SELECTION
+                                        syncConfig()
+                                    },
+                                    label = { Text("Delete selected area") }
+                                )
                                 Text("Delay after '+' Next Frame tap: ${nextFrameDelayMs.roundToInt()} ms")
                                 Slider(value = nextFrameDelayMs, onValueChange = { nextFrameDelayMs = it; syncConfig() }, valueRange = 150f..700f)
 
