@@ -466,6 +466,23 @@ class FlipaClipUiCatalogTest {
         actionLabels = if (clickable) listOf("click") else emptyList()
     )
 
+
+    @Test fun classifiesTheObservedClassicAudioRowSeparatelyFromOtherAudioControls() {
+        assertEquals(
+            FlipaClipControlKind.AUDIO_TRACK,
+            FlipaClipUiCatalog.classify("Audio", null, "android.view.View", false, false)
+        )
+        assertEquals(
+            FlipaClipControlKind.AUDIO_TRACK,
+            FlipaClipUiCatalog.classify("Audio Track", null, "android.view.View", false, false)
+        )
+        assertNotEquals(
+            FlipaClipControlKind.AUDIO_TRACK,
+            FlipaClipUiCatalog.classify("Add audio", null, "android.widget.Button", false, false)
+        )
+    }
+
+
 }
 
 private const val AccessibilityActionClick = 16
