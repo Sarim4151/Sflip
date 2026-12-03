@@ -55,13 +55,13 @@ class DrawingCompletionGateTest {
         val previous: () -> Unit = { previousCalls++ }
         val current: () -> Unit = { currentCalls++ }
 
-        gate.begin(previous)
-        assertEquals(true, gate.isCurrent(previous))
+        val previousRun = gate.begin(previous)
+        assertEquals(true, gate.isCurrent(previousRun))
         gate.take()
-        gate.begin(current)
+        val currentRun = gate.begin(current)
 
-        assertEquals(false, gate.isCurrent(previous))
-        assertEquals(true, gate.isCurrent(current))
+        assertEquals(false, gate.isCurrent(previousRun))
+        assertEquals(true, gate.isCurrent(currentRun))
         assertEquals(0, previousCalls)
         assertEquals(0, currentCalls)
 
@@ -71,6 +71,23 @@ class DrawingCompletionGateTest {
         claimed?.invoke()
         assertEquals(1, currentCalls)
         assertNull(gate.take())
+    }
+
+    @Test
+    fun reusingTheSameClientCallbackStillCreatesDistinctRunOwnership() {
+        val gate = DrawingCompletionGate()
+        var calls = 0
+        val sharedCallback: () -> Unit = { calls++ }
+
+        val firstRun = gate.begin(sharedCallback)
+        gate.take()?.invoke()
+        val secondRun = gate.begin(sharedCallback)
+
+        assertFalse(gate.isCurrent(firstRun))
+        assertTrue(gate.isCurrent(secondRun))
+        assertEquals(1, calls)
+        gate.take()?.invoke()
+        assertEquals(2, calls)
     }
 
     @Test

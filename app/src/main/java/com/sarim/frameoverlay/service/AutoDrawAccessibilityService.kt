@@ -489,14 +489,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     ) {
         isCancelled = false
         isDrawingActive = true
-        completionGate.begin(onFinished)
+        val runCompletionCallback = completionGate.begin(onFinished)
         pauseGate.clear()
         activeTool = null; activeColor = null; activeLayer = null
         latestFrameExecutionResults = emptyList()
         latestExecutionFailureReason = null
         if (frames.isEmpty()) {
             latestExecutionFailureReason = "No animation frames were supplied."
-            finishDrawing(onFinished)
+            finishDrawing(runCompletionCallback)
             return
         }
 
@@ -519,13 +519,13 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         )
         if (currentSnapshot.packageName != FLIPACLIP_PACKAGE || currentSnapshot.truncated || currentMode != "Studio") {
             latestExecutionFailureReason = "A fresh FlipaClip Studio editor state could not be verified."
-            finishDrawing(onFinished)
+            finishDrawing(runCompletionCallback)
             return
         }
         val liveRoots = acquireFlipaClipRoots()
         val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
-        executeStep(steps, 0, resolvedTargets, config, onProgress, onFinished)
+        executeStep(steps, 0, resolvedTargets, config, onProgress, runCompletionCallback)
     }
 
     private fun buildExecutionQueue(

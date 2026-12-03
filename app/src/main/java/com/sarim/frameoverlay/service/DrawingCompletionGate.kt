@@ -9,8 +9,11 @@ package com.sarim.frameoverlay.service
 internal class DrawingCompletionGate {
     private var callback: (() -> Unit)? = null
 
-    fun begin(onFinished: () -> Unit) {
-        callback = onFinished
+    fun begin(onFinished: () -> Unit): () -> Unit {
+        // Wrap the caller callback so even a reused function reference gets unique run ownership.
+        val runCallback: () -> Unit = { onFinished() }
+        callback = runCallback
+        return runCallback
     }
 
     fun take(): (() -> Unit)? {
