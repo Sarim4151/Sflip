@@ -103,6 +103,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        // An accessibility service can be disabled while a gesture or queued step is active.
+        // Cancel first so no saved continuation can dispatch more input after unbinding.
+        cancelDrawing()
         handler.removeCallbacks(catalogRefresh)
         handler.removeCallbacks(visualCapture)
         instance = null
