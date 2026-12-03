@@ -38,6 +38,30 @@ object FlipaClipTimelineStateMatcher {
         return afterSignature.isNotEmpty() && before != afterSignature
     }
 
+    /**
+     * Verifies a Group/Ungroup/Split mutation for the exact selected contiguous range.
+     * The range and frame inventory must remain stable and the timeline signature must
+     * change; dismissing a context menu alone is not accepted as a successful mutation.
+     */
+    fun selectedRangeMutationTransition(
+        before: FlipaClipUiSnapshot,
+        after: FlipaClipUiSnapshot,
+        expectedRange: IntRange
+    ): Boolean {
+        if (expectedRange.first <= 0 || expectedRange.isEmpty() ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) ||
+            !hasUniqueFrameInventory(before) || !hasUniqueFrameInventory(after)
+        ) return false
+        if (selectedFrameRange(before) != expectedRange ||
+            selectedFrameRange(after) != expectedRange
+        ) return false
+        val beforeInventory = numberedFrameIndices(before)
+        val afterInventory = numberedFrameIndices(after)
+        if (beforeInventory.isEmpty() || beforeInventory != afterInventory) return false
+        return changed(signature(before), after)
+    }
+
     /** Selected frame indices are derived from selected/checked state, never focus alone. */
     fun selectedFrameIndices(
         snapshot: FlipaClipUiSnapshot,

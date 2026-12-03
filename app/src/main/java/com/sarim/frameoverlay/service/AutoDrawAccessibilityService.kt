@@ -442,6 +442,42 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Runs a selected-range Group/Ungroup/Split command only in Studio after proving
+     * one contiguous frame range. Success requires that same range to remain selected
+     * and the timeline inventory/signature to confirm a real mutation.
+     */
+    fun performSelectedFrameRangeAction(
+        role: FlipaClipControlRole,
+        onResult: (Boolean) -> Unit
+    ): Boolean {
+        if (isDrawingActive || role !in setOf(
+                FlipaClipControlRole.GROUP_FRAMES,
+                FlipaClipControlRole.UNGROUP_FRAMES,
+                FlipaClipControlRole.SPLIT_FRAMES
+            )
+        ) return false
+        if (detectCurrentEditorMode() != "Studio") return false
+        val before = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
+        val selectedRange = FlipaClipTimelineStateMatcher.selectedFrameRange(before) ?: return false
+        val control = FlipaClipEditorLayoutProfile.forMode("Studio")
+            .resolve(role, before)?.descriptor ?: return false
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in control.actionIds || !performDetectedAction(control.key, click)) return false
+        handler.postDelayed({
+            if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
+                onResult(false)
+                return@postDelayed
+            }
+            val after = refreshUiCatalog()
+            onResult(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+                before, after, selectedRange
+            ))
+        }, configSafeDelay())
+        return true
+    }
+
+    /**
      * Re-resolves one descriptor against the latest complete FlipaClip snapshot and
      * current live node. All roots, intermediate nodes and the final node are recycled.
      */

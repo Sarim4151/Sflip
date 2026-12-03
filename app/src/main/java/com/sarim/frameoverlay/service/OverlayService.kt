@@ -112,6 +112,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var layerOpacityPercent by mutableFloatStateOf(100f)
     private var layerActionStatus by mutableStateOf("Select one numbered layer and open its properties in FlipaClip first.")
     private var isLayerActionPending by mutableStateOf(false)
+    private var timelineActionStatus by mutableStateOf("Select a contiguous frame range in FlipaClip to group, ungroup, or split it.")
+    private var isTimelineActionPending by mutableStateOf(false)
 
     private lateinit var baseTargets: FlipaClipUiTargets
     private var boxLeft by mutableFloatStateOf(0f)
@@ -372,6 +374,26 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
     }
 
+    private fun runSelectedRangeAction(role: FlipaClipControlRole, label: String) {
+        if (isDrawing || isSelectingRange || isTimelineActionPending || isLayerActionPending) return
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            timelineActionStatus = "Blocked: enable Sflip accessibility service."
+            return
+        }
+        isTimelineActionPending = true
+        timelineActionStatus = "Checking the selected frame range before $label…"
+        val accepted = service.performSelectedFrameRangeAction(role) { verified ->
+            isTimelineActionPending = false
+            timelineActionStatus = if (verified) "Verified: $label changed the selected timeline range."
+                else "Not verified: the selected range or timeline state did not match the required postcondition."
+        }
+        if (!accepted) {
+            isTimelineActionPending = false
+            timelineActionStatus = "Blocked: select one contiguous range of at least two frames and open its timeline action menu in Studio."
+        }
+    }
+
     private fun togglePauseResume() {
         val service = AutoDrawAccessibilityService.instance ?: return
         if (!isDrawing) return
@@ -465,6 +487,29 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isSelectingRange) "Selecting…" else "Select frame range") }
                             Text(rangeStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
+
+                            Text("Selected frame range actions", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            val timelineControlsEnabled = !isDrawing && !isSelectingRange &&
+                                !isTimelineActionPending && !isLayerActionPending &&
+                                AutoDrawAccessibilityService.instance != null
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { runSelectedRangeAction(FlipaClipControlRole.GROUP_FRAMES, "Group") },
+                                    enabled = timelineControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Group") }
+                                Button(
+                                    onClick = { runSelectedRangeAction(FlipaClipControlRole.UNGROUP_FRAMES, "Ungroup") },
+                                    enabled = timelineControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Ungroup") }
+                                Button(
+                                    onClick = { runSelectedRangeAction(FlipaClipControlRole.SPLIT_FRAMES, "Split") },
+                                    enabled = timelineControlsEnabled,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Split") }
+                            }
+                            Text(timelineActionStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
 
                             Text("Selected layer properties", color = Color.White, style = MaterialTheme.typography.titleSmall)
                             Text(

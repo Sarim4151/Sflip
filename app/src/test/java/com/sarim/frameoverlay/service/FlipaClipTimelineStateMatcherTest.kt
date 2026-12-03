@@ -29,6 +29,25 @@ class FlipaClipTimelineStateMatcherTest {
             truncated = false
         )
 
+    @Test fun selectedRangeMutationRequiresSameContiguousSelectionAndChangedTimeline() {
+        val selectedRange = frames(frame(1, true), frame(2, true), frame(3, false))
+        val changedRange = frames(frame(1, true), frame(2, true), frame(3, false).copy(
+            key = "frame-3-updated", hierarchyPath = "window[0]/timeline/frame[3]/grouped"
+        ))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+            selectedRange, selectedRange, 1..2
+        ))
+        assertTrue(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+            selectedRange, changedRange, 1..2
+        ))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+            selectedRange, frames(frame(1, true), frame(2, false), frame(3, false)), 1..2
+        ))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedRangeMutationTransition(
+            selectedRange, changedRange.copy(truncated = true), 1..2
+        ))
+    }
+
     @Test fun detectsSelectedFrameTransition() {
         val before = FlipaClipTimelineStateMatcher.signature(snapshot(selected = false))
         assertTrue(FlipaClipTimelineStateMatcher.changed(before, snapshot(selected = true)))
