@@ -19,6 +19,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,6 +101,12 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var currentFrame by mutableIntStateOf(0)
     private var totalFrames by mutableIntStateOf(0)
     private var statusTag by mutableStateOf("")
+    private var isExpanded by mutableStateOf(false)
+    private var rangeStartText by mutableStateOf("")
+    private var rangeEndText by mutableStateOf("")
+    private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
+    private var isSelectingRange by mutableStateOf(false)
+    private var rangeRequestToken by mutableIntStateOf(0)
 
     private lateinit var baseTargets: FlipaClipUiTargets
     private var boxLeft by mutableFloatStateOf(0f)
@@ -260,6 +273,54 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         )
     }
 
+    private fun setPanelFocusable(focusable: Boolean) {
+        if (!::panelParams.isInitialized || !::panelView.isInitialized) return
+        panelParams.flags = if (focusable) {
+            panelParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            panelParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        runCatching { windowManager.updateViewLayout(panelView, panelParams) }
+    }
+
+    private fun selectFrameRangeFromOverlay() {
+        if (isSelectingRange || isDrawing) return
+        val start = rangeStartText.toIntOrNull()
+        val end = rangeEndText.toIntOrNull()
+        if (start == null || end == null || start <= 0 || end <= start) {
+            rangeStatus = "Enter positive frame numbers; End must be greater than Start."
+            return
+        }
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            rangeStatus = "Enable Sflip accessibility service before selecting frames."
+            return
+        }
+        rangeRequestToken += 1
+        val token = rangeRequestToken
+        isSelectingRange = true
+        rangeStatus = "Checking the live Studio timeline…"
+        val accepted = service.selectFrameRange(start, end) { selected ->
+            if (token == rangeRequestToken) {
+                isSelectingRange = false
+                rangeStatus = if (selected) "Verified: requested frame range selected."
+                    else "Not verified. Check the timeline and selected boundary frame."
+            }
+        }
+        if (!accepted) {
+            isSelectingRange = false
+            rangeStatus = "Could not start. Confirm Studio mode and select Start or End first."
+            return
+        }
+        panelView.postDelayed({
+            if (isSelectingRange && rangeRequestToken == token) {
+                rangeRequestToken += 1
+                isSelectingRange = false
+                rangeStatus = "No confirmation within 8 seconds. Inspect the timeline before retrying."
+            }
+        }, 8_000L)
+    }
+
     private fun togglePauseResume() {
         val service = AutoDrawAccessibilityService.instance ?: return
         if (!isDrawing) return
@@ -287,29 +348,74 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     }
                 }
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-                    IconButton(onClick = { toggleDrawing() }) {
-                        Icon(if (isDrawing) Icons.Default.Stop else Icons.Default.PlayArrow, null, tint = if (isDrawing) Color(0xFFFF6B6B) else Color(0xFF4ADE80))
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(onClick = { toggleDrawing() }) {
+                            Icon(if (isDrawing) Icons.Default.Stop else Icons.Default.PlayArrow, null, tint = if (isDrawing) Color(0xFFFF6B6B) else Color(0xFF4ADE80))
+                        }
+                        if (isDrawing) {
+                            IconButton(onClick = { togglePauseResume() }) {
+                                Icon(
+                                    if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    if (isPaused) "Continue drawing" else "Pause drawing",
+                                    tint = if (isPaused) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            if (!isDrawing) { if (isCalibrating) saveCalibration(); isCalibrating = !isCalibrating; setGuidePassthrough(!isCalibrating) }
+                        }) {
+                            Icon(Icons.Default.CropFree, null, tint = if (isCalibrating) Color(0xFF60A5FA) else Color.White)
+                        }
+                        Text(if (isDrawing) "Drawing" else "Ready", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        IconButton(onClick = {
+                            isExpanded = !isExpanded
+                            setPanelFocusable(isExpanded)
+                        }) { Text(if (isExpanded) "−" else "+", color = Color.White) }
+                        IconButton(onClick = { stopSelf() }) { Icon(Icons.Default.Close, null, tint = Color(0xFF9CA3AF)) }
                     }
-                    if (isDrawing) {
-                        IconButton(onClick = { togglePauseResume() }) {
-                            Icon(
-                                if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                if (isPaused) "Continue drawing" else "Pause drawing",
-                                tint = if (isPaused) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+                    if (isExpanded) {
+                        Column(
+                            modifier = Modifier.widthIn(min = 260.dp, max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("FlipaClip timeline", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "In Studio, select the first OR last frame of the range, then enter both frame numbers.",
+                                color = Color(0xFFD1D5DB),
+                                style = MaterialTheme.typography.bodySmall
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(
+                                    value = rangeStartText,
+                                    onValueChange = { value -> if (value.isEmpty() || value.all(Char::isDigit)) rangeStartText = value },
+                                    modifier = Modifier.weight(1f),
+                                    label = { Text("Start") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                                OutlinedTextField(
+                                    value = rangeEndText,
+                                    onValueChange = { value -> if (value.isEmpty() || value.all(Char::isDigit)) rangeEndText = value },
+                                    modifier = Modifier.weight(1f),
+                                    label = { Text("End") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
+                            Button(
+                                onClick = { selectFrameRangeFromOverlay() },
+                                enabled = !isDrawing && !isSelectingRange &&
+                                    rangeStartText.toIntOrNull()?.let { it > 0 } == true &&
+                                    rangeEndText.toIntOrNull()?.let { it > (rangeStartText.toIntOrNull() ?: Int.MAX_VALUE) } == true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isSelectingRange) "Selecting…" else "Select frame range") }
+                            Text(rangeStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    IconButton(onClick = {
-                        if (!isDrawing) { if (isCalibrating) saveCalibration(); isCalibrating = !isCalibrating; setGuidePassthrough(!isCalibrating) }
-                    }) {
-                        Icon(Icons.Default.CropFree, null, tint = if (isCalibrating) Color(0xFF60A5FA) else Color.White)
-                    }
-                    val label = if (isDrawing && totalFrames > 0) {
-                        "$currentFrame/$totalFrames (${if (isPaused) "Paused" else statusTag})"
-                    } else "${FrameLoader.currentProject.frames.size}f @${FrameLoader.currentProject.fps}"
-                    Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 4.dp))
-                    IconButton(onClick = { stopSelf() }) { Icon(Icons.Default.Close, null, tint = Color(0xFF9CA3AF)) }
                 }
             }
         }
