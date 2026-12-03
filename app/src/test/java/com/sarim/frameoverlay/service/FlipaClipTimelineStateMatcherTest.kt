@@ -97,6 +97,33 @@ class FlipaClipTimelineStateMatcherTest {
         assertFalse(FlipaClipTimelineStateMatcher.selectedFrameChanged(ambiguous, after))
     }
 
+    @Test fun foreignWindowTimelineNodesCannotPolluteFrameInventoryOrSelection() {
+        val legitimate = frame(1, true)
+        val foreignSelected = frame(2, true).copy(
+            key = "foreign-frame-2",
+            packageName = "com.example.overlay"
+        )
+        val mixed = frames(legitimate, foreignSelected)
+
+        assertEquals(setOf(1), FlipaClipTimelineStateMatcher.numberedFrameIndices(mixed))
+        assertEquals(1, FlipaClipTimelineStateMatcher.selectedFrameIndex(mixed))
+        assertEquals(
+            FlipaClipTimelineStateMatcher.signature(frames(legitimate)),
+            FlipaClipTimelineStateMatcher.signature(mixed)
+        )
+        assertFalse(FlipaClipTimelineStateMatcher.frameAdded(
+            frames(legitimate),
+            frames(legitimate.copy(selected = false, checked = false), foreignSelected)
+        ))
+    }
+
+    @Test fun foreignOnlySelectedFrameIsNotAcceptedAsSelectionEvidence() {
+        val foreign = frame(7, true).copy(packageName = "com.example.overlay")
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameIndex(frames(foreign)))
+        assertTrue(FlipaClipTimelineStateMatcher.numberedFrameIndices(frames(foreign)).isEmpty())
+        assertTrue(FlipaClipTimelineStateMatcher.signature(frames(foreign)).isEmpty())
+    }
+
     @Test fun selectedFrameIndexAcceptsDuplicateNodesThatAgreeOnFrame() {
         val duplicate = frames(frame(1, true), frame(1, true))
         assertEquals(1, FlipaClipTimelineStateMatcher.selectedFrameIndex(duplicate))

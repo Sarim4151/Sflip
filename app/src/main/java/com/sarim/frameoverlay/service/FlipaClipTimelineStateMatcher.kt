@@ -9,11 +9,12 @@ object FlipaClipTimelineStateMatcher {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptyList()
         return snapshot.controls.asSequence()
             .filter { control ->
-                control.kind == FlipaClipControlKind.TIMELINE ||
+                control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    (control.kind == FlipaClipControlKind.TIMELINE ||
                     control.kind == FlipaClipControlKind.FRAME_NAVIGATION ||
                     control.label.contains("frame", ignoreCase = true) ||
                     control.label.contains("cel", ignoreCase = true) ||
-                    control.label.contains("playhead", ignoreCase = true)
+                    control.label.contains("playhead", ignoreCase = true))
             }
             .map { control ->
                 listOf(
@@ -67,7 +68,10 @@ object FlipaClipTimelineStateMatcher {
     fun numberedFrameIndices(snapshot: FlipaClipUiSnapshot): Set<Int> {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptySet()
         return snapshot.controls.asSequence()
-            .filter { it.kind == FlipaClipControlKind.FRAME_NAVIGATION }
+            .filter {
+                it.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    it.kind == FlipaClipControlKind.FRAME_NAVIGATION
+            }
             .mapNotNull { control ->
                 val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
                 frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
@@ -87,7 +91,8 @@ object FlipaClipTimelineStateMatcher {
     ): Int? {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
         val selected = snapshot.controls.mapNotNull { control ->
-            if (control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
+                control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
                 !(control.selected || control.checked)) return@mapNotNull null
             val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
             frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
