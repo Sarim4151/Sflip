@@ -754,9 +754,29 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 }
             }
             is DrawStep.SelectTool -> {
-                if (activeTool == step.tool) {
+                val selectedRole = when (step.tool) {
+                    FlipaClipTool.BRUSH -> FlipaClipControlRole.BRUSH
+                    FlipaClipTool.ERASER -> FlipaClipControlRole.ERASER
+                    FlipaClipTool.BUCKET -> FlipaClipControlRole.FILL
+                    FlipaClipTool.LASSO -> FlipaClipControlRole.LASSO
+                    FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
+                    FlipaClipTool.TRANSFORM -> FlipaClipControlRole.TRANSFORM
+                    FlipaClipTool.SMUDGE -> FlipaClipControlRole.SMUDGE
+                    FlipaClipTool.BLUR -> FlipaClipControlRole.BLUR
+                    FlipaClipTool.MORE_TOOLS, FlipaClipTool.LAYER_PANEL -> null
+                }
+                val cachedToolStillSelected = activeTool == step.tool &&
+                    (selectedRole == null ||
+                        (detectCurrentEditorMode() == "Studio" &&
+                            FlipaClipToolSelectionMatcher.isSelected(
+                                refreshUiCatalog(), selectedRole
+                            )))
+                if (cachedToolStillSelected) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else {
+                    // The toolbar can change after a mode switch or external user action.
+                    // Never trust the cached tool alone: re-enter the normal live selection flow.
+                    if (activeTool == step.tool) activeTool = null
                     val isMoreToolsSelection = step.tool == FlipaClipTool.SMUDGE || step.tool == FlipaClipTool.BLUR
                     if (!isMoreToolsSelection) {
                         val role = when (step.tool) {
