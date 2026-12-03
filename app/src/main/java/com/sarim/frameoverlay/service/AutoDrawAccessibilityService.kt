@@ -451,6 +451,12 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     private fun isCurrentDrawingRun(onFinished: () -> Unit): Boolean =
         completionGate.isCurrent(onFinished) && isDrawingActive && !isCancelled
 
+    private fun failDrawingStep(reason: String, onFinished: () -> Unit) {
+        latestExecutionFailureReason = reason
+        isCancelled = true
+        finishDrawing(onFinished)
+    }
+
     private fun finishDrawing(onFinished: () -> Unit) {
         // A late callback from a cancelled run must never consume a newer run's callback.
         if (!completionGate.isCurrent(onFinished)) return
@@ -777,8 +783,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     if (switched) {
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     } else {
-                        isCancelled = true
-                        finishDrawing(onFinished)
+                        failDrawingStep(
+                            "Could not switch FlipaClip into " + step.destination + " mode and verify the editor transition.",
+                            onFinished
+                        )
                     }
                 }
             }
@@ -789,8 +797,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         activeLayer = null
                         executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                     } else {
-                        isCancelled = true
-                        finishDrawing(onFinished)
+                        failDrawingStep(
+                            "Could not verify that FlipaClip has " + step.requiredCount + " layers after layer setup.",
+                            onFinished
+                        )
                     }
                 }
             }
@@ -937,8 +947,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
                         }
                         if (role == null || !clickLiveRole("Studio", role)) {
-                            isCancelled = true
-                            finishDrawing(onFinished)
+                            failDrawingStep(
+                                "Could not resolve or select " + step.tool + " as a unique live Studio toolbar control.",
+                                onFinished
+                            )
                         } else handler.postDelayed({
                             if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                                 val selected = FlipaClipEditorLayoutProfile.forMode("Studio")
@@ -948,8 +960,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 activeTool = step.tool
                                 executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                             } else {
-                                isCancelled = true
-                                finishDrawing(onFinished)
+                                failDrawingStep(
+                                    "FlipaClip did not expose a selected state for " + step.tool + " after the toolbar action.",
+                                    onFinished
+                                )
                             }
                         }, config.toolSwitchDelayMs)
                     } else {
@@ -1052,13 +1066,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 if (parentRole == null || parentBefore == null ||
                     click !in parentBefore.actionIds || !performDetectedAction(parentBefore.key, click)
                 ) {
-                    isCancelled = true
-                    finishDrawing(onFinished)
+                    failDrawingStep(
+                        "Could not open " + step.parentTool + " options: the live parent control was missing, ambiguous, or not actionable.",
+                        onFinished
+                    )
                 } else handler.postDelayed({
                     if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                         if (!clickLiveRole("Studio", parentRole)) {
-                        isCancelled = true
-                        finishDrawing(onFinished)
+                        failDrawingStep(
+                            "Could not reopen or close " + step.parentTool + " options through the same live parent control.",
+                            onFinished
+                        )
                     } else handler.postDelayed({
                         if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                             val optionSnapshot = refreshUiCatalog()
@@ -1068,8 +1086,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             FlipaClipToolOptionMatcher.findEnabledOption(optionSnapshot, step.optionLabel)
                         }
                         if (option == null || !performDetectedAction(option.key, click)) {
-                            isCancelled = true
-                            finishDrawing(onFinished)
+                            failDrawingStep(
+                                "Could not uniquely resolve and activate " + step.optionLabel + " in " + step.parentTool + " options.",
+                                onFinished
+                            )
                         } else handler.postDelayed({
                             if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                                 val presetVerified = step.parentTool != FlipaClipTool.BRUSH ||
@@ -1084,8 +1104,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                 return@postDelayed
                             }
                             if (!clickLiveRole("Studio", parentRole)) {
-                                isCancelled = true
-                                finishDrawing(onFinished)
+                                failDrawingStep(
+                                    "Could not close " + step.parentTool + " options through the original parent control.",
+                                    onFinished
+                                )
                             } else handler.postDelayed({
                                 if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                                     val closedSnapshot = refreshUiCatalog()
@@ -1150,8 +1172,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 if (activeColors.isSelected(step.tool, step.role)) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else if (activeTool != step.tool) {
-                    isCancelled = true
-                    finishDrawing(onFinished)
+                    failDrawingStep(
+                        "Color " + step.role + " cannot be selected because " + step.tool + " is not the active FlipaClip tool.",
+                        onFinished
+                    )
                 } else {
                     selectColorLive(step.role, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { selected ->
                         if (!isCurrentDrawingRun(onFinished)) return@selectColorLive
@@ -1159,8 +1183,10 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             activeColors.recordSelected(step.tool, step.role)
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         } else {
-                            isCancelled = true
-                            finishDrawing(onFinished)
+                            failDrawingStep(
+                                "Could not select and verify the " + step.role + " palette swatch for " + step.tool + ".",
+                                onFinished
+                            )
                         }
                     }
                 }
@@ -1429,8 +1455,10 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
                     val before = refreshUiCatalog()
                     val beforeTimeline = FlipaClipTimelineStateMatcher.signature(before)
                     if (!clickLiveRole("Studio", step.role)) {
-                        isCancelled = true
-                        finishDrawing(onFinished)
+                        failDrawingStep(
+                            "Could not uniquely resolve or activate the FlipaClip " + step.role + " control.",
+                            onFinished
+                        )
                     } else handler.postDelayed({
                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                         val after = refreshUiCatalog()
@@ -1446,8 +1474,10 @@ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config
                         }
                         if (!editorStillStudio || !controlStillUnique ||
                             (step.requireTimelineChange && !timelineTransitionValid)) {
-                            isCancelled = true
-                            finishDrawing(onFinished)
+                            failDrawingStep(
+                                "FlipaClip " + step.role + " action was dispatched but its required editor/control/timeline postcondition was not verified.",
+                                onFinished
+                            )
                         } else {
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         }
