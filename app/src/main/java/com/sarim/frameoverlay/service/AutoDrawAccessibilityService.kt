@@ -1884,6 +1884,12 @@ applyFromOpenPanel() }, delayMs)
             fun releaseBefore() {
                 if (!beforeImage.isRecycled) beforeImage.recycle()
             }
+            val overlayBefore = recognizeTransformOverlay(beforeImage, canvasRect)
+            if (overlayBefore == null) {
+                releaseBefore()
+                onResult(false)
+                return@captureStrokeVerificationImage
+            }
             val current = refreshUiCatalog()
             val live = FlipaClipTransformActionMatcher.findAction(current, action)
             if (live == null || live.key != target.key || live.bounds != target.bounds ||
@@ -1897,6 +1903,8 @@ applyFromOpenPanel() }, delayMs)
                 if (!isCurrent()) { releaseBefore(); return@postDelayed }
                 captureStrokeVerificationImage { afterImage ->
                     if (!isCurrent()) { releaseBefore(); afterImage?.let { if (!it.isRecycled) it.recycle() }; return@captureStrokeVerificationImage }
+                    val overlayAfter = if (action == FlipaClipTransformAction.DELETE_SELECTION) null
+                        else afterImage?.let { recognizeTransformOverlay(it, canvasRect) }
                     val verification = try {
                         verifyVisibleCanvasChange(beforeImage, afterImage, canvasRect)
                     } catch (_: RuntimeException) {
@@ -1914,7 +1922,7 @@ applyFromOpenPanel() }, delayMs)
                     // Delete is allowed to clear it, so only its visible canvas write
                     // and continued Transform mode are required after dispatch.
                     val selectionStillActive = action == FlipaClipTransformAction.DELETE_SELECTION ||
-                        FlipaClipLassoSelectionMatcher.hasActiveSelection(afterSnapshot)
+                        (FlipaClipLassoSelectionMatcher.hasActiveSelection(afterSnapshot) && overlayAfter != null)
                     onResult(
                         verification == FlipaClipPostDrawVisualVerificationState.VERIFIED &&
                             detectCurrentEditorMode() == "Studio" &&
@@ -1923,6 +1931,25 @@ applyFromOpenPanel() }, delayMs)
                 }
             }, delayMs.coerceAtLeast(180L))
         }
+    }
+
+    /**
+     * Converts the live canvas bounds into the screenshot's pixel space and requires
+     * FlipaClip's pink lasso rectangle plus both floating selection controls.
+     */
+    private fun recognizeTransformOverlay(bitmap: Bitmap, canvasRect: RectF): FlipaClipTransformOverlay? {
+        if (bitmap.isRecycled) return null
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return null
+        val screenshotCanvas = RectF(
+            canvasRect.left * bitmap.width / metrics.widthPixels,
+            canvasRect.top * bitmap.height / metrics.heightPixels,
+            canvasRect.right * bitmap.width / metrics.widthPixels,
+            canvasRect.bottom * bitmap.height / metrics.heightPixels
+        )
+        return FlipaClipTransformOverlayRecognizer.recognize(bitmap, screenshotCanvas)
     }
 
     /** Applies a numeric Bucket threshold only when FlipaClip exposes a real 0..100 slider. */
