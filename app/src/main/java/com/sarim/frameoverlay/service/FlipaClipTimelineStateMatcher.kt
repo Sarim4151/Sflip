@@ -37,11 +37,12 @@ object FlipaClipTimelineStateMatcher {
         return afterSignature.isNotEmpty() && before != afterSignature
     }
 
-    private val frameLabelPattern = Regex("^(?:frame|cel)(\\d+)$")
+    private val frameLabelPattern = Regex("^frame(\\d+)$")
+    private val celLabelPattern = Regex("^cel(\\d+)$")
 
     /**
-     * Resolves one exact, clickable frame/cel item for explicit navigation.
-     * Duplicate labels, disabled nodes, stale snapshots and hidden/ambiguous targets fail closed.
+     * Resolves one exact, clickable frame item for frame navigation.
+     * Cel labels are intentionally excluded; frame and cel selection are distinct operations.
      */
     fun frameControl(
         snapshot: FlipaClipUiSnapshot,
@@ -64,7 +65,30 @@ object FlipaClipTimelineStateMatcher {
         return matches.singleOrNull()
     }
 
-    /** Returns the exact numbered frame/cel indices exposed by the accessibility tree. */
+
+    /** Resolves one exact, clickable cel item without treating it as a frame. */
+    fun celControl(
+        snapshot: FlipaClipUiSnapshot,
+        celNumber: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): FlipaClipControlDescriptor? {
+        if (celNumber <= 0 ||
+            !FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)
+        ) return null
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        val matches = snapshot.controls.filter { control ->
+            if (control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
+                control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
+                !control.enabled || click !in control.actionIds
+            ) return@filter false
+            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+            celLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull() == celNumber
+        }
+        return matches.singleOrNull()
+    }
+
+    /** Returns only frame indices; cel labels belong to the separate cel inventory. */
     fun numberedFrameIndices(snapshot: FlipaClipUiSnapshot): Set<Int> {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptySet()
         return snapshot.controls.asSequence()
@@ -75,6 +99,23 @@ object FlipaClipTimelineStateMatcher {
             .mapNotNull { control ->
                 val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
                 frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+            }
+            .filter { it > 0 }
+            .toSet()
+    }
+
+
+    /** Returns only cel indices exposed by the accessibility tree. */
+    fun numberedCelIndices(snapshot: FlipaClipUiSnapshot): Set<Int> {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return emptySet()
+        return snapshot.controls.asSequence()
+            .filter {
+                it.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
+                    it.kind == FlipaClipControlKind.FRAME_NAVIGATION
+            }
+            .mapNotNull { control ->
+                val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+                celLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
             }
             .filter { it > 0 }
             .toSet()
@@ -101,6 +142,24 @@ object FlipaClipTimelineStateMatcher {
         return selected.singleOrNull()
     }
 
+
+    /** Selected cel evidence is independent of selected frame evidence. */
+    fun selectedCelIndex(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Int? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
+        val selected = snapshot.controls.mapNotNull { control ->
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
+                control.kind != FlipaClipControlKind.FRAME_NAVIGATION ||
+                !(control.selected || control.checked)) return@mapNotNull null
+            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+            celLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+        }.distinct()
+        return selected.singleOrNull()
+    }
+
     /** Add Frame must expose exactly one new sequential frame and select that new frame. */
     fun frameAdded(before: FlipaClipUiSnapshot, after: FlipaClipUiSnapshot): Boolean {
         val beforeFrames = numberedFrameIndices(before)
@@ -121,5 +180,16 @@ object FlipaClipTimelineStateMatcher {
         val newSelection = selectedFrameIndex(after) ?: return false
         return oldSelection != newSelection
     }
+
+    /** Cel navigation changes cel selection while leaving the cel inventory unchanged. */
+    fun selectedCelChanged(before: FlipaClipUiSnapshot, after: FlipaClipUiSnapshot): Boolean {
+        val beforeCels = numberedCelIndices(before)
+        val afterCels = numberedCelIndices(after)
+        if (beforeCels.isEmpty() || beforeCels != afterCels) return false
+        val oldSelection = selectedCelIndex(before) ?: return false
+        val newSelection = selectedCelIndex(after) ?: return false
+        return oldSelection != newSelection
+    }
+
 
 }

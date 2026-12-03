@@ -58,6 +58,9 @@ class FlipaClipTimelineStateMatcherTest {
         actionLabels = listOf("click")
     )
 
+    private fun cel(index: Int, selected: Boolean) =
+        frame(index, selected).copy(key = "cel-$index", label = "Cel $index")
+
     private fun frames(vararg controls: FlipaClipControlDescriptor) = FlipaClipUiSnapshot(
         capturedAtEpochMs = System.currentTimeMillis(),
         packageName = FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE,
@@ -134,13 +137,36 @@ class FlipaClipTimelineStateMatcherTest {
         assertNull(FlipaClipTimelineStateMatcher.selectedFrameIndex(ambiguous))
     }
 
-    @Test fun frameControlResolvesOnlyOneExactClickableEnabledFrameOrCel() {
+    @Test fun frameControlResolvesOnlyFrameLabelsAndRejectsCelLabels() {
         val frameTwo = frame(2, false)
+        val celTwo = cel(2, false)
         assertEquals(frameTwo, FlipaClipTimelineStateMatcher.frameControl(
-            frames(frame(1, true), frameTwo), 2
+            frames(frame(1, true), frameTwo, celTwo), 2
         ))
-        val celThree = frame(3, false).copy(label = "Cel 3", key = "cel-3")
-        assertEquals(celThree, FlipaClipTimelineStateMatcher.frameControl(frames(celThree), 3))
+        assertNull(FlipaClipTimelineStateMatcher.frameControl(frames(celTwo), 2))
+    }
+
+    @Test fun celControlResolvesOnlyCelLabelsAndRejectsFrameLabels() {
+        val frameTwo = frame(2, false)
+        val celTwo = cel(2, false)
+        assertEquals(celTwo, FlipaClipTimelineStateMatcher.celControl(
+            frames(frameTwo, celTwo), 2
+        ))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(frames(frameTwo), 2))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(
+            frames(celTwo, celTwo.copy(key = "duplicate-cel-2")), 2
+        ))
+    }
+
+    @Test fun frameAndCelInventoriesAndSelectionsRemainIndependent() {
+        val before = frames(frame(1, true), cel(1, true), cel(2, false))
+        val after = frames(frame(1, true), cel(1, false), cel(2, true))
+        assertEquals(setOf(1), FlipaClipTimelineStateMatcher.numberedFrameIndices(before))
+        assertEquals(setOf(1, 2), FlipaClipTimelineStateMatcher.numberedCelIndices(before))
+        assertEquals(1, FlipaClipTimelineStateMatcher.selectedFrameIndex(before))
+        assertEquals(1, FlipaClipTimelineStateMatcher.selectedCelIndex(before))
+        assertTrue(FlipaClipTimelineStateMatcher.selectedCelChanged(before, after))
+        assertFalse(FlipaClipTimelineStateMatcher.selectedFrameChanged(before, after))
     }
 
     @Test fun frameControlRejectsAmbiguousDisabledNonClickableAndMissingTargets() {
@@ -156,6 +182,10 @@ class FlipaClipTimelineStateMatcherTest {
         ))
         assertNull(FlipaClipTimelineStateMatcher.frameControl(frames(frame(1, true)), 2))
         assertNull(FlipaClipTimelineStateMatcher.frameControl(frames(target), 0))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(frames(cel(2, false).copy(enabled = false)), 2))
+        assertNull(FlipaClipTimelineStateMatcher.celControl(
+            frames(cel(2, false).copy(clickable = false, actionIds = emptyList())), 2
+        ))
     }
 
     @Test fun frameControlRejectsStaleTruncatedAndForeignSnapshots() {
