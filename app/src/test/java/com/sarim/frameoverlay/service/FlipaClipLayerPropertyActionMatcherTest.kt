@@ -69,7 +69,7 @@ class FlipaClipLayerPropertyActionMatcherTest {
     @Test fun opacityRequiresExactLiveNumericSliderAndMapsPercentToRange() {
         val slider = control(
             "Opacity", kind = FlipaClipControlKind.SLIDER, checkable = false,
-            actions = listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id),
+            actions = listOf(0x01020001),
             range = FlipaClipRangeInfo(1, 0f, 1f, 0.5f)
         )
         val state = snapshot(slider)
@@ -92,7 +92,7 @@ class FlipaClipLayerPropertyActionMatcherTest {
     @Test fun opacitySupportsNonZeroAndNonUnitPlatformRanges() {
         val slider = control(
             "Opacity", kind = FlipaClipControlKind.SLIDER, checkable = false,
-            actions = listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id),
+            actions = listOf(0x01020001),
             range = FlipaClipRangeInfo(1, 10f, 210f, 110f)
         )
         assertEquals(160f, FlipaClipLayerPropertyActionMatcher.opacityProgressValue(snapshot(slider), 75f)!!, 0.001f)

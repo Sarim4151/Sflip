@@ -42,7 +42,7 @@ object FlipaClipLayerPropertyActionMatcher {
         nowEpochMs: Long = System.currentTimeMillis()
     ): FlipaClipControlDescriptor? {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs)) return null
-        val progress = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+        val progress = 0x01020001
         return snapshot.controls.filter { control ->
             val range = control.rangeInfo
             control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
