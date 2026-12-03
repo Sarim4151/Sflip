@@ -486,6 +486,42 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         notifyFinished()
     }
 
+    /**
+     * Compiles a planner scene into the existing frame runner.
+     * Duplicate-cel and exposure-hold semantics are rejected until live UI verification exists.
+     */
+    fun drawWorkflowScene(
+        scene: FlipaClipSceneSpec,
+        existingFrameCount: Int,
+        artworkByDrawingId: Map<String, FlipaClipCelArtwork>,
+        targets: FlipaClipUiTargets,
+        config: FlipaClipDrawConfig,
+        onProgress: (frameIndex: Int, totalFrames: Int, sceneTitle: String, phase: String) -> Unit,
+        onWarning: (List<String>) -> Unit = {},
+        onFinished: () -> Unit
+    ) {
+        val result = FlipaClipWorkflowFrameCompiler.compile(scene, existingFrameCount, artworkByDrawingId)
+        val failure = when {
+            config.startFromFrame != 0 -> "Workflow scene execution currently requires starting at frame 1."
+            config.startFromCel != null -> "Workflow scene execution does not support a starting cel override."
+            else -> null
+        }
+        if (failure != null || result is FlipaClipWorkflowCompileResult.Invalid) {
+            isCancelled = true
+            isDrawingActive = true
+            val callback = completionGate.begin(onFinished)
+            pauseGate.clear()
+            latestFrameExecutionResults = emptyList()
+            latestExecutionFailureReason = failure
+                ?: (result as FlipaClipWorkflowCompileResult.Invalid).reasons.joinToString(" ")
+            finishDrawing(callback)
+            return
+        }
+        result as FlipaClipWorkflowCompileResult.Success
+        if (result.warnings.isNotEmpty()) onWarning(result.warnings)
+        drawFrames(result.frames, targets, config, onProgress, onFinished)
+    }
+
     fun drawFrames(
         frames: List<AnimationFrame>,
         targets: FlipaClipUiTargets,
