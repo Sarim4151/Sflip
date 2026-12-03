@@ -388,8 +388,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val windowIndex = path.firstOrNull()?.removePrefix("window[")?.removeSuffix("]")?.toIntOrNull()
             ?: return false
         val roots = acquireFlipaClipRoots()
-        val root = roots.getOrNull(windowIndex)
-        if (root == null) {
+        val root: AccessibilityNodeInfo = roots.getOrNull(windowIndex) ?: run {
             roots.forEach { it.recycle() }
             return false
         }
