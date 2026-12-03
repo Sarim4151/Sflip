@@ -90,6 +90,10 @@ class FlipaClipUiCatalogTest {
         assertEquals(smudge, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge"))
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "blur"))
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(
+            snapshot.copy(controls = listOf(smudge.copy(label = "Smudge Intensity"))), "smudge"
+        ))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(snapshot, "smudge intensity"))
+        assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(
             snapshot.copy(controls = listOf(smudge.copy(enabled = false))), "smudge"
         ))
         assertEquals(null, FlipaClipMoreToolsMatcher.findToolItem(

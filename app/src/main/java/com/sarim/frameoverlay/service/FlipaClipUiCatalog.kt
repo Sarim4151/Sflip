@@ -383,13 +383,17 @@ object FlipaClipMoreToolsMatcher {
     ): FlipaClipControlDescriptor? {
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs)) return null
         val requested = normalize(expectedLabel)
-        if (requested.length < 3) return null
+        val acceptedLabels = when (requested) {
+            "smudge" -> setOf("smudge", "smudgetool")
+            "blur" -> setOf("blur", "blurtool")
+            else -> return null
+        }
         val click = AccessibilityNodeInfo.ACTION_CLICK
         return snapshot.controls.asSequence()
             .filter { control ->
                 control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
                     control.enabled && click in control.actionIds &&
-                    normalize(control.label).contains(requested)
+                    normalize(control.label) in acceptedLabels
             }
             .singleOrNull()
     }
@@ -405,8 +409,8 @@ object FlipaClipMoreToolsMatcher {
             .filter { control ->
                 control.packageName == FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE &&
                     control.enabled && click in control.actionIds &&
-                    (normalize(control.label).contains("moretools") ||
-                        normalize(control.resourceId.orEmpty()).contains("moretools"))
+                    (normalize(control.label) == "moretools" ||
+                        normalize(control.resourceId.orEmpty()).endsWith("moretools"))
             }
             .singleOrNull()
     }
