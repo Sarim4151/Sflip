@@ -1,10 +1,10 @@
 # Sflip project handoff
 
-**Last updated:** 2026-12-02  
+**Last updated:** 2026-12-03  
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `ea6fd568f650c61f08f708e0ed7730657f4f687c` (CI #157 passed; 1,272 tests across 304 suites, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
+**Latest fully verified commit:** `81e602d4f0bc2ad797f1ab69024a18f0c9aa75a4` (CI #159 passed; 1,252 tests across 300 XML suites, zero failures/errors/skips; debug APK and test-report artifacts uploaded; no emulator stage).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
@@ -76,6 +76,16 @@ See `docs/FLIPACLIP_HYBRID_AUTOMATION.md` for sources and fuller detail.
 - Onion skin, grid, stabilizer and brush configuration must be discovered from current UI; do not assume old coordinates/menu positions.
 - In-app "Take a quick tour" is available from the project More menu.
 - External YouTube playback/transcripts were not consistently accessible. Some descriptions/transcript/chapters and official support docs were reviewed, but do not claim full video playback where it was blocked.
+
+### Current audio decision and CI #159 — narration removed, music/SFX retained
+- User explicitly reversed the temporary offline-narration request on 2026-12-03. Automatic narration, TTS, speech/voice generation, audition, segmentation and narration import are out of scope.
+- Removed the Narration tab and Kokoro/TTS implementation files; removed the MediaPipe Tasks Audio dependency. The Audio tab now queues user-selected audio files only.
+- Background music maps to native audio lane 1 (zero-based index 0). Sound effects can be placed on lanes 2–6 (zero-based indices 1–5), with a user-selected start frame. Overlapping effects can occupy separate lanes.
+- Import copies original audio bytes into the new project's `project-assets/audio` directory without re-encoding, validates readable positive duration, registers AUDIO assets and editable AudioClipPlacement entries, and extends the timeline through the latest clip. Unsupported/unreadable files fail instead of creating silent placeholder clips.
+- KinetiFrame retains its native audio timeline and existing clip volume/trim/fade/mute/lock controls. The Sflip handoff does not replace or remove those capabilities.
+- CI run #159 (47067702835) for `81e602d4f0bc2ad797f1ab69024a18f0c9aa75a4` completed successfully: all job steps succeeded; full test XML contains 300 suites, 1,252 tests, zero failures, zero errors and zero skipped; Gradle `verify :app:assembleDebug` succeeded; debug APK and test-report artifacts uploaded. No emulator stage ran.
+- CI validates build and unit tests only. Audio document-picker interaction, actual codec compatibility/playback, mix, timing, fade/trim and CMF Phone 1 behavior still need physical-device validation.
+- The previous narration entries below are retained as historical records only and are superseded by this decision. Do not treat them as current requirements or roadmap items.
 
 ## Latest CI history
 
@@ -650,7 +660,7 @@ User explicitly clarified that **automatic animation in the native Sflip/KinetiF
 
 ### Live source audit — native route
 - `MainActivity.kt` launches the embedded KinetiFrame `MainActivity` directly.
-- `KinetiFrameProjectImporter.kt` creates a native project via the KinetiFrame application container, creates a disk-backed `FrameCacheManager` (24 MiB RAM cache), rasterizes Sflip vector stroke/fill frames into editable raster cels, preserves supported layer separation, saves a `ProjectSaveDocument`, and imports narration as timeline audio clips. It caps one import at 10,000 frames and rolls back only the newly created incomplete project on failure.
+- `KinetiFrameProjectImporter.kt` creates a native project via the KinetiFrame application container, creates a disk-backed `FrameCacheManager` (24 MiB RAM cache), rasterizes Sflip vector stroke/fill frames into editable raster cels, preserves supported layer separation, saves a `ProjectSaveDocument`, and imports user-selected background music and sound effects as editable timeline audio clips. It caps one import at 10,000 frames and rolls back only the newly created incomplete project on failure.
 - This is a meaningful native import bridge, not a complete native animation controller. Sflip currently lacks a verified end-to-end AI command path for native actor/rig creation, actor revisions, performances, pose/artwork keys, actor placements, and mixed rigged + hand-drawn scene assembly.
 - Sflip's current `AnimationProject` model remains mainly frame/stroke/fill based. Its fixed human hair/outfit/eye presets are not a species-agnostic rig/character system.
 - The native automation route should use direct native project/domain commands and storage/render APIs, not accessibility taps against Sflip's own editor. Keep the current importer compatible while building the command bridge.
@@ -678,7 +688,7 @@ User explicitly clarified that **automatic animation in the native Sflip/KinetiF
 3. Implement the native KinetiFrame frame/cel command adapter first, preserving the existing importer and proving layer/frame/hold/timing/save/reopen/rollback behavior with tests and visual render evidence.
 4. Extend native automation to rigged actors and performances only against verified pinned APIs.
 5. Continue FlipaClip automation as its own adapter, mapping the same production plan to verified FlipaClip actions.
-6. Connect original artwork generation, Reference Library + Animation Knowledge, semantic continuity QA, narration, scene assembly and long-form recovery to both routes.
+6. Connect original artwork generation, Reference Library + Animation Knowledge, semantic continuity QA, scene assembly, background music/SFX timing and long-form recovery to both routes. Do not reintroduce narration or TTS.
 
 All standing Sflip restrictions remain unchanged: only `Sarim4151/Sflip` on `main`; phone-only CMF Phone 1 workflow; no Codex, laptop/PC setup or Mobilerun; never touch Studio or AnimeScienceStudio_Next; animation-only 2D scope; preserve user commits; wait for and inspect CI after each source commit; never claim unverified functionality or inspect/report APK size.
 
@@ -694,7 +704,7 @@ All standing Sflip restrictions remain unchanged: only `Sarim4151/Sflip` on `mai
 - This is CI/emulator evidence only. It does not certify the CMF Phone 1, live FlipaClip drawing, semantic artwork quality or full animation automation.
 
 ### Native and FlipaClip source audit findings
-- Native Sflip/KinetiFrame import is a direct project API path: KinetiFrameProjectImporter creates a native project, rasterizes Sflip stroke/fill frames into editable raster cels, preserves supported layer separation, imports narration and saves through the native project saver.
+- Native Sflip/KinetiFrame import is a direct project API path: KinetiFrameProjectImporter creates a native project, rasterizes Sflip stroke/fill frames into editable raster cels, preserves supported layer separation, imports user-selected background music and sound effects as timeline clips and saves through the native project saver.
 - Current importer hardcodes StageDimensions.LandscapeHd; Sflip's legacy AnimationProject has no stage width/height. Native automation must preserve requested portrait/square/landscape stage rather than silently forcing landscape.
 - Import currently writes frame images individually; held exposures and deduplicated cel reuse are not represented by the legacy Sflip model.
 - AiScriptClient still requests only frame/scene titles, vector strokes/fills, normalized points and five broad color roles. Its prompt specifies 24 fps even though the UI allows 12 or 24 fps. It has no native actor revisions, rig graph, arbitrary joint IDs, performance curves, artwork keys or actor placements.

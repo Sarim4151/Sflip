@@ -25,7 +25,7 @@ Not primary scope: kinetic typography, title cards, infographic animation, gener
 - **FlipaClip companion** is optional automation; Sflip remains usable without it.
 - Avoid multiple full editors without a measured feature gap. Lottie and GSAP are reference technologies, not replacements for native frame-by-frame drawing.
 - Director workflow: understand genre/topic/script; identify characters/objects/environments/props; create model sheets/character bibles/style guides; break work into scenes/shots/actions/poses/timing; plan layers/cels/background reuse/camera; obtain references/assets with provenance; create actual artwork; validate continuity/audio/export.
-- Long-form 10–15 minute work must be resumable in scene/shot checkpoints (roughly five-minute segments where useful), then assembled without losing script, character, voice or timing continuity.
+- Long-form 10–15 minute work must be resumable in scene/shot checkpoints (roughly five-minute segments where useful), then assembled without losing script, character, background-music and sound-effect timing continuity.
 
 ## FlipaClip automation
 User has FlipaClip Premium; do not impose the free three-layer limit.
