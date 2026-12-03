@@ -43,6 +43,27 @@ This corrects earlier wording that described the expanded timeline as a Classic 
 - An Audio row is visible in the Studio timeline.
 - The supplied media does not show opening the Add audio chooser, selecting a file, placing an audio clip, trimming/moving it, changing volume, or duplicating/slicing a clip.
 
+
+## Official FlipaClip workflow reference (supplementary; not device evidence)
+
+The FlipaClip Knowledge Base's new-timeline guide describes these interaction patterns:
+- To select a run of frames, press and hold a frame, keep holding, then swipe sideways across the run.
+- To hold a drawing longer, drag the edge of a frame; alternatively group frames and stretch the group to repeat/loop.
+- Studio is the full timeline view with separate layer and audio rows, and its context bar changes with the selected frame, layer, audio clip, or track.
+- Audio can be added from either layout. The timeline opens in Studio to show the clip placement.
+
+The official audio guide describes the broader audio workflow:
+- Choose a device file, record audio, or use the FlipaClip audio library.
+- Trim imported audio with its left/right handles; the clip initially floats above audio tracks and can be dragged to a track/time.
+- A single tap exposes in/out handles for length adjustment; a second tap exposes additional actions including rename, duplicate, delete, and slice. Per-clip volume is also supported in the new timeline guide.
+
+Sources:
+- https://support.flipaclip.com/article/114-whatsnew
+- https://support.flipaclip.com/article/113-newversion
+- https://support.flipaclip.com/article/58-adding-audio-to-your-animation
+
+These guides confirm the product's intended workflow, but they are not proof that the installed 5.0.3 accessibility tree exposes the required nodes. The ZIP shows the Audio row and Add audio entry point only; it does not show the file chooser, clip trimming, track placement, volume, duplication, rename, or slicing. Gesture dispatch and audio editing remain blocked until each step can be resolved from fresh live UI evidence and verified after dispatch.
+
 ## Source changes grounded in this evidence
 - Duplicate and held-cel planner entries now compile to repeated frame-by-frame stroke/fill replay as a visual fallback. This is not native cel duplication or exposure stretching.
 - The lasso transform overlay recognizer uses screenshot pixel evidence and is integrated as a precondition for Flip X/Flip Y/Delete.

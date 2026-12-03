@@ -350,4 +350,18 @@ class FlipaClipTimelineStateMatcherTest {
         assertTrue(FlipaClipTimelineStateMatcher.selectedFrameIndices(foreign).isEmpty())
     }
 
+    @Test fun selectedFrameRangeRejectsDuplicateFrameNodesAndMultiSelectionBaseline() {
+        val duplicate = frames(
+            frame(1, false), frame(2, true), frame(2, true).copy(key = "duplicate-frame-2"),
+            frame(3, true)
+        )
+        assertNull(FlipaClipTimelineStateMatcher.selectedFrameRange(duplicate))
+
+        val multipleBaseline = frames(frame(1, true), frame(2, true))
+        val selectedRange = frames(frame(1, true), frame(2, true), frame(3, true))
+        assertFalse(FlipaClipTimelineStateMatcher.rangeSelectionTransition(
+            multipleBaseline, selectedRange, 1, 3
+        ))
+    }
+
 }

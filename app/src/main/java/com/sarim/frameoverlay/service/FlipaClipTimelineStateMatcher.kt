@@ -59,12 +59,28 @@ object FlipaClipTimelineStateMatcher {
             .toSet()
     }
 
+    /** Reject duplicate frame labels before treating a range as a unique timeline selection. */
+    private fun hasUniqueFrameInventory(snapshot: FlipaClipUiSnapshot): Boolean {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot)) return false
+        val indices = snapshot.controls.mapNotNull { control ->
+            if (control.packageName != FlipaClipUiSnapshotGuard.FLIPACLIP_PACKAGE ||
+                control.kind != FlipaClipControlKind.FRAME_NAVIGATION
+            ) return@mapNotNull null
+            val normalized = control.label.lowercase().filter(Char::isLetterOrDigit)
+            frameLabelPattern.matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        return indices.isNotEmpty() && indices.groupingBy { it }.eachCount().values.all { it == 1 }
+    }
+
     /** Returns a range only when selected frames form one contiguous interval. */
     fun selectedFrameRange(
         snapshot: FlipaClipUiSnapshot,
         nowEpochMs: Long = System.currentTimeMillis(),
         maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
     ): IntRange? {
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs) ||
+            !hasUniqueFrameInventory(snapshot)
+        ) return null
         val selected = selectedFrameIndices(snapshot, nowEpochMs, maxSnapshotAgeMs)
         if (selected.isEmpty()) return null
         val first = selected.minOrNull() ?: return null
@@ -83,12 +99,14 @@ object FlipaClipTimelineStateMatcher {
             !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
             !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after)
         ) return false
+        if (!hasUniqueFrameInventory(before) || !hasUniqueFrameInventory(after)) return false
         val beforeInventory = numberedFrameIndices(before)
         val afterInventory = numberedFrameIndices(after)
         if (beforeInventory.isEmpty() || beforeInventory != afterInventory) return false
         val beforeSelected = selectedFrameIndices(before)
         val afterSelected = selectedFrameIndices(after)
-        return afterSelected == (expectedStartFrame..expectedEndFrame).toSet() &&
+        return beforeSelected.size == 1 &&
+            afterSelected == (expectedStartFrame..expectedEndFrame).toSet() &&
             beforeSelected != afterSelected
     }
 
