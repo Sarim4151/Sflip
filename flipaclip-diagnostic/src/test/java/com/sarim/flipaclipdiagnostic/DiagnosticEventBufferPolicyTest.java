@@ -1,26 +1,37 @@
 package com.sarim.flipaclipdiagnostic;
 
 import org.junit.Test;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import static org.junit.Assert.*;
 
 public class DiagnosticEventBufferPolicyTest {
-    @Test public void capsStoredEventCountAndKeepsNewestEntries() {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < 140; i++) {
-            if (i > 0) out.append(',');
-            out.append(i);
-        }
-        String[] values = out.toString().split(",");
-        int start = Math.max(0, values.length - 100);
-        assertEquals("40", values[start]);
-        assertEquals("139", values[values.length - 1]);
-        assertEquals(100, values.length - start);
+    @Test public void appendsAndKeepsOnlyNewestEventsWhenCountLimitIsReached() {
+        List<String> result = DiagnosticEventBuffer.append(
+            Arrays.asList("one", "two", "three"), "four", 3, 100
+        );
+        assertEquals(Arrays.asList("two", "three", "four"), result);
     }
 
-    @Test public void eventAndPreferenceBudgetsAreExplicitlyBounded() {
-        assertTrue(48_000 < 450_000);
-        assertEquals(120, DiagnosticAccessibilityService.maxNodesForTest());
-        assertEquals(100, DiagnosticStore.maxEventsForTest());
+    @Test public void removesOldestEventsUntilSerializedSizeFits() {
+        List<String> result = DiagnosticEventBuffer.append(
+            Arrays.asList("12345", "6789"), "abcde", 10, 10
+        );
+        assertEquals(Arrays.asList("6789", "abcde"), result);
+    }
+
+    @Test public void rejectsAnOversizedSingleEvent() {
+        assertEquals(Collections.emptyList(), DiagnosticEventBuffer.append(
+            Collections.emptyList(), "12345678901", 10, 10
+        ));
+    }
+
+    @Test public void promptsOnlyForUnlabelledActionEvents() {
+        assertTrue(DiagnosticEventPolicy.shouldPromptForIdentification("VIEW_LONG_CLICKED", "", "UNKNOWN"));
+        assertTrue(DiagnosticEventPolicy.shouldPromptForIdentification("VIEW_CLICKED", "unknown glyph", "UNKNOWN"));
+        assertFalse(DiagnosticEventPolicy.shouldPromptForIdentification("VIEW_FOCUSED", "", "UNKNOWN"));
+        assertFalse(DiagnosticEventPolicy.shouldPromptForIdentification("WINDOW_STATE_CHANGED", "", "UNKNOWN"));
+        assertFalse(DiagnosticEventPolicy.shouldPromptForIdentification("VIEW_CLICKED", "Brush", "BRUSH"));
     }
 }

@@ -104,10 +104,15 @@ public class MainActivity extends Activity {
             String classification = event.optString("classification", "UNKNOWN");
             JSONObject clicked = event.optJSONObject("clicked_control");
             String label = clicked == null ? event.optString("text") : clicked.optString("label");
+            String eventType = event.optString("event_type");
             boolean unknown = "UNKNOWN".equals(classification) || label.trim().isEmpty();
-            if (unknown && firstUnknown.isEmpty() && !DiagnosticStore.annotations(this).has(id)) firstUnknown = id;
-            Button item = button((unknown ? "IDENTIFY: " : classification + ": ") +
-                (label.isEmpty() ? "(unlabelled control)" : label) + "  •  " + event.optString("event_type"), v -> annotate(id, event));
+            boolean identify = DiagnosticEventPolicy.shouldPromptForIdentification(eventType, label, classification);
+            if (identify && firstUnknown.isEmpty() && !DiagnosticStore.annotations(this).has(id)) firstUnknown = id;
+            String prefix = identify ? "IDENTIFY: " : (unknown ? "EVENT: " : classification + ": ");
+            String displayLabel = label.isEmpty()
+                ? event.optString("class_name", eventType.replace('_', ' ').toLowerCase()) : label;
+            Button item = button(prefix + (displayLabel.isEmpty() ? "(unlabelled event)" : displayLabel) +
+                "  •  " + eventType, v -> annotate(id, event));
             eventList.addView(item);
         }
         if (events.length() == 0) {

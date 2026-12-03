@@ -14,7 +14,6 @@ public final class DiagnosticStore {
     private static final int MAX_EVENTS = 100;
     private static final int MAX_STORED_EVENT_CHARS = 450_000;
     private DiagnosticStore() {}
-    static int maxEventsForTest() { return MAX_EVENTS; }
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -25,18 +24,16 @@ public final class DiagnosticStore {
     public static synchronized void appendEvent(Context c, JSONObject event) {
         try {
             JSONArray old = new JSONArray(prefs(c).getString(EVENTS, "[]"));
-            JSONArray next = new JSONArray();
+            java.util.List<String> serialized = new java.util.ArrayList<>();
             for (int i = 0; i < old.length(); i++) {
                 JSONObject item = old.optJSONObject(i);
-                if (item != null) next.put(item);
+                if (item != null) serialized.add(item.toString());
             }
-            next.put(event);
-            // Bound both event count and serialized preference size. This prevents
-            // repeated focus/scroll events from creating an unbounded preferences blob.
-            while (next.length() > MAX_EVENTS || next.toString().length() > MAX_STORED_EVENT_CHARS) {
-                if (next.length() == 0) break;
-                next.remove(0);
-            }
+            java.util.List<String> bounded = DiagnosticEventBuffer.append(
+                serialized, event.toString(), MAX_EVENTS, MAX_STORED_EVENT_CHARS
+            );
+            JSONArray next = new JSONArray();
+            for (String item : bounded) next.put(new JSONObject(item));
             prefs(c).edit().putString(EVENTS, next.toString()).apply();
         } catch (JSONException ignored) {}
     }
