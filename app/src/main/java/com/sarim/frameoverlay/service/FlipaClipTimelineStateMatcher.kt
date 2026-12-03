@@ -369,3 +369,4 @@ object FlipaClipFrameRangeGesturePlanner {
         return FlipaClipFrameRangeGesturePlan(anchor, target, from.first, from.second, to.first, to.second)
     }
 
+}
