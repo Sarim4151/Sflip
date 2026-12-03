@@ -6,6 +6,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FlipaClipUiCatalogTest {
+
+    @Test
+    fun classifierRecognizesCelTimelineNodesWithoutMatchingUnrelatedWords() {
+        assertEquals(
+            FlipaClipControlKind.FRAME_NAVIGATION,
+            FlipaClipUiCatalog.classify("Cel 3", null, "android.widget.Button", false, false)
+        )
+        assertEquals(
+            FlipaClipControlKind.FRAME_NAVIGATION,
+            FlipaClipUiCatalog.classify("", "timeline_cel_3", "android.widget.Button", false, false)
+        )
+        assertEquals(
+            FlipaClipControlKind.BUTTON,
+            FlipaClipUiCatalog.classify("Cancel", null, "android.widget.Button", false, false)
+        )
+    }
+
     @Test
     fun emptyWindowListProducesEmptyNonTruncatedSnapshot() {
         val snapshot = FlipaClipUiCatalog.scanRoots(emptyList())

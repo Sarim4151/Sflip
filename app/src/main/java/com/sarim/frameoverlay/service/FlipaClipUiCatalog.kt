@@ -199,7 +199,7 @@ object FlipaClipUiCatalog {
         )
     }
 
-    private fun classify(
+    internal fun classify(
         label: String,
         resourceId: String?,
         className: String?,
@@ -207,11 +207,12 @@ object FlipaClipUiCatalog {
         scrollable: Boolean
     ): FlipaClipControlKind {
         val value = "${label.lowercase(Locale.ROOT)} ${resourceId.orEmpty().lowercase(Locale.ROOT)} ${className.orEmpty().lowercase(Locale.ROOT)}"
+        val celToken = Regex("(^|[^a-z0-9])cel([^a-z0-9]|$)")
         return when {
             value.contains("dialog") || value.contains("alert") -> FlipaClipControlKind.DIALOG
             value.contains("menu") || value.contains("popup") -> FlipaClipControlKind.MENU
             value.contains("frame") || value.contains("playhead") || value.contains("onion") ||
-                value.contains("fps") -> FlipaClipControlKind.FRAME_NAVIGATION
+                value.contains("fps") || celToken.containsMatchIn(value) -> FlipaClipControlKind.FRAME_NAVIGATION
             value.contains("timeline") || value.contains("track") -> FlipaClipControlKind.TIMELINE
             value.contains("layer") -> FlipaClipControlKind.LAYER
             value.contains("color") || value.contains("palette") || value.contains("swatch") -> FlipaClipControlKind.COLOR
