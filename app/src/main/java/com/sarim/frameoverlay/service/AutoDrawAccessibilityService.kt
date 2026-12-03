@@ -709,7 +709,6 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 if (activeTool == step.tool) {
                     executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                 } else {
-                    activeTool = step.tool
                     val isMoreToolsSelection = step.tool == FlipaClipTool.SMUDGE || step.tool == FlipaClipTool.BLUR
                     if (!isMoreToolsSelection) {
                         val role = when (step.tool) {
@@ -720,6 +719,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
                             FlipaClipTool.MORE_TOOLS -> FlipaClipControlRole.MORE_TOOLS
                             FlipaClipTool.LAYER_PANEL -> FlipaClipControlRole.LAYER_PANEL
+                            FlipaClipTool.TRANSFORM -> FlipaClipControlRole.TRANSFORM
                             FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
                         }
                         if (role == null || !clickLiveRole("Studio", role)) {
@@ -738,9 +738,27 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                             }
                         }, config.toolSwitchDelayMs)
                     } else {
-                        // Smudge and Blur are nested in More Tools; use live semantic controls only.
+                        // Smudge and Blur live inside More Tools. Closing that menu is not
+                        // enough: continue only after the dedicated toolbar role is selected.
                         val expectedLabel = if (step.tool == FlipaClipTool.SMUDGE) "smudge" else "blur"
+                        val selectedRole = if (step.tool == FlipaClipTool.SMUDGE) {
+                            FlipaClipControlRole.SMUDGE
+                        } else {
+                            FlipaClipControlRole.BLUR
+                        }
                         val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+                        fun completeSelection() {
+                            val selected = FlipaClipToolSelectionMatcher.isSelected(
+                                refreshUiCatalog(), selectedRole
+                            )
+                            if (selected) {
+                                activeTool = step.tool
+                                executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                            } else {
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            }
+                        }
                         val toggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
                         if (toggle == null || !performDetectedAction(toggle.key, click)) {
                             isCancelled = true
@@ -755,7 +773,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                     refreshUiCatalog(), expectedLabel
                                 ) != null
                                 if (!menuStillVisible) {
-                                    executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                    completeSelection()
                                 } else {
                                     val liveToggle = FlipaClipMoreToolsMatcher.findToggle(refreshUiCatalog())
                                     if (liveToggle == null || !performDetectedAction(liveToggle.key, click)) {
@@ -769,7 +787,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                             isCancelled = true
                                             finishDrawing(onFinished)
                                         } else {
-                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                            completeSelection()
                                         }
                                     }, config.toolSwitchDelayMs)
                                 }
@@ -789,6 +807,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     FlipaClipTool.TEXT -> FlipaClipControlRole.TEXT
                     FlipaClipTool.MORE_TOOLS -> FlipaClipControlRole.MORE_TOOLS
                     FlipaClipTool.LAYER_PANEL -> FlipaClipControlRole.LAYER_PANEL
+                    FlipaClipTool.TRANSFORM -> null
                     FlipaClipTool.SMUDGE, FlipaClipTool.BLUR -> null
                 }
                 val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK

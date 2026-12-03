@@ -161,3 +161,17 @@ data class FlipaClipEditorLayoutProfile(
         }
     }
 }
+
+
+/** Selection is proven only by a unique, fresh, enabled tool node marked selected or checked. */
+object FlipaClipToolSelectionMatcher {
+    fun isSelected(
+        snapshot: FlipaClipUiSnapshot,
+        role: FlipaClipControlRole,
+        mode: String = "Studio",
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean = FlipaClipEditorLayoutProfile.forMode(mode)
+        .resolve(role, snapshot, nowEpochMs)
+        ?.descriptor
+        ?.let { it.selected || it.checked } == true
+}

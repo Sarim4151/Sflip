@@ -32,6 +32,7 @@ enum class FlipaClipTool {
     MORE_TOOLS,
     SMUDGE,
     BLUR,
+    TRANSFORM,
     LAYER_PANEL
 }
 

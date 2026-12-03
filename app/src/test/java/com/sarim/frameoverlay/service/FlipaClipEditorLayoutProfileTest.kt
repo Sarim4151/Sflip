@@ -103,4 +103,18 @@ class FlipaClipEditorLayoutProfileTest {
     }
 
 
+    @Test fun smudgeAndBlurRequireUniqueSelectedLiveControls() {
+        val smudge = control("Smudge").copy(selected = true)
+        val blur = control("Blur").copy(checked = true)
+        assertTrue(FlipaClipToolSelectionMatcher.isSelected(snapshot(smudge), FlipaClipControlRole.SMUDGE))
+        assertTrue(FlipaClipToolSelectionMatcher.isSelected(snapshot(blur), FlipaClipControlRole.BLUR))
+        assertFalse(FlipaClipToolSelectionMatcher.isSelected(snapshot(control("Smudge")), FlipaClipControlRole.SMUDGE))
+        assertFalse(FlipaClipToolSelectionMatcher.isSelected(
+            snapshot(smudge, control("Smudge", 90)), FlipaClipControlRole.SMUDGE
+        ))
+        assertFalse(FlipaClipToolSelectionMatcher.isSelected(
+            snapshot(control("Smudge Settings").copy(selected = true)), FlipaClipControlRole.SMUDGE
+        ))
+    }
+
 }
