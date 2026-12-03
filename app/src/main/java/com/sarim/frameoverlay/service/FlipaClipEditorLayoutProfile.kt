@@ -110,7 +110,7 @@ data class FlipaClipEditorLayoutProfile(
             FlipaClipControlRole.BRUSH to setOf("brush"),
             FlipaClipControlRole.ERASER to setOf("eraser"),
             FlipaClipControlRole.FILL to setOf("bucket", "fill", "fillbucket"),
-            FlipaClipControlRole.LASSO to setOf("lasso", "select"),
+            FlipaClipControlRole.LASSO to setOf("lasso"),
             FlipaClipControlRole.TEXT to setOf("text", "texttool"),
             FlipaClipControlRole.SMUDGE to setOf("smudge"),
             FlipaClipControlRole.BLUR to setOf("blur"),

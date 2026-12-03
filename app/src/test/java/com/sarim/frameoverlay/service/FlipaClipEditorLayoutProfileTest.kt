@@ -170,4 +170,14 @@ class FlipaClipEditorLayoutProfileTest {
         assertNull(studio.resolve(FlipaClipControlRole.AUDIO_TRACK, snapshot(control("Audio Track Settings"))))
     }
 
+    @Test fun lassoAndTimelineSelectAreDistinctRoles() {
+        val profile = FlipaClipEditorLayoutProfile.forMode("Studio")
+        val lasso = snapshot(control("Lasso"))
+        val timelineSelect = snapshot(control("Select"))
+        assertNotNull(profile.resolve(FlipaClipControlRole.LASSO, lasso))
+        assertNull(profile.resolve(FlipaClipControlRole.SELECT_FRAMES, lasso))
+        assertNotNull(profile.resolve(FlipaClipControlRole.SELECT_FRAMES, timelineSelect))
+        assertNull(profile.resolve(FlipaClipControlRole.LASSO, timelineSelect))
+    }
+
 }
