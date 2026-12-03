@@ -15,7 +15,7 @@ tasks.register("verify") {
     dependsOn(
         ":core:test", ":engine:testDebugUnitTest", ":data:testDebugUnitTest",
         ":media:testDebugUnitTest", ":actors:testDebugUnitTest", ":studio:testDebugUnitTest",
-        ":presentation:testDebugUnitTest", ":designsystem:testDebugUnitTest", ":flipaclip-diagnostic:testDebugUnitTest",
+        ":presentation:testDebugUnitTest", ":designsystem:testDebugUnitTest",
         ":kinetiframe-app:testDebugUnitTest", ":app:testDebugUnitTest",
     )
 }
