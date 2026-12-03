@@ -116,17 +116,16 @@ Brush/Bucket options remain distinct: double-tap the same parent tool, select th
 - Added tests for strict config keys, same-slider before/after verification, replacement controls, wrong values and stale snapshots. CI-testable code only; no live FlipaClip phone run has been performed, and some app versions may not expose usable labels/ranges.
 
 
-## Paint Bucket fill-threshold discovery (2026-12-02)
-- Official FlipaClip guidance places the threshold at the percentage indicator beneath the Bucket color picker and says to press-and-hold it, then move vertically to increase or decrease fill spread. Reference: https://support.flipaclip.com/article/87-using-the-threshold-setting
-- Added a dedicated `BUCKET_PROPERTY` catalog kind and read-only `FlipaClipBucketThresholdMatcher`. It requires a fresh, non-truncated FlipaClip snapshot, exactly one selected Bucket tool, one exact threshold/percentage control, and either an explicit long-press action or a valid numeric range with `ACTION_SET_PROGRESS`.
-- It explicitly rejects layer opacity, brush opacity, unrelated sliders, ambiguous controls, stale/foreign snapshots and controls without the documented interaction affordance.
-- This is discovery only. No threshold value is configured or changed yet: the official gesture describes a press-and-hold vertical drag, but its distance-to-percentage mapping and current-build accessibility representation are not established. Do not guess a drag distance or treat a generic percentage control as the threshold. Live phone inspection is required before an executor can be safely enabled.
+## Bucket threshold: conditional numeric accessibility executor
+- The catalog has a dedicated `BUCKET_PROPERTY` kind and a read-only matcher for exact threshold/percentage labels. It requires a fresh, non-truncated FlipaClip snapshot and exactly one selected Paint Bucket tool; unrelated layer/brush opacity sliders and ambiguous controls are rejected.
+- The draw queue supports an optional `bucketThresholdPercent`. The executor is enabled only if FlipaClip exposes that exact threshold control as a numeric accessibility slider with `ACTION_SET_PROGRESS` and an explicit 0..100 range.
+- Before changing the value, the executor re-resolves the same live control. Afterward it verifies the same key, hierarchy, bounds, actions and range, and confirms the requested value within 0.5 percentage points. It then closes through the same semantic Bucket parent and verifies the slider disappears and the original Bucket control returns.
+- This conditional numeric path is source-implemented and unit-testable, but has not been live-device validated. If the current FlipaClip build does not expose the exact numeric slider, the queue fails closed. Do not infer that a generic percentage control is the threshold.
 
-
-## Bucket threshold gesture — continuous hold requirement
-- The threshold percentage control must remain pressed throughout vertical movement. Model the interaction as one continuous pointer gesture: touch down, move vertically while still down, observe percentage feedback during the same hold, then release. A long-click followed by a separate drag is incorrect because releasing ends the interaction.
-- The user will supply a screen recording demonstrating the installed FlipaClip build. Until reviewed, defer live control identification, touch target bounds, path/duration calibration, percentage feedback extraction, and final-value verification. Do not guess the mapping between drag distance and percentage.
-- Source-level planner work may continue independently; do not represent the threshold executor as implemented.
+## Bucket threshold hold-drag remains unimplemented
+- Official FlipaClip guidance describes the percentage indicator as a continuous press-and-hold vertical drag: touch down, move vertically while still pressed, observe percentage feedback during the same hold, then release.
+- The matcher may identify a long-clickable threshold control, but the service does not implement this continuous hold-drag gesture. Do not substitute a long-click followed by a separate drag, guess the target bounds, or infer a drag-distance-to-percentage mapping.
+- The user will supply a screen recording of the installed FlipaClip build. Until reviewed, defer gesture target identification, path/duration calibration, percentage feedback extraction and final-value verification.
 
 ## Planner exposure-overlap invariant
 - Scene planning rejects two cel exposure intervals on the same layer when the earlier cel's `holdThroughFrame` reaches or passes the next cel's `frameIndex`.
