@@ -1114,14 +1114,24 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 setBrushPropertyLive(step.property, step.value, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { applied ->
                     if (!isCurrentDrawingRun(onFinished)) return@setBrushPropertyLive
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                    else { isCancelled = true; finishDrawing(onFinished) }
+                    else {
+                        latestExecutionFailureReason =
+                            "Brush ${step.property.configKey} could not be applied and verified. Check that FlipaClip exposes one fresh, labelled numeric slider and that the Brush options panel can be restored."
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
                 }
             }
             is DrawStep.SetBucketThreshold -> {
                 setBucketThresholdLive(step.percent, config.toolSwitchDelayMs, isCurrent = { isCurrentDrawingRun(onFinished) }) { applied ->
                     if (!isCurrentDrawingRun(onFinished)) return@setBucketThresholdLive
                     if (applied) executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                    else { isCancelled = true; finishDrawing(onFinished) }
+                    else {
+                        latestExecutionFailureReason =
+                            "Bucket threshold could not be applied and verified. This path requires one fresh, labelled 0–100 numeric slider with ACTION_SET_PROGRESS; continuous hold-drag is not supported."
+                        isCancelled = true
+                        finishDrawing(onFinished)
+                    }
                 }
             }
             is DrawStep.ApplyTransformAction -> {
