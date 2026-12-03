@@ -2,6 +2,7 @@
 // The submodule remains pinned; imported music and SFX editing are deliberately preserved.
 val sflipAudioOnlyPatch = tasks.register("applySflipAudioOnlyKinetiFramePatch") {
     group = "build setup"
+    notCompatibleWithConfigurationCache("Patches the pinned KinetiFrame checkout before compilation.")
     doLast {
         val base = "modules/presentation/src/main/java/com/donnclab/kinetiframe/presentation/"
         fun replace(path: String, before: String, after: String) {

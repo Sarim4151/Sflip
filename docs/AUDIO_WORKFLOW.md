@@ -19,3 +19,8 @@ Sflip supports **background music and sound effects only**. It does not generate
 The picker accepts Android-recognized audio documents (`audio/*`). The Android media metadata reader must return a positive duration before a clip is created. Files that cannot be read or copied fail the import; Sflip does not create a silent placeholder. The source/rights sidecar records provenance but does not independently verify copyright ownership or licence claims.
 
 Sflip does not generate or insert automatic narration or speech. The separate production-plan importer currently validates PCM16 mono WAV audio assets; the user-facing Audio tab uses Android's media metadata reader for the device-supported audio documents it can inspect.
+
+
+## Build integration
+
+The pinned KinetiFrame source overlay is applied before Kotlin compilation. Its Gradle task is explicitly marked incompatible with the configuration cache because it mutates the checked-out submodule sources; Gradle therefore discards the configuration-cache entry for builds that run this task. This does not disable ordinary task/build caching.
