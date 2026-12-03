@@ -77,6 +77,8 @@ class FlipaClipLayerPropertyActionMatcherTest {
         assertEquals(0.25f, FlipaClipLayerPropertyActionMatcher.opacityProgressValue(state, 25f)!!, 0.001f)
         assertTrue(FlipaClipLayerPropertyActionMatcher.opacityMatches(state, 50f))
         assertFalse(FlipaClipLayerPropertyActionMatcher.opacityMatches(state, 75f))
+        assertTrue(FlipaClipLayerPropertyActionMatcher.opacityMatches(state, 51f))
+        assertFalse(FlipaClipLayerPropertyActionMatcher.opacityMatches(state, 52f))
         assertNull(FlipaClipLayerPropertyActionMatcher.opacityProgressValue(state, 101f))
         assertNull(FlipaClipLayerPropertyActionMatcher.opacityControl(
             snapshot(slider.copy(label = "Brush opacity"))

@@ -72,7 +72,7 @@ object FlipaClipLayerPropertyActionMatcher {
         if (!percent.isFinite() || percent !in 0f..100f) return false
         val range = opacityControl(snapshot, nowEpochMs)?.rangeInfo ?: return false
         val expected = range.min + (range.max - range.min) * (percent / 100f)
-        val tolerance = maxOf(0.5f, (range.max - range.min) * 0.01f)
+        val tolerance = maxOf(0.0001f, (range.max - range.min) * 0.01f)
         return kotlin.math.abs(range.current - expected) <= tolerance
     }
 
