@@ -39,7 +39,7 @@ public class DiagnosticAccessibilityService extends AccessibilityService {
         }
     }
 
-    private JSONArray scanVisibleControls() {
+    private JSONArray scanVisibleControls() throws Exception {
         JSONArray result = new JSONArray();
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null || !TARGET_PACKAGE.contentEquals(root.getPackageName())) return result;
