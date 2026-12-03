@@ -1197,7 +1197,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                     return
                                 }
                                 handler.postDelayed({
-                                    if (isCancelled || !isDrawingActive) {
+                                    if (!isCurrentDrawingRun(onFinished)) {
                                         releaseBeforeImage()
                                         return@postDelayed
                                     }
@@ -1218,8 +1218,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                             afterImage?.let { if (!it.isRecycled) it.recycle() }
                                         }
                                         fun continueAfterStroke(state: FlipaClipPostDrawVisualVerificationState, detail: String) {
-                                            recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED, state, detail)
                                             if (!isCurrentDrawingRun(onFinished)) return
+                                            recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED, state, detail)
                                             if (state != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
                                                 latestExecutionFailureReason = detail; isCancelled = true; finishDrawing(onFinished)
                                             } else handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
@@ -1245,7 +1245,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
                             override fun onCancelled(gestureDescription: GestureDescription?) {
                                 releaseBeforeImage()
-                                if (isCancelled || !isDrawingActive) return
+                                if (!isCurrentDrawingRun(onFinished)) return
                                 val reason = "Android cancelled the stroke gesture."
                                 recordFrameExecutionResult(
                                     step.contract,
@@ -1496,7 +1496,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 return@captureStrokeVerificationImage
             }
             handler.postDelayed({
-                if (isCancelled || !isDrawingActive) {
+                if (!isCurrent()) {
                     releaseBefore()
                     return@postDelayed
                 }
