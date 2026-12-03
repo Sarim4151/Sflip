@@ -890,49 +890,74 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 // Capture immediately before the gesture. After completion, compare only the
                 // canvas pixels; a changed canvas is evidence of a visible write, not of art quality.
                 captureStrokeVerificationImage { beforeImage ->
-                    val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-                        override fun onCompleted(gestureDescription: GestureDescription?) {
-                            handler.postDelayed({
-                                captureStrokeVerificationImage { afterImage ->
-                                    val verification = verifyVisibleCanvasChange(
-                                        beforeImage, afterImage, targets.canvasRect
-                                    )
-                                    beforeImage?.recycle()
-                                    afterImage?.recycle()
-                                    val detail = when (verification) {
-                                        FlipaClipPostDrawVisualVerificationState.VERIFIED ->
-                                            "Visible pixel change detected inside the active canvas. This verifies a canvas write only, not drawing accuracy or illustration quality."
-                                        else ->
-                                            "Gesture callback completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                    // The before-image belongs to this gesture callback chain. Release it on
+                    // every terminal path, including cancellation, dispatch rejection and
+                    // inconclusive/failed post-gesture verification.
+                    fun releaseBeforeImage() {
+                        beforeImage?.let { if (!it.isRecycled) it.recycle() }
+                    }
+                    val accepted = try {
+                        dispatchGesture(gesture, object : GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                handler.postDelayed({
+                                    captureStrokeVerificationImage { afterImage ->
+                                        val verification = try {
+                                            verifyVisibleCanvasChange(
+                                                beforeImage, afterImage, targets.canvasRect
+                                            )
+                                        } catch (_: RuntimeException) {
+                                            FlipaClipPostDrawVisualVerificationState.UNAVAILABLE
+                                        } finally {
+                                            releaseBeforeImage()
+                                            afterImage?.let { if (!it.isRecycled) it.recycle() }
+                                        }
+                                        val detail = when (verification) {
+                                            FlipaClipPostDrawVisualVerificationState.VERIFIED ->
+                                                "Visible pixel change detected inside the active canvas. This verifies a canvas write only, not drawing accuracy or illustration quality."
+                                            else ->
+                                                "Gesture callback completed, but a visible canvas change could not be confirmed; screenshot comparison was unavailable or inconclusive."
+                                        }
+                                        recordFrameExecutionResult(
+                                            step.contract,
+                                            FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
+                                            verification,
+                                            detail
+                                        )
+                                        handler.postDelayed({
+                                            executeStep(steps, index + 1, targets, config, onProgress, onFinished)
+                                        }, config.strokeGapMs)
                                     }
-                                    recordFrameExecutionResult(
-                                        step.contract,
-                                        FlipaClipFrameActionOutcome.GESTURE_COMPLETED,
-                                        verification,
-                                        detail
-                                    )
-                                    handler.postDelayed({
-                                        executeStep(steps, index + 1, targets, config, onProgress, onFinished)
-                                    }, config.strokeGapMs)
-                                }
-                            }, 140L)
-                        }
-                    override fun onCancelled(gestureDescription: GestureDescription?) {
-                        val reason = "Android cancelled the stroke gesture."
-                        recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
-                            FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
+                                }, 140L)
+                            }
+
+                            override fun onCancelled(gestureDescription: GestureDescription?) {
+                                releaseBeforeImage()
+                                val reason = "Android cancelled the stroke gesture."
+                                recordFrameExecutionResult(
+                                    step.contract,
+                                    FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
+                                    FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                                    reason
+                                )
+                                latestExecutionFailureReason = reason
+                                isCancelled = true
+                                finishDrawing(onFinished)
+                            }
+                        }, null)
+                    } catch (_: RuntimeException) {
+                        false
+                    }
+                    if (!accepted) {
+                        releaseBeforeImage()
+                        val reason = "Android rejected the stroke gesture dispatch."
+                        recordFrameExecutionResult(
+                            step.contract,
+                            FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
+                            FlipaClipPostDrawVisualVerificationState.NOT_RUN,
+                            reason
+                        )
                         latestExecutionFailureReason = reason
                         isCancelled = true
-                        finishDrawing(onFinished)
-                    }
-                    }, null)
-                    if (!accepted) {
-                        beforeImage?.recycle()
-                        val reason = "Android rejected the stroke gesture dispatch."
-                    recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
-                        FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
-                    latestExecutionFailureReason = reason
-                    isCancelled = true
                         finishDrawing(onFinished)
                     }
                 }
