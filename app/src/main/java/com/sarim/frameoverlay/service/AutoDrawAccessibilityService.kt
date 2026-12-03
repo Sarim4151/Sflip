@@ -448,6 +448,9 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         if (finishActiveRun) finishDrawing()
     }
 
+    private fun isCurrentDrawingRun(onFinished: () -> Unit): Boolean =
+        completionGate.isCurrent(onFinished) && isDrawingActive && !isCancelled
+
     private fun finishDrawing(onFinished: () -> Unit) {
         // A late callback from a cancelled run must never consume a newer run's callback.
         if (!completionGate.isCurrent(onFinished)) return
@@ -1182,13 +1185,17 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     fun releaseBeforeImage() {
                         beforeImage?.let { if (!it.isRecycled) it.recycle() }
                     }
-                    if (isCancelled || !isDrawingActive) {
+                    if (!isCurrentDrawingRun(onFinished)) {
                         releaseBeforeImage()
                         return@captureStrokeVerificationImage
                     }
                     val accepted = try {
                         dispatchGesture(gesture, object : GestureResultCallback() {
                             override fun onCompleted(gestureDescription: GestureDescription?) {
+                                if (!isCurrentDrawingRun(onFinished)) {
+                                    releaseBeforeImage()
+                                    return
+                                }
                                 handler.postDelayed({
                                     if (isCancelled || !isDrawingActive) {
                                         releaseBeforeImage()
@@ -1212,6 +1219,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                                         }
                                         fun continueAfterStroke(state: FlipaClipPostDrawVisualVerificationState, detail: String) {
                                             recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_COMPLETED, state, detail)
+                                            if (!isCurrentDrawingRun(onFinished)) return
                                             if (state != FlipaClipPostDrawVisualVerificationState.VERIFIED) {
                                                 latestExecutionFailureReason = detail; isCancelled = true; finishDrawing(onFinished)
                                             } else handler.postDelayed({ executeStep(steps, index + 1, targets, config, onProgress, onFinished) }, config.strokeGapMs)
@@ -1288,13 +1296,18 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     fun releaseBeforeImage() {
                         beforeImage?.let { if (!it.isRecycled) it.recycle() }
                     }
-                    if (isCancelled || !isDrawingActive) {
+                    if (!isCurrentDrawingRun(onFinished)) {
                         releaseBeforeImage()
                         return@captureStrokeVerificationImage
                     }
                     tapPoint(
                         mapPoint(step.fill.point, targets.canvasRect),
+                        isCurrent = { isCurrentDrawingRun(onFinished) },
                         onDone = {
+                            if (!isCurrentDrawingRun(onFinished)) {
+                                releaseBeforeImage()
+                                return@tapPoint
+                            }
                             handler.postDelayed({
                                 if (isCancelled || !isDrawingActive) {
                                     releaseBeforeImage()
@@ -1337,7 +1350,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         },
                         onCancelled = {
                             releaseBeforeImage()
-                            if (isCancelled || !isDrawingActive) return@tapPoint
+                            if (!isCurrentDrawingRun(onFinished)) return@tapPoint
                             val reason = "Android cancelled the fill tap."
                             recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.GESTURE_CANCELLED,
                                 FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
@@ -1347,7 +1360,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         },
                         onRejected = {
                             releaseBeforeImage()
-                            if (isCancelled || !isDrawingActive) return@tapPoint
+                            if (!isCurrentDrawingRun(onFinished)) return@tapPoint
                             val reason = "Android rejected the fill tap dispatch."
                             recordFrameExecutionResult(step.contract, FlipaClipFrameActionOutcome.DISPATCH_REJECTED,
                                 FlipaClipPostDrawVisualVerificationState.NOT_RUN, reason)
@@ -1362,7 +1375,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 if (step.role == FlipaClipControlRole.PASTE && step.requireTimelineChange) {
                     // Pasting modifies the selected cel's artwork, not necessarily the
                     // timeline's accessibility inventory. Verify a canvas write instead.
-                    clickRoleAndVerifyCanvasChange(step.role, targets.canvasRect, step.delayAfterMs) { changed ->
+                    clickRoleAndVerifyCanvasChange(
+                        step.role, targets.canvasRect, step.delayAfterMs,
+                        isCurrent = { isCurrentDrawingRun(onFinished) }
+                    ) { changed ->
+                        if (!isCurrentDrawingRun(onFinished)) return@clickRoleAndVerifyCanvasChange
                         if (changed) {
                             executeStep(steps, index + 1, targets, config, onProgress, onFinished)
                         } else {
@@ -1379,6 +1396,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         isCancelled = true
                         finishDrawing(onFinished)
                     } else handler.postDelayed({
+                        if (!isCurrentDrawingRun(onFinished)) return@postDelayed
                         val after = refreshUiCatalog()
                         val editorStillStudio = detectCurrentEditorMode() == "Studio"
                         val controlStillUnique = FlipaClipEditorLayoutProfile.forMode("Studio")
@@ -1459,13 +1477,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         role: FlipaClipControlRole,
         canvasRect: RectF,
         delayMs: Long,
+        isCurrent: () -> Boolean,
         onResult: (Boolean) -> Unit
     ) {
         captureStrokeVerificationImage { beforeImage ->
             fun releaseBefore() {
                 beforeImage?.let { if (!it.isRecycled) it.recycle() }
             }
-            if (isCancelled || !isDrawingActive) {
+            if (!isCurrent()) {
                 releaseBefore()
                 return@captureStrokeVerificationImage
             }
@@ -1927,6 +1946,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     private fun tapPoint(
         point: PointF,
+        isCurrent: () -> Boolean,
         onDone: () -> Unit,
         onCancelled: () -> Unit,
         onRejected: () -> Unit
@@ -1934,10 +1954,14 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         val path = Path().apply { moveTo(point.x, point.y) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 55L)).build()
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) = onDone()
-            override fun onCancelled(gestureDescription: GestureDescription?) = onCancelled()
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (isCurrent()) onDone()
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (isCurrent()) onCancelled()
+            }
         }, null)
-        if (!accepted) onRejected()
+        if (!accepted && isCurrent()) onRejected()
     }
 
     private fun mapPoint(norm: PointF, rect: RectF): PointF = PointF(
