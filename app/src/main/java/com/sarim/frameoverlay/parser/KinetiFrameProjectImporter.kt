@@ -383,7 +383,16 @@ object KinetiFrameProjectImporter {
         ColorRole.OUTLINE -> android.graphics.Color.rgb(31, 34, 43)
         ColorRole.SKY_BG -> android.graphics.Color.rgb(151, 207, 239)
         ColorRole.GROUND_PROP -> android.graphics.Color.rgb(117, 169, 116)
-        ColorRole.CHARACTER -> android.graphics.Color.rgb(245, 202, 158)
+        ColorRole.CHARACTER, ColorRole.SKIN -> android.graphics.Color.rgb(245, 202, 158)
         ColorRole.ACCENT -> android.graphics.Color.rgb(242, 145, 83)
+        ColorRole.HAIR -> android.graphics.Color.rgb(69, 48, 43)
+        ColorRole.FABRIC -> android.graphics.Color.rgb(75, 112, 151)
+        ColorRole.SHADOW -> android.graphics.Color.rgb(77, 72, 93)
+        ColorRole.HIGHLIGHT -> android.graphics.Color.rgb(255, 231, 170)
+        ColorRole.WOOD -> android.graphics.Color.rgb(139, 90, 58)
+        ColorRole.METAL -> android.graphics.Color.rgb(156, 165, 176)
+        ColorRole.WATER -> android.graphics.Color.rgb(70, 144, 194)
+        ColorRole.FOLIAGE -> android.graphics.Color.rgb(84, 145, 78)
+        ColorRole.STONE -> android.graphics.Color.rgb(130, 132, 137)
     }
 }

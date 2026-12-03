@@ -208,6 +208,41 @@ class KinetiFrameProjectImporterTest {
     }
 
     @Test
+    fun everyMaterialColorRoleRendersToItsStablePaletteColor() {
+        val outline = NormalizedStroke(
+            points = listOf(
+                PointF(0.2f, 0.2f), PointF(0.8f, 0.2f),
+                PointF(0.8f, 0.8f), PointF(0.2f, 0.8f), PointF(0.2f, 0.2f)
+            ),
+            colorRole = ColorRole.OUTLINE
+        )
+        val expected = linkedMapOf(
+            ColorRole.SKIN to Color.rgb(245, 202, 158),
+            ColorRole.HAIR to Color.rgb(69, 48, 43),
+            ColorRole.FABRIC to Color.rgb(75, 112, 151),
+            ColorRole.SHADOW to Color.rgb(77, 72, 93),
+            ColorRole.HIGHLIGHT to Color.rgb(255, 231, 170),
+            ColorRole.WOOD to Color.rgb(139, 90, 58),
+            ColorRole.METAL to Color.rgb(156, 165, 176),
+            ColorRole.WATER to Color.rgb(70, 144, 194),
+            ColorRole.FOLIAGE to Color.rgb(84, 145, 78),
+            ColorRole.STONE to Color.rgb(130, 132, 137)
+        )
+        expected.forEach { (role, color) ->
+            val frame = AnimationFrame(
+                foregroundStrokes = listOf(outline),
+                foregroundFills = listOf(FillTarget(PointF(0.5f, 0.5f), colorRole = role))
+            )
+            val bitmap = KinetiFrameProjectImporter.renderFrame(frame, 128, 128)
+            try {
+                assertEquals("Unexpected render color for $role", color, bitmap.getPixel(64, 64))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
     fun closedGeneratedShapeBecomesFilledEditableRasterFrame() {
         val outline = NormalizedStroke(
             points = listOf(
