@@ -56,17 +56,19 @@ public class MainActivity extends Activity {
     }
 
     private void schedulePendingUnknownPrompt() {
-        if (!activityResumed || !hasWindowFocus() || isFinishing() || isDestroyed() ||
-            pendingUnknownId.isEmpty() || pendingUnknownEvent == null ||
-            pendingUnknownId.equals(promptedEventId) || eventList == null) return;
+        if (!DiagnosticPromptPolicy.canShowPrompt(
+                activityResumed, hasWindowFocus(), isFinishing(), isDestroyed(),
+                pendingUnknownId, promptedEventId, pendingUnknownEvent != null
+            ) || eventList == null) return;
         eventList.removeCallbacks(pendingPromptRunnable);
         eventList.post(pendingPromptRunnable);
     }
 
     private void showPendingUnknownPrompt() {
-        if (!activityResumed || !hasWindowFocus() || isFinishing() || isDestroyed() ||
-            pendingUnknownId.isEmpty() || pendingUnknownEvent == null ||
-            pendingUnknownId.equals(promptedEventId)) return;
+        if (!DiagnosticPromptPolicy.canShowPrompt(
+                activityResumed, hasWindowFocus(), isFinishing(), isDestroyed(),
+                pendingUnknownId, promptedEventId, pendingUnknownEvent != null
+            )) return;
         String id = pendingUnknownId;
         JSONObject event = pendingUnknownEvent;
         pendingUnknownId = "";
