@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.service
 
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min

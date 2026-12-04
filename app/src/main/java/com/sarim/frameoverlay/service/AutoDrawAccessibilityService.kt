@@ -2289,7 +2289,7 @@ applyFromOpenPanel() }, delayMs)
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline) ||
             !FlipaClipLassoSelectionMatcher.hasActiveSelection(baseline)
         ) return false
-        return captureStrokeVerificationImage { beforeImage ->
+        captureStrokeVerificationImage { beforeImage ->
             if (beforeImage == null || beforeImage.isRecycled) {
                 beforeImage?.let { if (!it.isRecycled) it.recycle() }
                 onResult(false)
@@ -2391,6 +2391,9 @@ applyFromOpenPanel() }, delayMs)
             } catch (_: RuntimeException) { false }
             if (!accepted) fail()
         }
+    }
+
+        return true
     }
 
     /**

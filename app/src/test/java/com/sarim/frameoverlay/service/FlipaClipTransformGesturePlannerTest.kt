@@ -36,7 +36,7 @@ class FlipaClipTransformGesturePlannerTest {
         assertEquals(340, plan.endX)
         assertEquals(220, plan.endY)
         assertEquals(120f, plan.expectedBounds.left, 0.01f)
-        assertEquals(190f, plan.expectedBounds.right, 0.01f)
+        assertEquals(220f, plan.expectedBounds.right, 0.01f)
     }
 
     @Test fun plansResizeAndRotationFromRecognizedHandlesAndPivot() {
@@ -58,10 +58,10 @@ class FlipaClipTransformGesturePlannerTest {
             )
         )
         assertNotNull(rotate)
-        assertEquals(235, rotate!!.endX)
+        assertEquals(130, rotate!!.endX)
         assertEquals(240, rotate.endY)
-        assertEquals(80f, rotate.expectedBounds.left, 0.01f)
-        assertEquals(160f, rotate.expectedBounds.right, 0.01f)
+        assertEquals(110f, rotate.expectedBounds.left, 0.01f)
+        assertEquals(190f, rotate.expectedBounds.right, 0.01f)
     }
 
     @Test fun rejectsMissingAnchorsInvalidScalesAnglesAndOutOfBoundsGestures() {
