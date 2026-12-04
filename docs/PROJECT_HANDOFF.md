@@ -4,7 +4,23 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `6a90715e6f9bb3eb4e04b8cd9852020775a24096` (CI run `47360349717` / `#295` passed; all 12 job steps green; debug APK and test report artifacts uploaded).  
+**Latest fully verified commit:** `623890cef43abbf576a315d2d1f2501eadb726a3` (CI run `47425123185` / `#299` passed; all 12 job steps green; 320 test suites, 1,400 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
+
+## Native Sflip / KinetiFrame Rigged-Actor & Performance Milestone (2026-12-04)
+- **FlipaClip is paused.** Native Sflip/KinetiFrame automation is now the sole priority.
+- **Pinned KinetiFrame dependency audited:** submodule commit `397376bbcb2431b4493fd7748c3f4f9cf65103eb` (`:core`, `:engine`, `:data`, `:media`, `:actors`, `:studio` are already exposed to `:app` via `:studio` `api(...)` dependencies with zero dependency changes).
+- **Implemented (`443ab61a`, test SDK/diagnostic fix `623890ce`):**
+  - Added `KinetiFrameRiggedActorAdapter` and `KinetiFrameRigDefinitionParser` (`schemaVersion = 1`) supporting `custom-v1` (arbitrary custom joint IDs, non-human subjects) and built-in templates, revisioned original raster artwork attachment (`ActorArtworkStore` + `RigAssetManager`), immutable `ActorRevision` updates (`createActorRevision`), native `PerformanceDocument` authoring (`ActorPoseKey`, `ActorArtworkKey` variant swaps, `RootMotionCurve`), and `ActorPlacementReference` timeline placement (`ActorPlacementPreparation` + `ActorFrameRenderer` validation).
+  - Updated `KinetiFrameProductionPlanImporter` to import frame-by-frame, rigged-only, and mixed rigged + raster-cel scenes with save/reopen verification of actors, revisions, performances, placements, and renderability, plus clean actor/project rollback on failure.
+  - Updated `KinetiFrameProductionPlanImporter.capabilityReport()` (`adapterVersion = "2"`): `RIGGED_ACTORS` = `SUPPORTED`, `MIXED_RIG_AND_DRAWN_SCENES` = `SUPPORTED`, `PERFORMANCE_CURVES` = `PARTIAL`, `SEMANTIC_VISUAL_QA` = `NOT_IMPLEMENTED`.
+- **Verification status (kept strictly separate):**
+  - Build/test passed: CI run `47425123185` (#299) passed all 12 steps; 320 suites, 1,400 tests, 0 failures/errors/skips (`KinetiFrameRiggedActorAdapterTest` 4/4, `KinetiFrameProductionPlanImporterTest` 4/4).
+  - Project data & native render verified in Robolectric (`@GraphicsMode(NATIVE)`): mixed raster sky cel + non-human rigged dragon (`custom-v1`, pose rotation, root motion, `roar` artwork variant swap) survived save/reopen and rendered distinct composited frames via `ProjectFrameCompositor`.
+  - Visual continuity QA, human visual review, and physical CMF Phone 1 validation: **NOT YET COMPLETED**.
+- **Next native priorities:**
+  1. AI production-plan rig-definition generation & rigged-part artwork materialization (so AI briefs can produce valid `rigDefinitionAssetId` JSON + part/variant PNGs end-to-end).
+  2. Native animation quality & continuity pipeline (Phase 3: rendered-frame continuity checks, character identity/palette/flicker/timing verification, separate status reporting).
+  3. Scene-level resumable checkpoints and native MP4 export verification on CMF Phone 1.
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
