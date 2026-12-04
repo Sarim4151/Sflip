@@ -176,16 +176,50 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 onResult(null)
                 return@captureStrokeVerificationImage
             }
-            val result = try {
+
+            // The screenshot used to identify the canvas must also become the live
+            // visual profile consumed by drawFrames. Previously this capture was
+            // recycled here while drawFrames depended on a separate, event-triggered
+            // screenshot that might not exist (or might already be stale). That made
+            // the entire drawing run fail before its first stroke.
+            var retainedForDrawing = false
+            try {
                 val after = refreshUiCatalog()
-                if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) || after.truncated) null
-                else detectCanvasRectFromScreenshot(image)
+                if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) || after.truncated) {
+                    onResult(null)
+                    return@captureStrokeVerificationImage
+                }
+                val profile = FlipaClipReferenceIconRecognizer.recognize(image)
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+                val mapped = FlipaClipCanvasBoundsMatcher.toDisplayRect(
+                    profile.canvasBounds, image.width, image.height,
+                    metrics.widthPixels, metrics.heightPixels
+                )
+                if (mapped == null || !profile.toolbarDetected) {
+                    onResult(null)
+                    return@captureStrokeVerificationImage
+                }
+
+                val previous = latestFlipaClipScreenshot
+                latestFlipaClipScreenshot = image
+                latestScreenshotCapturedAtEpochMs = System.currentTimeMillis()
+                latestVisualUiProfile = profile
+                latestVisualTextDetections = emptyList()
+                retainedForDrawing = true
+                if (previous != null && previous !== image && !previous.isRecycled) previous.recycle()
+
+                val canvasRect = RectF(mapped.left, mapped.top, mapped.right, mapped.bottom)
+                // Wait for OCR on this exact capture before allowing drawFrames to
+                // evaluate the Studio/Classic selector. Do not use an older screenshot's
+                // text detections to authorize the new capture.
+                analyzeScreenshotText(image) { onResult(canvasRect) }
             } catch (_: RuntimeException) {
-                null
+                onResult(null)
             } finally {
-                if (!image.isRecycled) image.recycle()
+                if (!retainedForDrawing && !image.isRecycled) image.recycle()
             }
-            onResult(result)
         }
         return true
     }
@@ -359,7 +393,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
      * OCR text is shown with screenshot-pixel bounds and a heuristic quality score,
      * never converted into taps or automatic control actions.
      */
-    private fun analyzeScreenshotText(bitmap: Bitmap) {
+    private fun analyzeScreenshotText(bitmap: Bitmap, onComplete: (() -> Unit)? = null) {
         val analysisBitmap = try {
             bitmap.copy(Bitmap.Config.ARGB_8888, false)
         } catch (_: RuntimeException) {
@@ -406,15 +440,20 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                         visualScreenHeight = screenshot?.height ?: 0
                     )
                     latestVisualUiProfile = latestVisualUiProfile?.copy(editorMode = mode)
+                    onComplete?.invoke()
                 }
                 .addOnFailureListener(mainExecutor) {
-                    // Keep the last successful OCR result; accessibility scanning continues.
+                    // Keep drawing blocked if this capture cannot establish the editor mode.
+                    latestVisualTextDetections = emptyList()
+                    onComplete?.invoke()
                 }
                 .addOnCompleteListener {
                     if (!analysisBitmap.isRecycled) analysisBitmap.recycle()
                 }
         } catch (_: RuntimeException) {
             if (!analysisBitmap.isRecycled) analysisBitmap.recycle()
+            latestVisualTextDetections = emptyList()
+            onComplete?.invoke()
         }
     }
 
