@@ -18,6 +18,18 @@ class AnimationProjectQualityGateTest {
     )
 
     @Test
+    fun rejectsProjectsWithoutDrawableBrushStrokes() {
+        val empty = AnimationProject(
+            name = "Empty artwork",
+            fps = 24,
+            frames = listOf(AnimationFrame())
+        )
+        assertTrue(AnimationProjectQualityGate.validate(empty).any {
+            it.contains("no drawable brush strokes")
+        })
+    }
+
+    @Test
     fun acceptsFiniteNormalizedCoordinates() {
         assertTrue(AnimationProjectQualityGate.isValidNormalizedPoint(0.1f, 0.9f))
         assertTrue(AnimationProjectQualityGate.isValidNormalizedPoint(0f, 1f))

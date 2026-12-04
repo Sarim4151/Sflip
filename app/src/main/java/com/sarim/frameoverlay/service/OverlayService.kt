@@ -453,6 +453,9 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             }
                         }
                         Text(if (isDrawing) "Drawing" else "Ready", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        if (statusTag.isNotBlank()) {
+                            Text(statusTag, color = Color(0xFFFFD166), style = MaterialTheme.typography.bodySmall)
+                        }
                         IconButton(onClick = {
                             isExpanded = !isExpanded
                             setPanelFocusable(isExpanded)

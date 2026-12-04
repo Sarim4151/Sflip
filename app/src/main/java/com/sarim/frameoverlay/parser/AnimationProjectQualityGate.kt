@@ -23,6 +23,9 @@ object AnimationProjectQualityGate {
         if (project.name.length > 120) issues += "Project name exceeds 120 characters"
         if (project.fps !in 1..60) issues += "FPS must be between 1 and 60"
         if (project.frames.isEmpty()) issues += "Project has no frames"
+        if (project.frames.isNotEmpty() && project.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size } == 0) {
+            issues += "Project contains no drawable brush strokes"
+        }
         if (project.frames.size > MAX_FRAMES) issues += "Project exceeds $MAX_FRAMES frames"
 
         var totalPoints = 0L

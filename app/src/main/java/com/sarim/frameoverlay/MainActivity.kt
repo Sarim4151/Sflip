@@ -350,7 +350,13 @@ private fun MainAppScreen() {
                                     result.onSuccess { proj ->
                                         FrameLoader.setProject(proj); activeProject = proj
                                         startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
-                                        Toast.makeText(context, "AI vector draft generated: ${proj.frames.size} frames. Review artwork quality before export.", Toast.LENGTH_LONG).show()
+                                        val strokeCount = proj.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }
+                                        val fillCount = proj.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }
+                                        val layerCount = (proj.frames.flatMap { frame ->
+                                            (frame.backgroundStrokes + frame.foregroundStrokes).mapNotNull { it.layerIndex } +
+                                                (frame.backgroundFills + frame.foregroundFills).mapNotNull { it.layerIndex }
+                                        }.maxOrNull() ?: 1)
+                                        Toast.makeText(context, "AI draft: ${proj.frames.size} frames, $strokeCount strokes, $fillCount fills, up to $layerCount layers. Review artwork quality before drawing.", Toast.LENGTH_LONG).show()
                                     }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
                                 }
                             }
