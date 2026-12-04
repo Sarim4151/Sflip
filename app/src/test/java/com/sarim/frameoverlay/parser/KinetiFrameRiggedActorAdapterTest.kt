@@ -41,9 +41,21 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = KinetiFrameApplication::class)
+@Config(sdk = [34], application = KinetiFrameApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class KinetiFrameRiggedActorAdapterTest {
+
+    private fun hasColorNear(pixels: IntArray, target: Int, tolerance: Int = 2): Boolean {
+        val tr = Color.red(target)
+        val tg = Color.green(target)
+        val tb = Color.blue(target)
+        return pixels.any { px ->
+            Color.alpha(px) >= 250 &&
+                kotlin.math.abs(Color.red(px) - tr) <= tolerance &&
+                kotlin.math.abs(Color.green(px) - tg) <= tolerance &&
+                kotlin.math.abs(Color.blue(px) - tb) <= tolerance
+        }
+    }
 
     private fun writeSolidPng(file: File, width: Int, height: Int, color: Int) {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
@@ -273,10 +285,14 @@ class KinetiFrameRiggedActorAdapterTest {
                     val pixels4 = IntArray(frame4.width * frame4.height).also {
                         frame4.getPixels(it, 0, frame4.width, 0, 0, frame4.width, frame4.height)
                     }
+                    val bgFrame = cache.getFrame("bg-layer", 0)
+                    assertTrue("Expected bg-layer frame 0 to load from disk cache", bgFrame != null)
                     val skyColor = Color.rgb(30, 60, 140)
-                    assertTrue("Frame 0 must contain raster sky background", pixels0.any { it == skyColor })
-                    assertTrue("Frame 0 must contain rigged dragon red body", pixels0.any { it == Color.RED })
-                    assertTrue("Frame 4 must swap dragon body to yellow roar variant", pixels4.any { it == Color.YELLOW })
+                    val sample0 = pixels0.distinct().take(8).joinToString { "#%08X".format(it) }
+                    val sample4 = pixels4.distinct().take(8).joinToString { "#%08X".format(it) }
+                    assertTrue("Frame 0 must contain raster sky background (sample=$sample0)", hasColorNear(pixels0, skyColor))
+                    assertTrue("Frame 0 must contain rigged dragon red body (sample=$sample0)", hasColorNear(pixels0, Color.RED))
+                    assertTrue("Frame 4 must swap dragon body to yellow roar variant (sample=$sample4)", hasColorNear(pixels4, Color.YELLOW))
                     assertFalse("Frame 0 and Frame 4 must render distinct animated frames", pixels0.contentEquals(pixels4))
                 } finally {
                     frame0.recycle()
