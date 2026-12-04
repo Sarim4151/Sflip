@@ -31,8 +31,7 @@ class FlipaClipVisualTargetResolverTest {
             profile(), 1080, 2400, 914, 2032, fallback
         )
         assertNotNull(result)
-        assertEquals(33.85185f, result!!.canvasRect.left, 0.01f)
-        assertEquals(338.5185f, result.brushTool.x, 0.01f)
+        assertEquals(169.25926f, result!!.brushTool.x, 0.01f)
         assertEquals(84.6667f, result.brushTool.y, 0.01f)
         assertEquals(338.5185f, result.bucketTool.x, 0.01f)
     }

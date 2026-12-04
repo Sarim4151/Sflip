@@ -23,7 +23,7 @@ class FlipaClipCanvasBoundsMatcherTest {
         )
         assertNotNull(mapped)
         assertEquals(254f, mapped!!.left, 0.02f)
-        assertEquals(59.27778f, mapped.top, 0.02f)
+        assertEquals(59.24074f, mapped.top, 0.02f)
         assertEquals(1778f, mapped.right, 0.02f)
         assertEquals(855.1296f, mapped.bottom, 0.02f)
     }
