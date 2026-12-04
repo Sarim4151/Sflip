@@ -2269,6 +2269,130 @@ applyFromOpenPanel() }, delayMs)
         }
     }
 
+
+    /**
+     * Performs one guarded native lasso move, resize, or rotate gesture.
+     * All gesture points are derived from the recognized live selection overlay and
+     * explicitly mapped from the current screenshot bitmap into real display pixels.
+     * Success requires the expected selection geometry and a visible canvas change.
+     */
+    fun transformSelectionWithGesture(
+        request: FlipaClipTransformGestureRequest,
+        canvasRect: RectF,
+        delayMs: Long = 220L,
+        onResult: (Boolean) -> Unit
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isDrawingActive ||
+            activeTool != FlipaClipTool.TRANSFORM || detectCurrentEditorMode() != "Studio"
+        ) return false
+        val baseline = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline) ||
+            !FlipaClipLassoSelectionMatcher.hasActiveSelection(baseline)
+        ) return false
+        return captureStrokeVerificationImage { beforeImage ->
+            if (beforeImage == null || beforeImage.isRecycled) {
+                beforeImage?.let { if (!it.isRecycled) it.recycle() }
+                onResult(false)
+                return@captureStrokeVerificationImage
+            }
+            fun release(bitmap: Bitmap?) {
+                bitmap?.let { if (!it.isRecycled) it.recycle() }
+            }
+            fun fail(after: Bitmap? = null) {
+                release(beforeImage)
+                release(after)
+                onResult(false)
+            }
+            if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
+                fail()
+                return@captureStrokeVerificationImage
+            }
+            val beforeSnapshot = refreshUiCatalog()
+            val overlay = recognizeTransformOverlay(beforeImage, canvasRect)
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(beforeSnapshot) ||
+                !FlipaClipLassoSelectionMatcher.hasActiveSelection(beforeSnapshot) ||
+                overlay == null || metrics.widthPixels <= 0 || metrics.heightPixels <= 0
+            ) {
+                fail()
+                return@captureStrokeVerificationImage
+            }
+            val plan = FlipaClipTransformGesturePlanner.create(
+                overlay = overlay,
+                bitmapWidth = beforeImage.width,
+                bitmapHeight = beforeImage.height,
+                displayWidth = metrics.widthPixels,
+                displayHeight = metrics.heightPixels,
+                request = request
+            )
+            if (plan == null) {
+                fail()
+                return@captureStrokeVerificationImage
+            }
+            val latest = refreshUiCatalog()
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(latest) ||
+                !FlipaClipLassoSelectionMatcher.hasActiveSelection(latest) ||
+                detectCurrentEditorMode() != "Studio"
+            ) {
+                fail()
+                return@captureStrokeVerificationImage
+            }
+            val path = Path().apply {
+                moveTo(plan.startX.toFloat(), plan.startY.toFloat())
+                lineTo(plan.endX.toFloat(), plan.endY.toFloat())
+            }
+            val stroke = try {
+                GestureDescription.StrokeDescription(path, 0L, 420L)
+            } catch (_: IllegalArgumentException) {
+                fail()
+                return@captureStrokeVerificationImage
+            }
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            val accepted = try {
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        handler.postDelayed({
+                            if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
+                                fail()
+                                return@postDelayed
+                            }
+                            captureStrokeVerificationImage { afterImage ->
+                                if (afterImage == null || afterImage.isRecycled) {
+                                    fail(afterImage)
+                                    return@captureStrokeVerificationImage
+                                }
+                                val afterOverlay = recognizeTransformOverlay(afterImage, canvasRect)
+                                val visibleChange = try {
+                                    verifyVisibleCanvasChange(beforeImage, afterImage, canvasRect) ==
+                                        FlipaClipPostDrawVisualVerificationState.VERIFIED
+                                } catch (_: RuntimeException) { false }
+                                val afterSnapshot = refreshUiCatalog()
+                                val verified = afterOverlay != null &&
+                                    FlipaClipTransformGesturePlanner.transition(plan, afterOverlay) &&
+                                    visibleChange &&
+                                    FlipaClipUiSnapshotGuard.isFreshFlipaClip(afterSnapshot) &&
+                                    FlipaClipLassoSelectionMatcher.hasActiveSelection(afterSnapshot) &&
+                                    FlipaClipToolSelectionMatcher.isSelected(
+                                        afterSnapshot, FlipaClipControlRole.TRANSFORM
+                                    ) && detectCurrentEditorMode() == "Studio"
+                                release(beforeImage)
+                                release(afterImage)
+                                onResult(verified)
+                            }
+                        }, delayMs.coerceAtLeast(180L))
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        fail()
+                    }
+                }, null)
+            } catch (_: RuntimeException) { false }
+            if (!accepted) fail()
+        }
+    }
+
     /**
      * Converts the live canvas bounds into the screenshot's pixel space and requires
      * FlipaClip's pink lasso rectangle plus both floating selection controls.
