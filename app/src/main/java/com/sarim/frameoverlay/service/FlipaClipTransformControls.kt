@@ -1,6 +1,5 @@
 package com.sarim.frameoverlay.service
 
-import android.graphics.RectF
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +26,6 @@ import kotlinx.coroutines.delay
 /** User controls for guarded lasso move, resize and rotation gestures. */
 @Composable
 internal fun FlipaClipTransformControls(
-    canvasRect: RectF,
     enabled: Boolean
 ) {
     var moveX by remember { mutableStateOf("60") }
@@ -38,7 +36,7 @@ internal fun FlipaClipTransformControls(
     var handleIndex by remember { mutableIntStateOf(7) }
     var pending by remember { mutableStateOf(false) }
     var requestToken by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf("Calibrate the canvas, select Transform, then lasso artwork in Studio.") }
+    var status by remember { mutableStateOf("Select Transform, then lasso artwork in Studio.") }
 
     LaunchedEffect(pending, requestToken) {
         if (pending) {
@@ -62,8 +60,8 @@ internal fun FlipaClipTransformControls(
         requestToken += 1
         val token = requestToken
         pending = true
-        status = "Checking the live Transform tool, lasso and calibrated canvas…"
-        val accepted = service.transformSelectionWithGesture(request, RectF(canvasRect)) { verified ->
+        status = "Checking the live Transform tool and automatically detected canvas…"
+        val accepted = service.transformSelectionWithGesture(request) { verified ->
             if (requestToken == token) {
                 pending = false
                 status = if (verified) "Verified: $label completed and the selection changed as expected."
@@ -72,7 +70,7 @@ internal fun FlipaClipTransformControls(
         }
         if (!accepted && requestToken == token) {
             pending = false
-            status = "Blocked: calibrate the canvas, select Transform, make one lasso selection and retry."
+            status = "Blocked: keep the FlipaClip canvas visible, select Transform, make one lasso selection and retry."
         }
     }
 
@@ -90,7 +88,7 @@ internal fun FlipaClipTransformControls(
         Text("Lasso transform gestures", color = androidx.compose.ui.graphics.Color.White,
             style = MaterialTheme.typography.titleSmall)
         Text(
-            "Select Transform and lasso artwork first. Gestures use the calibrated canvas and are accepted only after visual verification. Move values are display pixels.",
+            "Select Transform and lasso artwork first. Gestures use automatically detected canvas bounds and are accepted only after visual verification. Move values are display pixels.",
             color = androidx.compose.ui.graphics.Color(0xFFD1D5DB),
             style = MaterialTheme.typography.bodySmall
         )

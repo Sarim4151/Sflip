@@ -202,7 +202,7 @@ object FlipaClipReferenceIconRecognizer {
     }
 
     /** Finds the largest connected neutral-white region, which is the canvas in these references. */
-    private fun findLargestBrightCanvasRegion(
+    internal fun findLargestBrightCanvasRegion(
         pixels: IntArray, width: Int, height: Int
     ): IntRect? {
         val count = width * height
@@ -217,6 +217,7 @@ object FlipaClipReferenceIconRecognizer {
         val visited = BooleanArray(count)
         val queue = IntArray(count)
         var bestArea = 0
+        var secondBestArea = 0
         var best: IntRect? = null
         for (start in 0 until count) {
             if (!bright[start] || visited[start]) continue
@@ -251,10 +252,14 @@ object FlipaClipReferenceIconRecognizer {
                 }
             }
             if (tail > bestArea) {
+                secondBestArea = bestArea
                 bestArea = tail
                 best = IntRect(minX, minY, maxX + 1, maxY + 1)
+            } else if (tail > secondBestArea) {
+                secondBestArea = tail
             }
         }
+        if (bestArea <= 0 || secondBestArea >= bestArea * 0.70f) return null
         return best
     }
 

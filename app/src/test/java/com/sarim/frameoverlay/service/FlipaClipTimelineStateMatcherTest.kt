@@ -59,6 +59,14 @@ class FlipaClipTimelineStateMatcherTest {
         ))
     }
 
+
+    @Test fun frameInventorySupportsGrowingTimelinesWithoutFixedFrameLimits() {
+        val controls = (1..128).map { index -> frame(index, selected = index == 128) }
+        val snapshot = frames(*controls.toTypedArray())
+        assertEquals((1..128).toSet(), FlipaClipTimelineStateMatcher.numberedFrameIndices(snapshot))
+        assertEquals(128, FlipaClipTimelineStateMatcher.selectedFrameIndex(snapshot))
+    }
+
     @Test fun detectsSelectedFrameTransition() {
         val before = FlipaClipTimelineStateMatcher.signature(snapshot(selected = false))
         assertTrue(FlipaClipTimelineStateMatcher.changed(before, snapshot(selected = true)))

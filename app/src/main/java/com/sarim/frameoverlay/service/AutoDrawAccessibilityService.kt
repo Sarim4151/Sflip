@@ -161,6 +161,65 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     fun refreshUiCatalog(): FlipaClipUiSnapshot =
         FlipaClipUiCatalog.scanRoots(acquireFlipaClipRoots()).also { latestUiSnapshot = it }
 
+
+    /**
+     * Identifies the current FlipaClip canvas from a fresh screenshot. No saved screen
+     * coordinates or user-dragged calibration points participate in this decision.
+     */
+    fun detectCanvasBounds(onResult: (RectF?) -> Unit): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || isDrawingActive) return false
+        val before = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) || before.truncated) return false
+        captureStrokeVerificationImage { image ->
+            if (image == null || image.isRecycled) {
+                image?.let { if (!it.isRecycled) it.recycle() }
+                onResult(null)
+                return@captureStrokeVerificationImage
+            }
+            val result = try {
+                val after = refreshUiCatalog()
+                if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) || after.truncated) null
+                else detectCanvasRectFromScreenshot(image)
+            } catch (_: RuntimeException) {
+                null
+            } finally {
+                if (!image.isRecycled) image.recycle()
+            }
+            onResult(result)
+        }
+        return true
+    }
+
+    private fun detectCanvasRectFromScreenshot(bitmap: Bitmap): RectF? {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        val profile = FlipaClipReferenceIconRecognizer.recognize(bitmap)
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        val mapped = FlipaClipCanvasBoundsMatcher.toDisplayRect(
+            profile.canvasBounds, bitmap.width, bitmap.height,
+            metrics.widthPixels, metrics.heightPixels
+        ) ?: return null
+        return RectF(mapped.left, mapped.top, mapped.right, mapped.bottom)
+    }
+
+    private fun normalizedCanvasBoundsFromScreenshot(bitmap: Bitmap): FlipaClipNormalizedCanvasBounds? {
+        val displayRect = detectCanvasRectFromScreenshot(bitmap) ?: return null
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return null
+        return runCatching {
+            FlipaClipNormalizedCanvasBounds(
+                displayRect.left / metrics.widthPixels,
+                displayRect.top / metrics.heightPixels,
+                displayRect.right / metrics.widthPixels,
+                displayRect.bottom / metrics.heightPixels
+            )
+        }.getOrNull()
+    }
+
+
     /**
      * Captures a temporary, downscaled screenshot after FlipaClip emits a UI event.
      * This is a visual-inspection fallback only: it does not click, OCR, upload, or save
@@ -509,8 +568,6 @@ class AutoDrawAccessibilityService : AccessibilityService() {
         ) return false
         val selectedLayer = FlipaClipLayerRowMatcher.selectedLayerIndex(initial) ?: return false
         if (!FlipaClipLayerRowMatcher.hasOnlySelectedLayer(initial, selectedLayer)) return false
-        val canvasBounds = calibratedCanvasBoundsForArtworkVerification() ?: return false
-
         // Capture the original artwork before opening the context menu. If Android
         // cannot provide a screenshot, do not perform an operation we cannot verify.
         captureStrokeVerificationImage { beforeImage ->
@@ -525,6 +582,11 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             fun fail() {
                 release(beforeImage)
                 onResult(false)
+            }
+            val canvasBounds = normalizedCanvasBoundsFromScreenshot(beforeImage)
+            if (canvasBounds == null) {
+                fail()
+                return@captureStrokeVerificationImage
             }
 
             if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
@@ -610,39 +672,6 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             }, configSafeDelay())
         }
         return true
-    }
-
-    /**
-     * The canvas crop is taken from the user's explicit calibration, not guessed screen
-     * coordinates. Duplication stays unavailable until the calibration rectangle is saved.
-     */
-    private fun calibratedCanvasBoundsForArtworkVerification(): FlipaClipNormalizedCanvasBounds? {
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
-        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return null
-        val prefs = getSharedPreferences("flipaclip_calibration_prefs", MODE_PRIVATE)
-        if (!prefs.getBoolean("canvasBoundsCalibrated", false)) return null
-        val defaults = FlipaClipUiTargets.defaultForScreen(
-            metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat()
-        ).canvasRect
-        val left = prefs.getFloat("boxLeft", defaults.left)
-        val top = prefs.getFloat("boxTop", defaults.top)
-        val right = left + prefs.getFloat("boxWidth", defaults.width())
-        val bottom = top + prefs.getFloat("boxHeight", defaults.height())
-        if (!left.isFinite() || !top.isFinite() || !right.isFinite() || !bottom.isFinite() ||
-            left < 0f || top < 0f || right > metrics.widthPixels || bottom > metrics.heightPixels ||
-            right - left < metrics.widthPixels * 0.15f ||
-            bottom - top < metrics.heightPixels * 0.08f
-        ) return null
-        return runCatching {
-            FlipaClipNormalizedCanvasBounds(
-                left / metrics.widthPixels,
-                top / metrics.heightPixels,
-                right / metrics.widthPixels,
-                bottom / metrics.heightPixels
-            )
-        }.getOrNull()
     }
 
     private fun verifyDuplicatedArtworkSimilarity(
@@ -2278,7 +2307,6 @@ applyFromOpenPanel() }, delayMs)
      */
     fun transformSelectionWithGesture(
         request: FlipaClipTransformGestureRequest,
-        canvasRect: RectF,
         delayMs: Long = 220L,
         onResult: (Boolean) -> Unit
     ): Boolean {
@@ -2311,7 +2339,8 @@ applyFromOpenPanel() }, delayMs)
                 return@captureStrokeVerificationImage
             }
             val beforeSnapshot = refreshUiCatalog()
-            val overlay = recognizeTransformOverlay(beforeImage, canvasRect)
+            val canvasRect = detectCanvasRectFromScreenshot(beforeImage)
+            val overlay = canvasRect?.let { recognizeTransformOverlay(beforeImage, it) }
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
@@ -2320,7 +2349,7 @@ applyFromOpenPanel() }, delayMs)
                 !FlipaClipToolSelectionMatcher.isSelected(
                     beforeSnapshot, FlipaClipControlRole.TRANSFORM, "Studio"
                 ) ||
-                overlay == null || metrics.widthPixels <= 0 || metrics.heightPixels <= 0
+                canvasRect == null || overlay == null || metrics.widthPixels <= 0 || metrics.heightPixels <= 0
             ) {
                 fail()
                 return@captureStrokeVerificationImage
@@ -2372,7 +2401,10 @@ applyFromOpenPanel() }, delayMs)
                                     fail(afterImage)
                                     return@captureStrokeVerificationImage
                                 }
-                                val afterOverlay = recognizeTransformOverlay(afterImage, canvasRect)
+                                val afterCanvasRect = detectCanvasRectFromScreenshot(afterImage)
+                                val afterOverlay = afterCanvasRect?.let {
+                                    recognizeTransformOverlay(afterImage, it)
+                                }
                                 val visibleChange = try {
                                     verifyVisibleCanvasChange(beforeImage, afterImage, canvasRect) ==
                                         FlipaClipPostDrawVisualVerificationState.VERIFIED
