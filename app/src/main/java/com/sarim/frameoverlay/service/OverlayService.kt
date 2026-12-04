@@ -109,6 +109,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
     private var isSelectingRange by mutableStateOf(false)
     private var rangeRequestToken by mutableIntStateOf(0)
+    private var layerRenameText by mutableStateOf("")
     private var layerOpacityPercent by mutableFloatStateOf(100f)
     private var layerActionStatus by mutableStateOf("Select one numbered layer and open its properties in FlipaClip first.")
     private var isLayerActionPending by mutableStateOf(false)
@@ -333,6 +334,35 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }, 8_000L)
     }
 
+    private fun renameSelectedLayerFromOverlay() {
+        if (isDrawing || isSelectingRange || isLayerActionPending) return
+        val requestedName = layerRenameText.trim()
+        if (requestedName.isBlank()) {
+            layerActionStatus = "Enter a non-empty layer name."
+            return
+        }
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            layerActionStatus = "Blocked: enable Sflip accessibility service."
+            return
+        }
+        isLayerActionPending = true
+        layerActionStatus = "Renaming the uniquely selected FlipaClip layer…"
+        val accepted = service.renameSelectedLayer(requestedName) { verified ->
+            isLayerActionPending = false
+            layerActionStatus = if (verified) {
+                layerRenameText = ""
+                "Verified: selected layer renamed to $requestedName."
+            } else {
+                "Not verified: layer rename did not pass the live postcondition. Inspect FlipaClip."
+            }
+        }
+        if (!accepted) {
+            isLayerActionPending = false
+            layerActionStatus = "Blocked: select exactly one numbered layer and expose its Rename action."
+        }
+    }
+
     private fun runLayerToggle(role: FlipaClipControlRole, label: String) {
         if (isDrawing || isSelectingRange || isLayerActionPending) return
         val service = AutoDrawAccessibilityService.instance
@@ -519,6 +549,19 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             )
                             val layerControlsEnabled = !isDrawing && !isSelectingRange &&
                                 !isLayerActionPending && AutoDrawAccessibilityService.instance != null
+                            OutlinedTextField(
+                                value = layerRenameText,
+                                onValueChange = { layerRenameText = it.take(32) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("New layer name") },
+                                singleLine = true,
+                                enabled = layerControlsEnabled
+                            )
+                            Button(
+                                onClick = { renameSelectedLayerFromOverlay() },
+                                enabled = layerControlsEnabled && layerRenameText.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isLayerActionPending) "Verifying…" else "Rename selected layer") }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = { runLayerToggle(FlipaClipControlRole.LAYER_VISIBILITY, "Layer visibility") },
