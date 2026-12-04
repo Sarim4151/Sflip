@@ -107,6 +107,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var rangeStartText by mutableStateOf("")
     private var rangeEndText by mutableStateOf("")
     private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
+    private var exposureTargetFrameText by mutableStateOf("")
+    private var exposureStatus by mutableStateOf("Select one cel in Studio and enter a later target frame.")
     private var isSelectingRange by mutableStateOf(false)
     private var rangeRequestToken by mutableIntStateOf(0)
     private var layerRenameText by mutableStateOf("")
@@ -291,6 +293,34 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
         }
         runCatching { windowManager.updateViewLayout(panelView, panelParams) }
+    }
+
+    private fun extendSelectedCelExposureFromOverlay() {
+        if (isDrawing || isSelectingRange || isTimelineActionPending || isLayerActionPending) return
+        val targetFrame = exposureTargetFrameText.toIntOrNull()
+        if (targetFrame == null || targetFrame <= 0) {
+            exposureStatus = "Enter a positive target frame number."
+            return
+        }
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            exposureStatus = "Blocked: enable Sflip accessibility service."
+            return
+        }
+        isTimelineActionPending = true
+        exposureStatus = "Checking the selected cel and visible target frame…"
+        val accepted = service.extendSelectedCelExposureToFrame(targetFrame) { verified ->
+            isTimelineActionPending = false
+            exposureStatus = if (verified) {
+                "Verified: selected cel exposure reaches frame $targetFrame."
+            } else {
+                "Not verified: the selected cel's exposure span did not match. Inspect the Studio timeline."
+            }
+        }
+        if (!accepted) {
+            isTimelineActionPending = false
+            exposureStatus = "Blocked: select one cel in Studio and ensure the later target frame is visible."
+        }
     }
 
     private fun selectFrameRangeFromOverlay() {
@@ -517,6 +547,28 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isSelectingRange) "Selecting…" else "Select frame range") }
                             Text(rangeStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
+
+                            Text("Selected cel exposure", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            OutlinedTextField(
+                                value = exposureTargetFrameText,
+                                onValueChange = { value ->
+                                    if (value.isEmpty() || value.all(Char::isDigit)) exposureTargetFrameText = value
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Extend through frame") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                enabled = !isDrawing && !isSelectingRange && !isTimelineActionPending &&
+                                    !isLayerActionPending
+                            )
+                            Button(
+                                onClick = { extendSelectedCelExposureFromOverlay() },
+                                enabled = !isDrawing && !isSelectingRange && !isTimelineActionPending &&
+                                    !isLayerActionPending && AutoDrawAccessibilityService.instance != null &&
+                                    exposureTargetFrameText.toIntOrNull()?.let { it > 0 } == true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isTimelineActionPending) "Stretching exposure…" else "Extend selected cel exposure") }
+                            Text(exposureStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
 
                             Text("Selected frame range actions", color = Color.White, style = MaterialTheme.typography.titleSmall)
                             val timelineControlsEnabled = !isDrawing && !isSelectingRange &&
