@@ -517,9 +517,14 @@ private fun MainAppScreen() {
                                                 }
                                                 isImportingPlanToStudio = false
                                                 result.onSuccess { imported ->
+                                                    val actorSummary = if (imported.importedActorPlacements > 0) {
+                                                        ", ${imported.importedActors} actors (${imported.importedActorPlacements} placements)"
+                                                    } else {
+                                                        ""
+                                                    }
                                                     Toast.makeText(
                                                         context,
-                                                        "Imported plan: ${imported.importedCels} cels, ${imported.heldExposureFrames} held frames, ${imported.importedAudioClips} audio clips.",
+                                                        "Imported plan: ${imported.importedCels} cels, ${imported.heldExposureFrames} held frames$actorSummary, ${imported.importedAudioClips} audio clips.",
                                                         Toast.LENGTH_LONG
                                                     ).show()
                                                     context.startActivity(

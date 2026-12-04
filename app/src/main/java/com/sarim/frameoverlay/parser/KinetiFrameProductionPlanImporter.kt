@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import com.donnclab.kinetiframe.KinetiFrameApplication
+import com.donnclab.kinetiframe.core.actor.document.PerformanceLimits
 import com.donnclab.kinetiframe.core.contracts.StoreResult
+import com.donnclab.kinetiframe.core.document.ActorPlacementReference
 import com.donnclab.kinetiframe.core.document.AssetKind
 import com.donnclab.kinetiframe.core.document.AudioClipPlacement
 import com.donnclab.kinetiframe.core.document.Layer
@@ -60,6 +62,9 @@ data class NativeAnimationImportResult(
     val heldExposureFrames: Int,
     val importedAudioClips: Int,
     val capabilityReport: AnimationRouteCapabilityReport,
+    val importedActors: Int = 0,
+    val importedPerformances: Int = 0,
+    val importedActorPlacements: Int = 0,
 )
 
 object KinetiFrameProductionPlanImporter {
@@ -72,13 +77,25 @@ object KinetiFrameProductionPlanImporter {
 
     fun capabilityReport() = AnimationRouteCapabilityReport(
         route = AnimationEditorRoute.NATIVE_SFLIP,
-        adapterVersion = "1",
+        adapterVersion = "2",
         features = listOf(
             AnimationFeatureCapability(AnimationFeature.FRAME_BY_FRAME_CELS, AnimationCapabilityStatus.SUPPORTED),
             AnimationFeatureCapability(AnimationFeature.EXPOSURE_HOLDS, AnimationCapabilityStatus.SUPPORTED),
-            AnimationFeatureCapability(AnimationFeature.RIGGED_ACTORS, AnimationCapabilityStatus.NOT_IMPLEMENTED),
-            AnimationFeatureCapability(AnimationFeature.PERFORMANCE_CURVES, AnimationCapabilityStatus.NOT_IMPLEMENTED),
-            AnimationFeatureCapability(AnimationFeature.MIXED_RIG_AND_DRAWN_SCENES, AnimationCapabilityStatus.PARTIAL),
+            AnimationFeatureCapability(
+                AnimationFeature.RIGGED_ACTORS,
+                AnimationCapabilityStatus.SUPPORTED,
+                "Custom-v1 and template rigs with arbitrary joint IDs, revisioned raster artwork, and native ActorRepository persistence.",
+            ),
+            AnimationFeatureCapability(
+                AnimationFeature.PERFORMANCE_CURVES,
+                AnimationCapabilityStatus.PARTIAL,
+                "Pose keys, artwork variant keys, and root-motion curves are authored natively; Bezier curve and IK contact editing remain in studio.",
+            ),
+            AnimationFeatureCapability(
+                AnimationFeature.MIXED_RIG_AND_DRAWN_SCENES,
+                AnimationCapabilityStatus.SUPPORTED,
+                "Rigged actor placements composite natively alongside multi-layer frame-by-frame raster cels and exposure holds.",
+            ),
             AnimationFeatureCapability(AnimationFeature.AUDIO_TRACKS, AnimationCapabilityStatus.PARTIAL, "PCM16 mono WAV placements are supported."),
             AnimationFeatureCapability(AnimationFeature.SCENE_CHECKPOINTS, AnimationCapabilityStatus.PARTIAL, "One import is limited to 10,000 frames; split long projects into scene segments."),
             AnimationFeatureCapability(AnimationFeature.SEMANTIC_VISUAL_QA, AnimationCapabilityStatus.NOT_IMPLEMENTED),
@@ -95,11 +112,24 @@ object KinetiFrameProductionPlanImporter {
         validateSupportedFeatures(plan)
 
         val assetsById = plan.assets.associateBy { it.id }
-        val usedAssetIds = buildSet {
+        val subjectsById = plan.subjects.associateBy { it.id }
+        val riggedActions = plan.actions.filter {
+            it.method == AnimationMethod.RIGGED || it.method == AnimationMethod.HYBRID
+        }
+        val riggedSubjectIds = riggedActions.map { it.subjectId }.distinct()
+        val resolvedRigsBySubjectId = riggedSubjectIds.associateWith { subjectId ->
+            KinetiFrameRiggedActorAdapter.loadAndValidateRigDefinition(
+                plan = plan,
+                subject = subjectsById.getValue(subjectId),
+                assetResolver = assetResolver,
+            )
+        }
+
+        val celAndAudioAssetIds = buildSet {
             plan.cels.mapNotNullTo(this) { it.assetId }
             plan.audioClips.mapTo(this) { it.assetId }
         }
-        val resolvedAssets = usedAssetIds.associateWith { assetId ->
+        val resolvedAssets = celAndAudioAssetIds.associateWith { assetId ->
             assetResolver.resolve(assetsById.getValue(assetId)).also { file ->
                 require(file.isFile) { "Animation asset is missing: " + assetId }
             }
@@ -117,6 +147,7 @@ object KinetiFrameProductionPlanImporter {
             is StoreResult.Failure -> throw IllegalStateException(created.message, created.cause)
         }
 
+        val createdActorIds = mutableListOf<String>()
         try {
             val projectDirectory = container.projectOpener.projectDirectory(manifest.projectId)
             val assetDirectory = File(projectDirectory, "project-assets/sflip")
@@ -124,7 +155,7 @@ object KinetiFrameProductionPlanImporter {
 
             val copiedFiles = mutableMapOf<String, File>()
             val projectAssets = mutableMapOf<String, ProjectAsset>()
-            usedAssetIds.forEach { assetId ->
+            celAndAudioAssetIds.forEach { assetId ->
                 val asset = assetsById.getValue(assetId)
                 val destination = File(assetDirectory, assetId + "." + extensionFor(asset))
                 resolvedAssets.getValue(assetId).copyTo(destination, overwrite = false)
@@ -140,6 +171,7 @@ object KinetiFrameProductionPlanImporter {
                 )
             }
 
+            val totalWorkItems = (plan.cels.size + riggedActions.size).coerceAtLeast(1)
             val frameCache = FrameCacheManager(
                 cacheDir = File(projectDirectory, "frames"),
                 scope = this,
@@ -158,20 +190,67 @@ object KinetiFrameProductionPlanImporter {
                         sourceFrame = cel.startFrame,
                     )
                 }
-                onProgress(index + 1, plan.cels.size)
+                onProgress(index + 1, totalWorkItems)
             }
-            frameCache.persistAllToDisk(layers.map { it.id }, plan.totalFrames)
+            if (layers.isNotEmpty() && plan.cels.isNotEmpty()) {
+                frameCache.persistAllToDisk(layers.map { it.id }, plan.totalFrames)
+            }
 
             val audioPlacements = createAudioPlacements(plan, copiedFiles)
+            val baseProjectDocument = ProjectDocument(
+                id = manifest.projectId,
+                stage = stage,
+                fps = plan.fps,
+                layers = layers,
+                assets = projectAssets,
+                audioClips = audioPlacements.associateBy { it.clipId },
+            )
+
+            val now = System.currentTimeMillis()
+            val importedActorsBySubjectId = linkedMapOf<String, ImportedNativeActor>()
+            resolvedRigsBySubjectId.forEach { (subjectId, rigAndFiles) ->
+                val actor = KinetiFrameRiggedActorAdapter.createActorAndRevision(
+                    container = container,
+                    subject = subjectsById.getValue(subjectId),
+                    definition = rigAndFiles.first,
+                    artworkFiles = rigAndFiles.second,
+                    nowEpochMs = now,
+                )
+                createdActorIds += actor.manifest.actorId
+                importedActorsBySubjectId[subjectId] = actor
+            }
+
+            val baseActorZIndex = (layers.maxOfOrNull { it.zIndex } ?: 0) + 1
+            val importedPerformances = mutableListOf<com.donnclab.kinetiframe.core.actor.document.PerformanceDocument>()
+            val actorPlacements = mutableListOf<ActorPlacementReference>()
+            riggedActions.forEachIndexed { actionIndex, action ->
+                val subject = subjectsById.getValue(action.subjectId)
+                val actor = importedActorsBySubjectId.getValue(action.subjectId)
+                val performance = KinetiFrameRiggedActorAdapter.buildAndSavePerformance(
+                    container = container,
+                    projectId = manifest.projectId,
+                    plan = plan,
+                    action = action,
+                    actor = actor,
+                    nowEpochMs = now,
+                )
+                importedPerformances += performance
+                actorPlacements += KinetiFrameRiggedActorAdapter.createAndValidatePlacement(
+                    container = container,
+                    projectDocument = baseProjectDocument,
+                    subject = subject,
+                    action = action,
+                    actor = actor,
+                    performance = performance,
+                    defaultZIndex = baseActorZIndex + actionIndex,
+                )
+                onProgress(plan.cels.size + actionIndex + 1, totalWorkItems)
+            }
+
             val linkedCels = frameCache.exposures()
             val saveDocument = ProjectSaveDocument(
-                project = ProjectDocument(
-                    id = manifest.projectId,
-                    stage = stage,
-                    fps = plan.fps,
-                    layers = layers,
-                    assets = projectAssets,
-                    audioClips = audioPlacements.associateBy { it.clipId },
+                project = baseProjectDocument.copy(
+                    actorPlacements = actorPlacements.associateBy { it.placementId },
                 ),
                 frameLayers = (0 until plan.totalFrames).associateWith { layers },
                 totalFrames = plan.totalFrames,
@@ -203,17 +282,54 @@ object KinetiFrameProductionPlanImporter {
             check(reopened.project.audioClips.size == audioPlacements.size) {
                 "Native audio placements did not survive save/reopen."
             }
+            check(reopened.project.actorPlacements.size == actorPlacements.size) {
+                "Native actor placements did not survive save/reopen."
+            }
+            actorPlacements.forEach { expected ->
+                val actual = reopened.project.actorPlacements[expected.placementId]
+                    ?: error("Actor placement '${expected.placementId}' did not survive save/reopen.")
+                check(
+                    actual.actorId == expected.actorId &&
+                        actual.actorRevisionId == expected.actorRevisionId &&
+                        actual.performanceId == expected.performanceId &&
+                        actual.startFrame == expected.startFrame &&
+                        actual.durationFrames == expected.durationFrames,
+                ) {
+                    "Actor placement '${expected.placementId}' metadata did not survive save/reopen."
+                }
+                check(container.actors.load(actual.actorId) is StoreResult.Value) {
+                    "Native actor '${actual.actorId}' could not be reloaded after save."
+                }
+                check(container.performances.load(manifest.projectId, actual.performanceId) is StoreResult.Value) {
+                    "Native performance '${actual.performanceId}' could not be reloaded after save."
+                }
+                KinetiFrameRiggedActorAdapter.verifyPlacementRenderable(
+                    container = container,
+                    placement = actual,
+                    projectId = manifest.projectId,
+                    fps = plan.fps,
+                    frame = actual.startFrame,
+                )
+            }
 
-            writePlanManifest(projectDirectory, plan, manifest.projectId, usedAssetIds)
+            val allUsedAssetIds = buildSet {
+                addAll(celAndAudioAssetIds)
+                importedActorsBySubjectId.values.forEach { addAll(it.usedAssetIds) }
+            }
+            writePlanManifest(projectDirectory, plan, manifest.projectId, allUsedAssetIds)
             NativeAnimationImportResult(
                 projectId = manifest.projectId,
                 importedCels = plan.cels.size,
                 heldExposureFrames = plan.cels.sumOf { (it.endFrameExclusive - it.startFrame - 1).coerceAtLeast(0) },
                 importedAudioClips = audioPlacements.size,
                 capabilityReport = capabilityReport(),
+                importedActors = importedActorsBySubjectId.size,
+                importedPerformances = importedPerformances.size,
+                importedActorPlacements = actorPlacements.size,
             )
         } catch (error: Throwable) {
             container.projectCatalog.delete(manifest.projectId)
+            KinetiFrameRiggedActorAdapter.rollbackActors(container, createdActorIds)
             throw error
         }
     }
@@ -227,16 +343,37 @@ object KinetiFrameProductionPlanImporter {
         require(plan.stage.widthPx.toLong() * plan.stage.heightPx.toLong() <= MAX_STAGE_PIXELS) {
             "Native adapter supports up to 4K-class stage pixel counts on this phone."
         }
-        require(plan.cels.isNotEmpty()) { "Native frame-by-frame import needs at least one artwork cel." }
+        val riggedActions = plan.actions.filter {
+            it.method == AnimationMethod.RIGGED || it.method == AnimationMethod.HYBRID
+        }
+        require(plan.cels.isNotEmpty() || riggedActions.isNotEmpty()) {
+            "Native import needs at least one raster artwork cel or rigged/hybrid action."
+        }
         require(plan.cels.all { !it.assetId.isNullOrBlank() }) {
             "Every native cel needs a generated/imported artwork asset; pending artwork briefs cannot be rendered yet."
         }
-        val unsupportedActions = plan.actions.filter { it.method != AnimationMethod.FRAME_BY_FRAME }
-        require(unsupportedActions.isEmpty()) {
-            "Native rigged/hybrid action execution is not implemented yet. No project was created. Unsupported actions: " +
-                unsupportedActions.joinToString { it.id }
-        }
         val assets = plan.assets.associateBy { it.id }
+        val subjects = plan.subjects.associateBy { it.id }
+        riggedActions.forEach { action ->
+            val subject = subjects[action.subjectId]
+                ?: throw IllegalArgumentException("Rigged action '${action.id}' references unknown subject '${action.subjectId}'.")
+            val rigAssetId = subject.rigDefinitionAssetId
+            require(!rigAssetId.isNullOrBlank()) {
+                "Rigged action '${action.id}' requires subject '${subject.id}' to provide a rigDefinitionAssetId."
+            }
+            val rigAsset = assets[rigAssetId]
+                ?: throw IllegalArgumentException("Rigged action '${action.id}' references unknown rig definition asset '$rigAssetId'.")
+            require(!rigAsset.referenceOnly) {
+                "Reference-only asset '$rigAssetId' cannot be used as a native rig definition."
+            }
+            require(KinetiFrameRiggedActorAdapter.isSupportedRigMimeType(rigAsset.mimeType)) {
+                "Native rig definitions must use JSON (application/json); asset '$rigAssetId' uses '${rigAsset.mimeType}'."
+            }
+            val durationMicros = (action.endFrameExclusive - action.startFrame).toLong() * 1_000_000L / plan.fps
+            require(durationMicros in 1L..PerformanceLimits.MAX_DURATION_MICROS) {
+                "Rigged action '${action.id}' exceeds KinetiFrame's 2-minute performance duration limit."
+            }
+        }
         plan.cels.forEach { cel ->
             val mime = assets.getValue(cel.assetId!!).mimeType.lowercase()
             require(mime in SUPPORTED_IMAGE_MIME_TYPES) {

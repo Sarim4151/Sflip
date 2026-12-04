@@ -100,8 +100,16 @@ class KinetiFrameProductionPlanImporterTest {
             val projectDirectory = app.container.projectOpener.projectDirectory(imported.projectId)
             assertTrue(File(projectDirectory, "sflip-animation-plan.json").isFile)
             assertEquals(
-                com.sarim.frameoverlay.model.AnimationCapabilityStatus.NOT_IMPLEMENTED,
+                com.sarim.frameoverlay.model.AnimationCapabilityStatus.SUPPORTED,
                 imported.capabilityReport.statusOf(com.sarim.frameoverlay.model.AnimationFeature.RIGGED_ACTORS),
+            )
+            assertEquals(
+                com.sarim.frameoverlay.model.AnimationCapabilityStatus.SUPPORTED,
+                imported.capabilityReport.statusOf(com.sarim.frameoverlay.model.AnimationFeature.MIXED_RIG_AND_DRAWN_SCENES),
+            )
+            assertEquals(
+                com.sarim.frameoverlay.model.AnimationCapabilityStatus.NOT_IMPLEMENTED,
+                imported.capabilityReport.statusOf(com.sarim.frameoverlay.model.AnimationFeature.SEMANTIC_VISUAL_QA),
             )
         } finally {
             projectId?.let { app.container.projectCatalog.delete(it) }
@@ -110,7 +118,7 @@ class KinetiFrameProductionPlanImporterTest {
     }
 
     @Test
-    fun refusesRiggedActionsBeforeCreatingANativeProject() {
+    fun refusesRiggedActionsWithoutRigDefinitionBeforeCreatingANativeProject() {
         val plan = validPlan()
         val invalid = plan.copy(
             subjects = plan.subjects.map { it.copy(animationMethod = AnimationMethod.HYBRID) },
@@ -118,9 +126,9 @@ class KinetiFrameProductionPlanImporterTest {
         )
         try {
             KinetiFrameProductionPlanImporter.validateSupportedFeatures(invalid)
-            fail("Rigged action must not be silently degraded to a raster cel.")
+            fail("Rigged action without rig definition must fail closed.")
         } catch (expected: IllegalArgumentException) {
-            assertTrue(expected.message.orEmpty().contains("not implemented"))
+            assertTrue(expected.message.orEmpty().contains("rigDefinitionAssetId"))
         }
     }
 
