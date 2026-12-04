@@ -59,7 +59,7 @@ class FlipaClipExposureStretchGesturePlannerTest {
         assertEquals(1, plan.selectedFrameNumber)
 
         assertNull(FlipaClipExposureStretchGesturePlanner.create(before, 2, 4))
-        assertNull(FlipaClipExposureStretchGesturePlanner.create(before, 1, 2))
+        assertNull(FlipaClipExposureStretchGesturePlanner.create(before, 1, 1))
         assertNull(FlipaClipExposureStretchGesturePlanner.create(
             before.copy(capturedAtEpochMs = 1L), 1, 4
         ))
