@@ -109,6 +109,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
     private var exposureTargetFrameText by mutableStateOf("")
     private var exposureStatus by mutableStateOf("Select one cel in Studio and enter a later target frame.")
+    private var duplicateFrameStatus by mutableStateOf("Select the final frame in Studio to duplicate it after itself.")
     private var isSelectingRange by mutableStateOf(false)
     private var rangeRequestToken by mutableIntStateOf(0)
     private var layerRenameText by mutableStateOf("")
@@ -320,6 +321,29 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (!accepted) {
             isTimelineActionPending = false
             exposureStatus = "Blocked: select one cel in Studio and ensure the later target frame is visible."
+        }
+    }
+
+    private fun duplicateSelectedLastFrameFromOverlay() {
+        if (isDrawing || isSelectingRange || isTimelineActionPending || isLayerActionPending) return
+        val service = AutoDrawAccessibilityService.instance
+        if (service == null) {
+            duplicateFrameStatus = "Blocked: enable Sflip accessibility service."
+            return
+        }
+        isTimelineActionPending = true
+        duplicateFrameStatus = "Opening the selected frame's native Copy menu…"
+        val accepted = service.duplicateSelectedLastFrame { appended ->
+            isTimelineActionPending = false
+            duplicateFrameStatus = if (appended) {
+                "Frame appended and selected. Accessibility confirms the new frame; inspect its artwork visually."
+            } else {
+                "Not verified. No success was reported; inspect the Studio timeline before retrying."
+            }
+        }
+        if (!accepted) {
+            isTimelineActionPending = false
+            duplicateFrameStatus = "Blocked: select the unique final frame and one layer in Studio."
         }
     }
 
@@ -547,6 +571,19 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isSelectingRange) "Selecting…" else "Select frame range") }
                             Text(rangeStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
+
+                            Text("Native frame duplication", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Button(
+                                onClick = { duplicateSelectedLastFrameFromOverlay() },
+                                enabled = !isDrawing && !isSelectingRange && !isTimelineActionPending &&
+                                    !isLayerActionPending && AutoDrawAccessibilityService.instance != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isTimelineActionPending) "Duplicating frame…" else "Duplicate selected final frame") }
+                            Text(
+                                duplicateFrameStatus,
+                                color = Color(0xFFD1D5DB),
+                                style = MaterialTheme.typography.bodySmall
+                            )
 
                             Text("Selected cel exposure", color = Color.White, style = MaterialTheme.typography.titleSmall)
                             OutlinedTextField(

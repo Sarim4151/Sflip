@@ -492,6 +492,81 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Duplicates the selected final Studio frame using FlipaClip's native context menu.
+     * It fails closed unless the selected frame is the unique last frame and the live
+     * menu exposes exact Copy and Paste After actions. The postcondition verifies that
+     * exactly one sequential frame was appended and the selected layer stayed stable.
+     * Artwork pixels are not independently readable through accessibility metadata.
+     */
+    fun duplicateSelectedLastFrame(onResult: (Boolean) -> Unit): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || isDrawingActive ||
+            detectCurrentEditorMode() != "Studio"
+        ) return false
+        val before = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
+        val selectedFrame = FlipaClipTimelineStateMatcher.selectedFrameIndex(before) ?: return false
+        val frames = FlipaClipTimelineStateMatcher.numberedFrameIndices(before)
+        if (frames.isEmpty() || frames != (1..(frames.maxOrNull() ?: 0)).toSet() ||
+            selectedFrame != frames.maxOrNull()
+        ) return false
+        val selectedLayer = FlipaClipLayerRowMatcher.selectedLayerIndex(before) ?: return false
+        if (!FlipaClipLayerRowMatcher.hasOnlySelectedLayer(before, selectedLayer)) return false
+        val source = FlipaClipFrameDuplicateMatcher.selectedLastFrameLongClickControl(
+            before, selectedFrame
+        ) ?: return false
+        val longClick = android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (!performLiveAccessibilityAction(source, longClick)) return false
+
+        handler.postDelayed({
+            if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
+                onResult(false)
+                return@postDelayed
+            }
+            val copyMenu = refreshUiCatalog()
+            val copy = FlipaClipFrameDuplicateMatcher.exactMenuAction(copyMenu, "Copy")
+            if (copy == null || !performDetectedAction(copy.key, click)) {
+                onResult(false)
+                return@postDelayed
+            }
+            handler.postDelayed({
+                if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
+                    onResult(false)
+                    return@postDelayed
+                }
+                val afterCopy = refreshUiCatalog()
+                val sourceAgain = FlipaClipFrameDuplicateMatcher.selectedLastFrameLongClickControl(
+                    afterCopy, selectedFrame
+                )
+                if (sourceAgain == null || !performLiveAccessibilityAction(sourceAgain, longClick)) {
+                    onResult(false)
+                    return@postDelayed
+                }
+                handler.postDelayed({
+                    val pasteMenu = refreshUiCatalog()
+                    val pasteAfter = FlipaClipFrameDuplicateMatcher.exactMenuAction(
+                        pasteMenu, "Paste After"
+                    )
+                    if (pasteAfter == null || !performDetectedAction(pasteAfter.key, click)) {
+                        onResult(false)
+                        return@postDelayed
+                    }
+                    handler.postDelayed({
+                        val after = refreshUiCatalog()
+                        onResult(
+                            detectCurrentEditorMode(after) == "Studio" &&
+                                FlipaClipFrameDuplicateMatcher.appendedFrameTransition(
+                                    before, after, selectedFrame, selectedLayer
+                                )
+                        )
+                    }, configSafeDelay())
+                }, configSafeDelay())
+            }, configSafeDelay())
+        }, configSafeDelay())
+        return true
+    }
+
+    /**
      * Runs a selected-range Group/Ungroup/Split command only in Studio after proving
      * one contiguous frame range. Success requires that same range to remain selected
      * and the timeline inventory/signature to confirm a real mutation.
