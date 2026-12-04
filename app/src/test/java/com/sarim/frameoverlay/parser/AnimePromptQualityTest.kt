@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.parser
 
+import com.sarim.frameoverlay.model.AnimationStage
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,5 +29,29 @@ class AnimePromptQualityTest {
         val prompt = AiScriptClient.buildAnimePrompt("A girl runs", 24)
         assertTrue(prompt.contains("Avoid boxy torsos, stick limbs"))
         assertTrue(prompt.contains("Do not replace a detailed subject with one outline polygon"))
+    }
+
+    @Test
+    fun animePromptHonorsSelectedFps() {
+        val prompt = AiScriptClient.buildAnimePrompt("A fox leaps across rooftops", 12, fps = 12)
+        assertTrue(prompt.contains("\"fps\":12"))
+        assertTrue(prompt.contains("keep timing at 12 fps"))
+    }
+
+    @Test
+    fun productionPlanPromptPreservesFpsStageSpeciesAgnosticSubjectsAndNoNarration() {
+        val prompt = AiScriptClient.buildProductionPlanPrompt(
+            script = "A mechanical moth hovers beside a lantern",
+            framesPerScene = 24,
+            fps = 12,
+            stage = AnimationStage(1080, 1920),
+        )
+        assertTrue(prompt.contains("\"schemaVersion\":1"))
+        assertTrue(prompt.contains("\"fps\":12"))
+        assertTrue(prompt.contains("\"widthPx\":1080"))
+        assertTrue(prompt.contains("\"heightPx\":1920"))
+        assertTrue(prompt.contains("half-open [startFrame, endFrameExclusive)"))
+        assertTrue(prompt.contains("Support any species or subject kind"))
+        assertTrue(prompt.contains("Do not include narration, speech synthesis, or TTS"))
     }
 }

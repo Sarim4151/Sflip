@@ -49,6 +49,7 @@ object KinetiFrameProjectImporter {
         context: Context,
         project: AnimationProject,
         audioImports: List<AudioTrackImport> = emptyList(),
+        stage: StageDimensions = StageDimensions.LandscapeHd,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
         require(project.frames.isNotEmpty()) { "There are no frames to import." }
@@ -63,7 +64,6 @@ object KinetiFrameProjectImporter {
             ?: error("The Animation Studio application container is unavailable.")
         val container = app.container
         val safeName = project.name.trim().take(48).ifBlank { "Sflip Animation" }
-        val stage = StageDimensions.LandscapeHd
         val fps = project.fps.coerceIn(1, 30)
         val created = container.projectCatalog.create(name = safeName, stage = stage, fps = fps)
         val manifest = when (created) {

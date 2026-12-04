@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.PointF
 import android.net.Uri
 import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.CameraEffect
 import com.sarim.frameoverlay.model.ColorRole
@@ -19,6 +20,11 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
+sealed class LoadedAnimationDocument {
+    data class VectorProject(val project: AnimationProject) : LoadedAnimationDocument()
+    data class ProductionPlan(val plan: AnimationProductionPlan) : LoadedAnimationDocument()
+}
+
 object FrameLoader {
 
     @Volatile
@@ -30,10 +36,33 @@ object FrameLoader {
         private set
 
     @Volatile
+    var currentProductionPlan: AnimationProductionPlan? = null
+        private set
+
+    @Volatile
     var drawConfig: FlipaClipDrawConfig = FlipaClipDrawConfig()
 
     fun setProject(project: AnimationProject) {
         currentProject = project
+    }
+
+    fun setProductionPlan(plan: AnimationProductionPlan?) {
+        currentProductionPlan = plan
+    }
+
+    fun loadDocumentFromUri(context: Context, uri: Uri): Result<LoadedAnimationDocument> = runCatching {
+        val text = context.contentResolver.openInputStream(uri)
+            ?.bufferedReader()
+            ?.use { it.readText() }
+            ?: error("Unable to read file")
+
+        val trimmed = text.trim()
+        if (trimmed.startsWith("{") && AnimationProductionPlanJsonParser.isProductionPlanJson(trimmed)) {
+            val plan = AnimationProductionPlanJsonParser.parse(trimmed)
+            currentProductionPlan = plan
+            return@runCatching LoadedAnimationDocument.ProductionPlan(plan)
+        }
+        LoadedAnimationDocument.VectorProject(loadProjectFromText(trimmed))
     }
 
     fun loadFromUri(context: Context, uri: Uri): Result<AnimationProject> = runCatching {
@@ -42,7 +71,10 @@ object FrameLoader {
             ?.use { it.readText() }
             ?: error("Unable to read file")
 
-        val trimmed = text.trim()
+        loadProjectFromText(text.trim())
+    }
+
+    private fun loadProjectFromText(trimmed: String): AnimationProject {
         val project = when {
             trimmed.startsWith("{") -> parseJson(trimmed)
             trimmed.contains("<svg", ignoreCase = true) -> parseSvgAsSingleFrame(trimmed)
@@ -55,7 +87,7 @@ object FrameLoader {
                 AssetBank.autoSaveStamp(PremadeVectorAsset(stampId, project.name, first.foregroundStrokes, first.foregroundFills))
             }
         }
-        project
+        return project
     }
 
     fun importAsPremadeStamp(context: Context, uri: Uri, stampName: String): Result<PremadeVectorAsset> = runCatching {

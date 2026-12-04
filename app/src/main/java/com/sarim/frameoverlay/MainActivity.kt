@@ -61,8 +61,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.donnclab.kinetiframe.core.document.StageDimensions
 import com.sarim.frameoverlay.model.AiModelProvider
 import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.BackgroundMode
 import com.sarim.frameoverlay.model.CharacterSheet
 import com.sarim.frameoverlay.model.ColorRole
@@ -77,9 +79,12 @@ import com.sarim.frameoverlay.model.OutfitStyle
 import com.sarim.frameoverlay.parser.AudioTrackImport
 import com.sarim.frameoverlay.parser.AudioTrackKind
 import com.sarim.frameoverlay.parser.AiScriptClient
+import com.sarim.frameoverlay.parser.AnimationProductionPlanJsonParser
 import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
+import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
@@ -126,6 +131,7 @@ private fun MainAppScreen() {
     var visualUiProfile by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualUiProfile) }
 
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
+    var activeProductionPlan by remember { mutableStateOf(FrameLoader.currentProductionPlan) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
     var pendingAudioImports by remember { mutableStateOf<List<AudioTrackImport>>(emptyList()) }
@@ -136,14 +142,18 @@ private fun MainAppScreen() {
     var audioLicenseText by remember { mutableStateOf("Unverified") }
     var audioAttributionText by remember { mutableStateOf("") }
     var fps by remember { mutableIntStateOf(24) }
+    var selectedStage by remember { mutableStateOf(AnimationStage(1920, 1080)) }
     var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
 
     var selectedProvider by remember { mutableStateOf(AiModelProvider.GEMINI) }
     var apiKeyOrUrl by remember { mutableStateOf("") }
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
+    var isGeneratingPlan by remember { mutableStateOf(false) }
     var isImportingToStudio by remember { mutableStateOf(false) }
     var studioImportProgress by remember { mutableIntStateOf(0) }
+    var isImportingPlanToStudio by remember { mutableStateOf(false) }
+    var planImportProgress by remember { mutableIntStateOf(0) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
     var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
@@ -212,9 +222,19 @@ private fun MainAppScreen() {
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            FrameLoader.loadFromUri(context, uri).onSuccess { proj ->
-                activeProject = proj; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
-                Toast.makeText(context, "Loaded ${proj.name} (${proj.frames.size}f)", Toast.LENGTH_SHORT).show()
+            FrameLoader.loadDocumentFromUri(context, uri).onSuccess { doc ->
+                when (doc) {
+                    is LoadedAnimationDocument.VectorProject -> {
+                        activeProject = doc.project; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                        Toast.makeText(context, "Loaded ${doc.project.name} (${doc.project.frames.size}f)", Toast.LENGTH_SHORT).show()
+                    }
+                    is LoadedAnimationDocument.ProductionPlan -> {
+                        activeProductionPlan = doc.plan
+                        fps = doc.plan.fps.coerceIn(1, 30)
+                        selectedStage = doc.plan.stage
+                        Toast.makeText(context, "Loaded production plan: ${doc.plan.name} (${doc.plan.totalFrames}f @ ${doc.plan.fps}fps)", Toast.LENGTH_LONG).show()
+                    }
+                }
             }.onFailure { err -> Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_LONG).show() }
         }
     }
@@ -336,16 +356,145 @@ private fun MainAppScreen() {
                             }
                         }
 
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            Text("Stage:")
+                            listOf(
+                                "Landscape 16:9" to AnimationStage(1920, 1080),
+                                "Portrait 9:16" to AnimationStage(1080, 1920),
+                                "Square 1:1" to AnimationStage(1080, 1080),
+                            ).forEach { (label, preset) ->
+                                FilterChip(
+                                    selected = selectedStage == preset,
+                                    onClick = { selectedStage = preset },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
                         Text("Default scene duration: ${"%.1f".format(defaultDurationSec)}s (${(defaultDurationSec * fps).roundToInt()} frames)")
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
                         OutlinedButton(
-                            enabled = !isGeneratingAi && apiKeyOrUrl.isNotBlank(),
+                            enabled = !isGeneratingAi && !isGeneratingPlan && apiKeyOrUrl.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                isGeneratingPlan = true
+                                scope.launch {
+                                    val result = AiScriptClient.generateProductionPlanWithModel(
+                                        provider = selectedProvider,
+                                        apiKeyOrUrl = apiKeyOrUrl,
+                                        modelName = modelName,
+                                        script = scriptText,
+                                        framesPerScene = (defaultDurationSec * fps).roundToInt(),
+                                        fps = fps,
+                                        stage = selectedStage
+                                    )
+                                    isGeneratingPlan = false
+                                    result.onSuccess { plan ->
+                                        FrameLoader.setProductionPlan(plan)
+                                        activeProductionPlan = plan
+                                        val summary = AnimationProductionPlanJsonParser.summarize(plan)
+                                        Toast.makeText(
+                                            context,
+                                            "Production plan ready: ${summary.sceneCount} scenes, ${summary.celCount} cels (${summary.readyAssetCelCount} ready assets, ${summary.pendingBriefCelCount} briefs).",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, err.message ?: "Plan generation failed", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        ) { if (isGeneratingPlan) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Production Plan") }
+
+                        activeProductionPlan?.let { plan ->
+                            val summary = remember(plan) { AnimationProductionPlanJsonParser.summarize(plan) }
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Production Plan: ${plan.name}", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${plan.fps} fps • ${plan.stage.widthPx}×${plan.stage.heightPx} • ${plan.totalFrames} frames",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "${summary.sceneCount} scenes, ${summary.shotCount} shots, ${summary.subjectCount} subjects, ${summary.layerCount} layers, ${summary.celCount} cels (${summary.heldExposureFrames} held)",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "Artwork cels: ${summary.readyAssetCelCount}/${summary.celCount} raster ready, ${summary.pendingBriefCelCount} pending briefs" +
+                                            if (summary.audioClipCount > 0) " • ${summary.audioClipCount} audio clips" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (summary.warnings.isNotEmpty()) {
+                                        Text(
+                                            "Warnings (${summary.warnings.size}): ${summary.warnings.first().message}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    if (!summary.nativeImportReady && summary.nativeImportBlockReason != null) {
+                                        Text(
+                                            "Native import blocked: ${summary.nativeImportBlockReason}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isImportingPlanToStudio && summary.nativeImportReady,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            isImportingPlanToStudio = true
+                                            planImportProgress = 0
+                                            scope.launch {
+                                                val result = runCatching {
+                                                    KinetiFrameProductionPlanImporter.importPlan(context, plan) { completed, total ->
+                                                        if (completed % 10 == 0 || completed == total) {
+                                                            scope.launch { planImportProgress = completed }
+                                                        }
+                                                    }
+                                                }
+                                                isImportingPlanToStudio = false
+                                                result.onSuccess { imported ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Imported plan: ${imported.importedCels} cels, ${imported.heldExposureFrames} held frames, ${imported.importedAudioClips} audio clips.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                    context.startActivity(
+                                                        Intent(context, com.donnclab.kinetiframe.MainActivity::class.java)
+                                                    )
+                                                }.onFailure { error ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        error.message ?: "Could not import production plan.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        if (isImportingPlanToStudio) {
+                                            CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                            Text(" Importing $planImportProgress/${plan.cels.size} cels")
+                                        } else {
+                                            Text("Import Production Plan to Full Studio")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            enabled = !isGeneratingAi && !isGeneratingPlan && apiKeyOrUrl.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isGeneratingAi = true
                                 scope.launch {
-                                    val result = AiScriptClient.generateWithModel(selectedProvider, apiKeyOrUrl, modelName, scriptText, (defaultDurationSec * fps).roundToInt())
+                                    val result = AiScriptClient.generateWithModel(selectedProvider, apiKeyOrUrl, modelName, scriptText, (defaultDurationSec * fps).roundToInt(), fps)
                                     isGeneratingAi = false
                                     result.onSuccess { proj ->
                                         FrameLoader.setProject(proj); activeProject = proj
@@ -376,9 +525,10 @@ private fun MainAppScreen() {
                                 studioImportProgress = 0
                                 val projectToImport = activeProject
                                 val audioToImport = pendingAudioImports
+                                val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
                                 scope.launch {
                                     val result = runCatching {
-                                        KinetiFrameProjectImporter.importProject(context, projectToImport, audioToImport) { completed, total ->
+                                        KinetiFrameProjectImporter.importProject(context, projectToImport, audioToImport, targetStage) { completed, total ->
                                             if (completed % 10 == 0 || completed == total) {
                                                 scope.launch { studioImportProgress = completed }
                                             }

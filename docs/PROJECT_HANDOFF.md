@@ -1,10 +1,10 @@
 # Sflip project handoff
 
-**Last updated:** 2026-12-03  
+**Last updated:** 2026-12-04  
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `c08cdfd0d025c577ec2cf06f0beb75f5e21cfede` (CI run `47151126739` passed; 1,309 tests across 306 XML reports, zero failures/errors/skips; Sflip and FlipaClip Diagnostic APK artifacts uploaded and archive-validated; no emulator/device stage).  
+**Latest fully verified commit:** `64bda069800574747a965762c04ff7497964478e` (CI run `47350917929` passed on `main` for `Expose FlipaClip draw diagnostics and reject empty AI drafts`).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
@@ -813,3 +813,22 @@ All standing repository, phone-only, animation-only and CI gates remain unchange
 5. The diagnostic companion launch failure remains paused pending the user's screen recording/screenshots.
 
 Do not commit another source change while a CI run is active. After every commit, wait for all workflow steps, inspect complete logs, all XML reports, and all APK artifacts before continuing. Never report CI success as device validation.
+
+---
+
+## 2026-12-04 — wire shared AnimationProductionPlan into AI/script workflow and native importer
+
+### Predecessor verification
+- Live `main` HEAD verified at `64bda069800574747a965762c04ff7497964478e` (`Expose FlipaClip draw diagnostics and reject empty AI drafts`), with GitHub Actions run `47350917929` completed (`success`). Earlier commits on `main` through `ef1f339` (run `47340101885`, `success`) and `72466c4` (run `47326100221`, `success`) added live FlipaClip canvas detection, guarded lasso transform gestures, verified exposure stretching, layer rename, final-frame duplication, draw diagnostics and empty-AI-draft rejection.
+
+### Source increment
+- Added `AnimationProductionPlanJsonParser` (`isProductionPlanJson`, `parse`, `toJson`, `summarize`) with strict fail-closed `AnimationProductionPlanValidator.requireValid` enforcement and native-import readiness reporting (`KinetiFrameProductionPlanImporter.validateSupportedFeatures`).
+- Upgraded `AiScriptClient`:
+  - `generateWithModel` / `buildAnimePrompt` now accept and preserve the user-selected `fps` instead of hardcoding 24 fps.
+  - Added `generateProductionPlanWithModel` / `buildProductionPlanPrompt` producing validated `schemaVersion = 1` `AnimationProductionPlan` JSON with the user's selected `fps` and `AnimationStage` (`widthPx`, `heightPx`), species-agnostic subjects, half-open cel exposure ranges, organic artwork briefs, and explicit exclusion of narration/TTS and fake asset paths.
+- Updated `FrameLoader` (`currentProductionPlan`, `loadDocumentFromUri`) so JSON imports automatically detect and validate `AnimationProductionPlan` documents alongside legacy `AnimationProject` / QuickDraw / SVG files.
+- Updated `KinetiFrameProjectImporter.importProject` to accept an explicit `StageDimensions` parameter (defaulting to `LandscapeHd` for backward compatibility).
+- Updated `MainActivity` Script/AI workspace with stage presets (`Landscape 16:9`, `Portrait 9:16`, `Square 1:1`), `Generate AI Production Plan`, a Production Plan summary/readiness card (reporting ready raster cels vs pending artwork briefs, warnings, and any fail-closed block reason), and `Import Production Plan to Full Studio` wired to `KinetiFrameProductionPlanImporter.importPlan`.
+- Added Robolectric and unit coverage in `AnimationProductionPlanJsonParserTest` and `AnimePromptQualityTest`.
+- **Verification boundary:** awaiting GitHub Actions CI run on `main`; not yet validated on the physical CMF Phone 1 or against live remote AI providers.
+
