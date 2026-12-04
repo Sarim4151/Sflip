@@ -176,8 +176,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         layerY = prefs.getFloat("layerY", baseTargets.layerButton.y)
     }
 
-    private fun saveCalibration() {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+    private fun saveCalibration(markCanvasBoundsCalibrated: Boolean = false) {
+        val editor = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
             .putFloat("boxLeft", boxLeft).putFloat("boxTop", boxTop)
             .putFloat("boxWidth", boxWidth).putFloat("boxHeight", boxHeight)
             .putFloat("nextBtnX", nextBtnX).putFloat("nextBtnY", nextBtnY)
@@ -186,7 +186,12 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             .putFloat("copyX", copyX).putFloat("copyY", copyY)
             .putFloat("pasteX", pasteX).putFloat("pasteY", pasteY)
             .putFloat("layerX", layerX).putFloat("layerY", layerY)
-            .apply()
+        // Only an explicit exit from calibration mode may unlock screenshot-based
+        // artwork verification. Service teardown merely persists the last values.
+        if (markCanvasBoundsCalibrated) {
+            editor.putBoolean("canvasBoundsCalibrated", true)
+        }
+        editor.apply()
     }
 
     private fun startAsForeground() {
@@ -248,7 +253,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             statusTag = ""
             return
         }
-        if (isCalibrating) { saveCalibration(); isCalibrating = false; setGuidePassthrough(true) }
+        if (isCalibrating) { saveCalibration(markCanvasBoundsCalibrated = true); isCalibrating = false; setGuidePassthrough(true) }
         isDrawing = true
         isPaused = false
 
@@ -523,7 +528,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             }
                         }
                         IconButton(onClick = {
-                            if (!isDrawing) { if (isCalibrating) saveCalibration(); isCalibrating = !isCalibrating; setGuidePassthrough(!isCalibrating) }
+                            if (!isDrawing) { if (isCalibrating) saveCalibration(markCanvasBoundsCalibrated = true); isCalibrating = !isCalibrating; setGuidePassthrough(!isCalibrating) }
                         }) {
                             Icon(Icons.Default.CropFree, null, tint = if (isCalibrating) Color(0xFF60A5FA) else Color.White)
                         }
