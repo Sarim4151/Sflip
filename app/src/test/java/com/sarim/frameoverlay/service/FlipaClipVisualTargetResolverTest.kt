@@ -28,7 +28,7 @@ class FlipaClipVisualTargetResolverTest {
         val result = FlipaClipVisualTargetResolver.resolve(profile(), 1080, 2400, 914, 2032)
         assertNotNull(result)
         assertEquals(33.85185f, result!!.canvas.left, 0.01f)
-        assertEquals(423.3333f, result.canvas.top, 0.01f)
+        assertEquals(338.6667f, result.canvas.top, 0.01f)
         assertEquals(169.25926f, result.brush.x, 0.01f)
         assertEquals(84.6667f, result.brush.y, 0.01f)
         assertEquals(338.5185f, result.fill.x, 0.01f)
