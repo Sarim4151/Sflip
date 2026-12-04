@@ -2258,7 +2258,7 @@ applyFromOpenPanel() }, delayMs)
                     // Delete is allowed to clear it, so only its visible canvas write
                     // and continued Transform mode are required after dispatch.
                     val selectionStillActive = action == FlipaClipTransformAction.DELETE_SELECTION ||
-                        (FlipaClipLassoSelectionMatcher.hasActiveSelection(afterSnapshot) && overlayAfter != null)
+                        (FlipaClipTransformGestureGuard.isReady(afterSnapshot) && overlayAfter != null)
                     onResult(
                         verification == FlipaClipPostDrawVisualVerificationState.VERIFIED &&
                             detectCurrentEditorMode() == "Studio" &&
@@ -2287,7 +2287,7 @@ applyFromOpenPanel() }, delayMs)
         ) return false
         val baseline = refreshUiCatalog()
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline) ||
-            !FlipaClipLassoSelectionMatcher.hasActiveSelection(baseline) ||
+            !FlipaClipTransformGestureGuard.isReady(baseline) ||
             !FlipaClipToolSelectionMatcher.isSelected(
                 baseline, FlipaClipControlRole.TRANSFORM, "Studio"
             )
@@ -2316,7 +2316,7 @@ applyFromOpenPanel() }, delayMs)
             @Suppress("DEPRECATION")
             (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
             if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(beforeSnapshot) ||
-                !FlipaClipLassoSelectionMatcher.hasActiveSelection(beforeSnapshot) ||
+                !FlipaClipTransformGestureGuard.isReady(beforeSnapshot) ||
                 !FlipaClipToolSelectionMatcher.isSelected(
                     beforeSnapshot, FlipaClipControlRole.TRANSFORM, "Studio"
                 ) ||
@@ -2339,7 +2339,7 @@ applyFromOpenPanel() }, delayMs)
             }
             val latest = refreshUiCatalog()
             if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(latest) ||
-                !FlipaClipLassoSelectionMatcher.hasActiveSelection(latest) ||
+                !FlipaClipTransformGestureGuard.isReady(latest) ||
                 !FlipaClipToolSelectionMatcher.isSelected(
                     latest, FlipaClipControlRole.TRANSFORM, "Studio"
                 ) ||

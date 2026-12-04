@@ -36,6 +36,25 @@ object FlipaClipTransformActionMatcher {
 }
 
 
+
+/**
+ * Gesture readiness is established by the live Transform tool plus the screenshot-
+ * recognized pink selection overlay. Do not require the separate Flip/Delete menu
+ * actions to be exposed as accessibility nodes: FlipaClip may draw those controls
+ * without publishing them, which must not block Move/Resize/Rotate gestures.
+ */
+object FlipaClipTransformGestureGuard {
+    fun isReady(
+        snapshot: FlipaClipUiSnapshot,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS
+    ): Boolean =
+        FlipaClipUiSnapshotGuard.isFreshFlipaClip(snapshot, nowEpochMs, maxSnapshotAgeMs) &&
+            FlipaClipToolSelectionMatcher.isSelected(
+                snapshot, FlipaClipControlRole.TRANSFORM, "Studio", nowEpochMs
+            )
+}
+
 /** A selection is proven only when Transform exposes every exact selection action. */
 object FlipaClipLassoSelectionMatcher {
     fun hasActiveSelection(snapshot: FlipaClipUiSnapshot, nowEpochMs: Long = System.currentTimeMillis(), maxSnapshotAgeMs: Long = FlipaClipUiSnapshotGuard.MAX_AGE_MS): Boolean {

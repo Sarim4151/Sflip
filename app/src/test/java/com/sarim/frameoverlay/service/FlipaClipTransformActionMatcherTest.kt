@@ -75,6 +75,22 @@ class FlipaClipTransformActionMatcherTest {
         assertEquals(false,FlipaClipLassoSelectionMatcher.hasActiveSelection(active.copy(capturedAtEpochMs=now-5000L),now))
     }
 
+
+    @Test fun gestureReadinessDoesNotDependOnCustomDrawnSelectionMenuActions() {
+        val now = System.currentTimeMillis()
+        val transform = control("transform", "Transform", selected = true)
+        assertEquals(true, FlipaClipTransformGestureGuard.isReady(snapshot(transform, capturedAt = now), now))
+        assertEquals(false, FlipaClipTransformGestureGuard.isReady(
+            snapshot(control("transform", "Transform", selected = false), capturedAt = now), now
+        ))
+        assertEquals(false, FlipaClipTransformGestureGuard.isReady(
+            snapshot(transform, capturedAt = now - 5_000L), now
+        ))
+        assertEquals(false, FlipaClipTransformGestureGuard.isReady(
+            snapshot(transform, capturedAt = now, truncated = true), now
+        ))
+    }
+
     @Test fun lassoPolygonValidationRejectsDegeneratePaths() {
         assertEquals(true,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.9f,.1f),FlipaClipStrokePoint(.9f,.9f))))
         assertEquals(true,FlipaClipLassoPathValidator.isValidPolygon(listOf(FlipaClipStrokePoint(.1f,.1f),FlipaClipStrokePoint(.9f,.1f),FlipaClipStrokePoint(.9f,.9f),FlipaClipStrokePoint(.1f,.1f))))
