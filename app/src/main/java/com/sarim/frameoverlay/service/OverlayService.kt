@@ -94,7 +94,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
     private var exposureTargetFrameText by mutableStateOf("")
     private var exposureStatus by mutableStateOf("Select one cel in Studio and enter a later target frame.")
-    private var duplicateFrameStatus by mutableStateOf("Calibrate the canvas bounds once, then select the final frame in Studio to duplicate and visually verify it.")
+    private var duplicateFrameStatus by mutableStateOf("Canvas bounds are detected automatically from the live FlipaClip screenshot.")
     private var isSelectingRange by mutableStateOf(false)
     private var rangeRequestToken by mutableIntStateOf(0)
     private var layerRenameText by mutableStateOf("")
@@ -117,7 +117,6 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         initScreenTargets()
         startAsForeground()
-        attachGuideOverlay()
         attachControlPanel()
     }
 

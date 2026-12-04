@@ -939,8 +939,26 @@ class AutoDrawAccessibilityService : AccessibilityService() {
             finishDrawing(runCompletionCallback)
             return
         }
+        val screenshot = latestFlipaClipScreenshot
+        val visualTargets = if (shotFresh && screenshot != null &&
+            !screenshot.isRecycled && metrics.widthPixels > 0 && metrics.heightPixels > 0
+        ) {
+            FlipaClipVisualTargetResolver.resolve(
+                profile = latestVisualUiProfile,
+                bitmapWidth = screenshot.width,
+                bitmapHeight = screenshot.height,
+                displayWidth = metrics.widthPixels,
+                displayHeight = metrics.heightPixels,
+                fallback = targets
+            )
+        } else null
+        if (visualTargets == null) {
+            latestExecutionFailureReason = "The live FlipaClip canvas and toolbar could not be identified confidently. Keep the full Studio editor visible and retry."
+            finishDrawing(runCompletionCallback)
+            return
+        }
         val liveRoots = acquireFlipaClipRoots()
-        val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, targets)
+        val (resolvedTargets, _) = FlipaClipUiAutoDetector.detectAndMerge(liveRoots, visualTargets)
         val steps = buildExecutionQueue(frames, resolvedTargets, config)
         executeStep(steps, 0, resolvedTargets, config, onProgress, runCompletionCallback)
     }
@@ -2414,7 +2432,7 @@ applyFromOpenPanel() }, delayMs)
                                     FlipaClipTransformGesturePlanner.transition(plan, afterOverlay) &&
                                     visibleChange &&
                                     FlipaClipUiSnapshotGuard.isFreshFlipaClip(afterSnapshot) &&
-                                    FlipaClipLassoSelectionMatcher.hasActiveSelection(afterSnapshot) &&
+                                    FlipaClipTransformGestureGuard.isReady(afterSnapshot) &&
                                     FlipaClipToolSelectionMatcher.isSelected(
                                         afterSnapshot, FlipaClipControlRole.TRANSFORM
                                     ) && detectCurrentEditorMode() == "Studio"
