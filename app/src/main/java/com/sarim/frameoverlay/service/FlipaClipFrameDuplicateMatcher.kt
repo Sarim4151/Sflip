@@ -68,8 +68,8 @@ object FlipaClipFrameDuplicateMatcher {
             !FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
             !FlipaClipUiSnapshotGuard.isFreshFlipaClip(after) ||
             FlipaClipTimelineStateMatcher.selectedFrameIndex(before) != sourceFrame ||
-            FlipaClipTimelineStateMatcher.selectedLayerIndex(before) != selectedLayerBefore ||
-            FlipaClipTimelineStateMatcher.selectedLayerIndex(after) != selectedLayerBefore ||
+            FlipaClipLayerRowMatcher.selectedLayerIndex(before) != selectedLayerBefore ||
+            FlipaClipLayerRowMatcher.selectedLayerIndex(after) != selectedLayerBefore ||
             !FlipaClipLayerRowMatcher.hasOnlySelectedLayer(after, selectedLayerBefore)
         ) return false
         val beforeFrames = FlipaClipTimelineStateMatcher.numberedFrameIndices(before)

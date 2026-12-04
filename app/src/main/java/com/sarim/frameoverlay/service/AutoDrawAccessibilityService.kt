@@ -554,7 +554,7 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                     handler.postDelayed({
                         val after = refreshUiCatalog()
                         onResult(
-                            detectCurrentEditorMode(after) == "Studio" &&
+                            detectEditorMode(after) == "Studio" &&
                                 FlipaClipFrameDuplicateMatcher.appendedFrameTransition(
                                     before, after, selectedFrame, selectedLayer
                                 )
