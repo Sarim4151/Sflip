@@ -442,6 +442,56 @@ class AutoDrawAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Extends the selected cel by dragging its right edge to an explicitly visible
+     * frame ruler position. All gesture coordinates come from the current Studio
+     * accessibility tree; the postcondition checks the cel bounds and unchanged
+     * frame/cel inventories before reporting success.
+     */
+    fun extendSelectedCelExposureToFrame(
+        targetFrameNumber: Int,
+        onResult: (Boolean) -> Unit
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isDrawingActive || targetFrameNumber <= 0) {
+            return false
+        }
+        val before = refreshUiCatalog()
+        if (detectEditorMode(before) != "Studio") return false
+        val selectedCel = FlipaClipTimelineStateMatcher.selectedCelIndex(before) ?: return false
+        val plan = FlipaClipExposureStretchGesturePlanner.create(
+            before, selectedCel, targetFrameNumber
+        ) ?: return false
+        val path = Path().apply {
+            moveTo(plan.anchorX.toFloat(), plan.anchorY.toFloat())
+            lineTo(plan.targetX.toFloat(), plan.targetY.toFloat())
+        }
+        val stroke = try {
+            GestureDescription.StrokeDescription(path, 0L, 450L)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return try {
+            dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    handler.postDelayed({
+                        val after = refreshUiCatalog()
+                        onResult(
+                            detectEditorMode(after) == "Studio" &&
+                                FlipaClipExposureStretchGesturePlanner.transition(before, after, plan)
+                        )
+                    }, 220L)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    onResult(false)
+                }
+            }, null)
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    /**
      * Runs a selected-range Group/Ungroup/Split command only in Studio after proving
      * one contiguous frame range. Success requires that same range to remain selected
      * and the timeline inventory/signature to confirm a real mutation.
