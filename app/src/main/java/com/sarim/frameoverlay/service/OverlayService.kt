@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -98,6 +101,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private lateinit var guideParams: WindowManager.LayoutParams
 
     private var isCalibrating by mutableStateOf(false)
+    private var canvasBoundsCalibrated by mutableStateOf(false)
     private var isDrawing by mutableStateOf(false)
     private var isPaused by mutableStateOf(false)
     private var currentFrame by mutableIntStateOf(0)
@@ -158,6 +162,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         windowManager.defaultDisplay.getRealMetrics(metrics)
         baseTargets = FlipaClipUiTargets.defaultForScreen(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        canvasBoundsCalibrated = prefs.getBoolean("canvasBoundsCalibrated", false)
         boxLeft = prefs.getFloat("boxLeft", baseTargets.canvasRect.left)
         boxTop = prefs.getFloat("boxTop", baseTargets.canvasRect.top)
         boxWidth = prefs.getFloat("boxWidth", baseTargets.canvasRect.width())
@@ -189,6 +194,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Only an explicit exit from calibration mode may unlock screenshot-based
         // artwork verification. Service teardown merely persists the last values.
         if (markCanvasBoundsCalibrated) {
+            canvasBoundsCalibrated = true
             editor.putBoolean("canvasBoundsCalibrated", true)
         }
         editor.apply()
@@ -541,7 +547,8 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     }
                     if (isExpanded) {
                         Column(
-                            modifier = Modifier.widthIn(min = 260.dp, max = 320.dp),
+                            modifier = Modifier.widthIn(min = 260.dp, max = 320.dp)
+                                .heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text("FlipaClip timeline", color = Color.White, style = MaterialTheme.typography.titleSmall)
@@ -634,6 +641,12 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 ) { Text("Split") }
                             }
                             Text(timelineActionStatus, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
+
+                            FlipaClipTransformControls(
+                                canvasRect = RectF(boxLeft, boxTop, boxLeft + boxWidth, boxTop + boxHeight),
+                                enabled = canvasBoundsCalibrated && !isCalibrating && !isDrawing &&
+                                    !isSelectingRange && !isTimelineActionPending && !isLayerActionPending
+                            )
 
                             Text("Selected layer properties", color = Color.White, style = MaterialTheme.typography.titleSmall)
                             Text(

@@ -2283,11 +2283,14 @@ applyFromOpenPanel() }, delayMs)
         onResult: (Boolean) -> Unit
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isDrawingActive ||
-            activeTool != FlipaClipTool.TRANSFORM || detectCurrentEditorMode() != "Studio"
+            detectCurrentEditorMode() != "Studio"
         ) return false
         val baseline = refreshUiCatalog()
         if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(baseline) ||
-            !FlipaClipLassoSelectionMatcher.hasActiveSelection(baseline)
+            !FlipaClipLassoSelectionMatcher.hasActiveSelection(baseline) ||
+            !FlipaClipToolSelectionMatcher.isSelected(
+                baseline, FlipaClipControlRole.TRANSFORM, "Studio"
+            )
         ) return false
         captureStrokeVerificationImage { beforeImage ->
             if (beforeImage == null || beforeImage.isRecycled) {
