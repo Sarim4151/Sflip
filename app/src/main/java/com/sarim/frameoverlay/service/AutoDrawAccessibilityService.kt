@@ -493,77 +493,173 @@ class AutoDrawAccessibilityService : AccessibilityService() {
 
     /**
      * Duplicates the selected final Studio frame using FlipaClip's native context menu.
-     * It fails closed unless the selected frame is the unique last frame and the live
-     * menu exposes exact Copy and Paste After actions. The postcondition verifies that
-     * exactly one sequential frame was appended and the selected layer stayed stable.
-     * Artwork pixels are not independently readable through accessibility metadata.
+     * Success requires both the structural timeline transition and a strict screenshot
+     * comparison of the calibrated canvas region before/after Paste After.
      */
     fun duplicateSelectedLastFrame(onResult: (Boolean) -> Unit): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || isDrawingActive ||
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || isDrawingActive ||
             detectCurrentEditorMode() != "Studio"
         ) return false
-        val before = refreshUiCatalog()
-        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
-        val selectedFrame = FlipaClipTimelineStateMatcher.selectedFrameIndex(before) ?: return false
-        val frames = FlipaClipTimelineStateMatcher.numberedFrameIndices(before)
+        val initial = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(initial)) return false
+        val selectedFrame = FlipaClipTimelineStateMatcher.selectedFrameIndex(initial) ?: return false
+        val frames = FlipaClipTimelineStateMatcher.numberedFrameIndices(initial)
         if (frames.isEmpty() || frames != (1..(frames.maxOrNull() ?: 0)).toSet() ||
             selectedFrame != frames.maxOrNull()
         ) return false
-        val selectedLayer = FlipaClipLayerRowMatcher.selectedLayerIndex(before) ?: return false
-        if (!FlipaClipLayerRowMatcher.hasOnlySelectedLayer(before, selectedLayer)) return false
-        val source = FlipaClipFrameDuplicateMatcher.selectedLastFrameLongClickControl(
-            before, selectedFrame
-        ) ?: return false
-        val longClick = android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK
-        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
-        if (!performLiveAccessibilityAction(source, longClick)) return false
+        val selectedLayer = FlipaClipLayerRowMatcher.selectedLayerIndex(initial) ?: return false
+        if (!FlipaClipLayerRowMatcher.hasOnlySelectedLayer(initial, selectedLayer)) return false
+        val canvasBounds = calibratedCanvasBoundsForArtworkVerification() ?: return false
 
-        handler.postDelayed({
+        // Capture the original artwork before opening the context menu. If Android
+        // cannot provide a screenshot, do not perform an operation we cannot verify.
+        captureStrokeVerificationImage { beforeImage ->
+            if (beforeImage == null || beforeImage.isRecycled) {
+                beforeImage?.let { if (!it.isRecycled) it.recycle() }
+                onResult(false)
+                return@captureStrokeVerificationImage
+            }
+            fun release(bitmap: Bitmap?) {
+                bitmap?.let { if (!it.isRecycled) it.recycle() }
+            }
+            fun fail() {
+                release(beforeImage)
+                onResult(false)
+            }
+
             if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
-                onResult(false)
-                return@postDelayed
+                fail()
+                return@captureStrokeVerificationImage
             }
-            val copyMenu = refreshUiCatalog()
-            val copy = FlipaClipFrameDuplicateMatcher.exactMenuAction(copyMenu, "Copy")
-            if (copy == null || !performDetectedAction(copy.key, click)) {
-                onResult(false)
-                return@postDelayed
+            val before = refreshUiCatalog()
+            if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before) ||
+                FlipaClipTimelineStateMatcher.selectedFrameIndex(before) != selectedFrame ||
+                FlipaClipLayerRowMatcher.selectedLayerIndex(before) != selectedLayer ||
+                !FlipaClipLayerRowMatcher.hasOnlySelectedLayer(before, selectedLayer)
+            ) {
+                fail()
+                return@captureStrokeVerificationImage
             }
+            val source = FlipaClipFrameDuplicateMatcher.selectedLastFrameLongClickControl(
+                before, selectedFrame
+            )
+            val longClick = AccessibilityNodeInfo.ACTION_LONG_CLICK
+            val click = AccessibilityNodeInfo.ACTION_CLICK
+            if (source == null || !performLiveAccessibilityAction(source, longClick)) {
+                fail()
+                return@captureStrokeVerificationImage
+            }
+
             handler.postDelayed({
                 if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
-                    onResult(false)
+                    fail()
                     return@postDelayed
                 }
-                val afterCopy = refreshUiCatalog()
-                val sourceAgain = FlipaClipFrameDuplicateMatcher.selectedLastFrameLongClickControl(
-                    afterCopy, selectedFrame
-                )
-                if (sourceAgain == null || !performLiveAccessibilityAction(sourceAgain, longClick)) {
-                    onResult(false)
+                val copyMenu = refreshUiCatalog()
+                val copy = FlipaClipFrameDuplicateMatcher.exactMenuAction(copyMenu, "Copy")
+                if (copy == null || !performDetectedAction(copy.key, click)) {
+                    fail()
                     return@postDelayed
                 }
                 handler.postDelayed({
-                    val pasteMenu = refreshUiCatalog()
-                    val pasteAfter = FlipaClipFrameDuplicateMatcher.exactMenuAction(
-                        pasteMenu, "Paste After"
+                    if (isDrawingActive || detectCurrentEditorMode() != "Studio") {
+                        fail()
+                        return@postDelayed
+                    }
+                    val afterCopy = refreshUiCatalog()
+                    val sourceAgain = FlipaClipFrameDuplicateMatcher.selectedLastFrameLongClickControl(
+                        afterCopy, selectedFrame
                     )
-                    if (pasteAfter == null || !performDetectedAction(pasteAfter.key, click)) {
-                        onResult(false)
+                    if (sourceAgain == null || !performLiveAccessibilityAction(sourceAgain, longClick)) {
+                        fail()
                         return@postDelayed
                     }
                     handler.postDelayed({
-                        val after = refreshUiCatalog()
-                        onResult(
-                            detectEditorMode(after) == "Studio" &&
+                        val pasteMenu = refreshUiCatalog()
+                        val pasteAfter = FlipaClipFrameDuplicateMatcher.exactMenuAction(
+                            pasteMenu, "Paste After"
+                        )
+                        if (pasteAfter == null || !performDetectedAction(pasteAfter.key, click)) {
+                            fail()
+                            return@postDelayed
+                        }
+                        handler.postDelayed({
+                            val after = refreshUiCatalog()
+                            val structureVerified = detectEditorMode(after) == "Studio" &&
                                 FlipaClipFrameDuplicateMatcher.appendedFrameTransition(
                                     before, after, selectedFrame, selectedLayer
                                 )
-                        )
+                            if (!structureVerified) {
+                                fail()
+                                return@postDelayed
+                            }
+                            captureStrokeVerificationImage { afterImage ->
+                                val artworkVerified = try {
+                                    verifyDuplicatedArtworkSimilarity(
+                                        beforeImage, afterImage, canvasBounds
+                                    )
+                                } finally {
+                                    release(beforeImage)
+                                    release(afterImage)
+                                }
+                                onResult(structureVerified && artworkVerified)
+                            }
+                        }, configSafeDelay())
                     }, configSafeDelay())
                 }, configSafeDelay())
             }, configSafeDelay())
-        }, configSafeDelay())
+        }
         return true
+    }
+
+    /**
+     * The canvas crop is taken from the user's explicit calibration, not guessed screen
+     * coordinates. Duplication stays unavailable until the calibration rectangle is saved.
+     */
+    private fun calibratedCanvasBoundsForArtworkVerification(): FlipaClipNormalizedCanvasBounds? {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return null
+        val prefs = getSharedPreferences("flipaclip_calibration_prefs", MODE_PRIVATE)
+        if (!prefs.getBoolean("canvasBoundsCalibrated", false)) return null
+        val defaults = FlipaClipUiTargets.defaultForScreen(
+            metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat()
+        ).canvasRect
+        val left = prefs.getFloat("boxLeft", defaults.left)
+        val top = prefs.getFloat("boxTop", defaults.top)
+        val right = left + prefs.getFloat("boxWidth", defaults.width())
+        val bottom = top + prefs.getFloat("boxHeight", defaults.height())
+        if (!left.isFinite() || !top.isFinite() || !right.isFinite() || !bottom.isFinite() ||
+            left < 0f || top < 0f || right > metrics.widthPixels || bottom > metrics.heightPixels ||
+            right - left < metrics.widthPixels * 0.15f ||
+            bottom - top < metrics.heightPixels * 0.08f
+        ) return null
+        return runCatching {
+            FlipaClipNormalizedCanvasBounds(
+                left / metrics.widthPixels,
+                top / metrics.heightPixels,
+                right / metrics.widthPixels,
+                bottom / metrics.heightPixels
+            )
+        }.getOrNull()
+    }
+
+    private fun verifyDuplicatedArtworkSimilarity(
+        before: Bitmap?,
+        after: Bitmap?,
+        canvasBounds: FlipaClipNormalizedCanvasBounds
+    ): Boolean {
+        if (before == null || after == null || before.isRecycled || after.isRecycled ||
+            before.width != after.width || before.height != after.height
+        ) return false
+        val beforePixels = IntArray(before.width * before.height)
+        val afterPixels = IntArray(after.width * after.height)
+        before.getPixels(beforePixels, 0, before.width, 0, 0, before.width, before.height)
+        after.getPixels(afterPixels, 0, after.width, 0, 0, after.width, after.height)
+        return FlipaClipArtworkSimilarityVerifier.compare(
+            beforePixels, afterPixels, before.width, before.height, canvasBounds
+        )?.visuallyEquivalent == true
     }
 
     /**

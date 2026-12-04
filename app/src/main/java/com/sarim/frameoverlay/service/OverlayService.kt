@@ -109,7 +109,7 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var rangeStatus by mutableStateOf("Select a boundary frame in FlipaClip Studio first.")
     private var exposureTargetFrameText by mutableStateOf("")
     private var exposureStatus by mutableStateOf("Select one cel in Studio and enter a later target frame.")
-    private var duplicateFrameStatus by mutableStateOf("Select the final frame in Studio to duplicate it after itself.")
+    private var duplicateFrameStatus by mutableStateOf("Calibrate the canvas bounds once, then select the final frame in Studio to duplicate and visually verify it.")
     private var isSelectingRange by mutableStateOf(false)
     private var rangeRequestToken by mutableIntStateOf(0)
     private var layerRenameText by mutableStateOf("")
