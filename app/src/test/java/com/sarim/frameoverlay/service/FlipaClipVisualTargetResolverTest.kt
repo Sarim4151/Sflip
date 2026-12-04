@@ -1,6 +1,5 @@
 package com.sarim.frameoverlay.service
 
-import com.sarim.frameoverlay.model.FlipaClipUiTargets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
@@ -26,36 +25,31 @@ class FlipaClipVisualTargetResolverTest {
     )
 
     @Test fun mapsCanvasAndToolsAcrossDifferentScreenshotAndDisplaySizes() {
-        val fallback = FlipaClipUiTargets.defaultForScreen(914f, 2032f)
-        val result = FlipaClipVisualTargetResolver.resolve(
-            profile(), 1080, 2400, 914, 2032, fallback
-        )
+        val result = FlipaClipVisualTargetResolver.resolve(profile(), 1080, 2400, 914, 2032)
         assertNotNull(result)
-        assertEquals(169.25926f, result!!.brushTool.x, 0.01f)
-        assertEquals(84.6667f, result.brushTool.y, 0.01f)
-        assertEquals(338.5185f, result.bucketTool.x, 0.01f)
+        assertEquals(33.85185f, result!!.canvas.left, 0.01f)
+        assertEquals(423.3333f, result.canvas.top, 0.01f)
+        assertEquals(169.25926f, result.brush.x, 0.01f)
+        assertEquals(84.6667f, result.brush.y, 0.01f)
+        assertEquals(338.5185f, result.fill.x, 0.01f)
     }
 
     @Test fun rejectsMissingCanvasToolbarAndRequiredTools() {
-        val fallback = FlipaClipUiTargets.defaultForScreen(914f, 2032f)
-        assertNull(FlipaClipVisualTargetResolver.resolve(null,1080,2400,914,2032,fallback))
+        assertNull(FlipaClipVisualTargetResolver.resolve(null,1080,2400,914,2032))
         assertNull(FlipaClipVisualTargetResolver.resolve(
-            profile().copy(toolbarDetected=false),1080,2400,914,2032,fallback
+            profile().copy(toolbarDetected=false),1080,2400,914,2032
         ))
         assertNull(FlipaClipVisualTargetResolver.resolve(
-            profile().copy(canvasBounds=null),1080,2400,914,2032,fallback
+            profile().copy(canvasBounds=null),1080,2400,914,2032
         ))
         assertNull(FlipaClipVisualTargetResolver.resolve(
             profile(listOf(control("eraser",300,100),control("fill",400,100),control("lasso",500,100))),
-            1080,2400,914,2032,fallback
+            1080,2400,914,2032
         ))
     }
 
     @Test fun rejectsAmbiguousDuplicateToolDetections() {
-        val fallback = FlipaClipUiTargets.defaultForScreen(914f, 2032f)
         val controls = profile().controls + control("brush", 250, 100)
-        assertNull(FlipaClipVisualTargetResolver.resolve(
-            profile(controls),1080,2400,914,2032,fallback
-        ))
+        assertNull(FlipaClipVisualTargetResolver.resolve(profile(controls),1080,2400,914,2032))
     }
 }

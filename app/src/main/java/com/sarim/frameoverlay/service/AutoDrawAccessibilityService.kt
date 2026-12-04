@@ -948,9 +948,8 @@ class AutoDrawAccessibilityService : AccessibilityService() {
                 bitmapWidth = screenshot.width,
                 bitmapHeight = screenshot.height,
                 displayWidth = metrics.widthPixels,
-                displayHeight = metrics.heightPixels,
-                fallback = targets
-            )
+                displayHeight = metrics.heightPixels
+            )?.applyTo(targets)
         } else null
         if (visualTargets == null) {
             latestExecutionFailureReason = "The live FlipaClip canvas and toolbar could not be identified confidently. Keep the full Studio editor visible and retry."

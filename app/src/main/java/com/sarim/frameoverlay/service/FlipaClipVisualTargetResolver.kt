@@ -4,6 +4,24 @@ import android.graphics.PointF
 import android.graphics.RectF
 import com.sarim.frameoverlay.model.FlipaClipUiTargets
 
+/** Pure display-space point; avoids Android graphics stubs in unit tests. */
+data class FlipaClipDisplayPoint(val x: Float, val y: Float)
+
+/** All geometry derived from one screenshot, before adapting it to Android targets. */
+data class FlipaClipVisualTargetGeometry(
+    val canvas: FlipaClipDisplayRect,
+    val brush: FlipaClipDisplayPoint,
+    val fill: FlipaClipDisplayPoint,
+    val eraser: FlipaClipDisplayPoint?
+) {
+    fun applyTo(fallback: FlipaClipUiTargets): FlipaClipUiTargets = fallback.copy(
+        canvasRect = RectF(canvas.left, canvas.top, canvas.right, canvas.bottom),
+        brushTool = PointF(brush.x, brush.y),
+        bucketTool = PointF(fill.x, fill.y),
+        eraserTool = eraser?.let { PointF(it.x, it.y) } ?: fallback.eraserTool
+    )
+}
+
 /**
  * Resolves drawing geometry from one fresh screenshot-derived visual profile.
  * Canvas and common drawing tools are mapped from screenshot pixels to display
@@ -15,9 +33,8 @@ object FlipaClipVisualTargetResolver {
         bitmapWidth: Int,
         bitmapHeight: Int,
         displayWidth: Int,
-        displayHeight: Int,
-        fallback: FlipaClipUiTargets
-    ): FlipaClipUiTargets? {
+        displayHeight: Int
+    ): FlipaClipVisualTargetGeometry? {
         if (profile == null || !profile.toolbarDetected ||
             bitmapWidth <= 0 || bitmapHeight <= 0 ||
             displayWidth <= 0 || displayHeight <= 0
@@ -30,17 +47,17 @@ object FlipaClipVisualTargetResolver {
         val fill = uniqueControl(profile, "fill") ?: return null
         val eraser = uniqueControl(profile, "eraser")
 
-        fun mapPoint(control: FlipaClipVisualControlDetection): PointF {
+        fun mapPoint(control: FlipaClipVisualControlDetection): FlipaClipDisplayPoint {
             val sx = displayWidth.toFloat() / bitmapWidth
             val sy = displayHeight.toFloat() / bitmapHeight
-            return PointF(control.bounds.centerX * sx, control.bounds.centerY * sy)
+            return FlipaClipDisplayPoint(control.bounds.centerX * sx, control.bounds.centerY * sy)
         }
 
-        return fallback.copy(
-            canvasRect = RectF(canvas.left, canvas.top, canvas.right, canvas.bottom),
-            brushTool = mapPoint(brush),
-            bucketTool = mapPoint(fill),
-            eraserTool = eraser?.let(::mapPoint) ?: fallback.eraserTool
+        return FlipaClipVisualTargetGeometry(
+            canvas = canvas,
+            brush = mapPoint(brush),
+            fill = mapPoint(fill),
+            eraser = eraser?.let(::mapPoint)
         )
     }
 
