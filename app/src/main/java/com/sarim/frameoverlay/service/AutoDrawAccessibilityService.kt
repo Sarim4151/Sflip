@@ -2317,6 +2317,9 @@ applyFromOpenPanel() }, delayMs)
             (getSystemService(WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.getRealMetrics(metrics)
             if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(beforeSnapshot) ||
                 !FlipaClipLassoSelectionMatcher.hasActiveSelection(beforeSnapshot) ||
+                !FlipaClipToolSelectionMatcher.isSelected(
+                    beforeSnapshot, FlipaClipControlRole.TRANSFORM, "Studio"
+                ) ||
                 overlay == null || metrics.widthPixels <= 0 || metrics.heightPixels <= 0
             ) {
                 fail()
@@ -2337,6 +2340,9 @@ applyFromOpenPanel() }, delayMs)
             val latest = refreshUiCatalog()
             if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(latest) ||
                 !FlipaClipLassoSelectionMatcher.hasActiveSelection(latest) ||
+                !FlipaClipToolSelectionMatcher.isSelected(
+                    latest, FlipaClipControlRole.TRANSFORM, "Studio"
+                ) ||
                 detectCurrentEditorMode() != "Studio"
             ) {
                 fail()
