@@ -2259,6 +2259,76 @@ val closed = refreshUiCatalog()
     }
 
     /**
+     * Renames the uniquely selected layer through FlipaClip's live Rename dialog.
+     * Every transition is re-observed; no guessed dialog coordinates or blind taps are used.
+     */
+    fun renameSelectedLayer(newName: String, onResult: (Boolean) -> Unit): Boolean {
+        val requestedName = newName.trim()
+        if (isDrawingActive || requestedName.isBlank() || requestedName.length > 32 ||
+            requestedName.any { it.isISOControl() }
+        ) return false
+        val mode = detectCurrentEditorMode() ?: return false
+        if (mode !in setOf("Studio", "Classic")) return false
+        val before = refreshUiCatalog()
+        if (!FlipaClipUiSnapshotGuard.isFreshFlipaClip(before)) return false
+        val selectedIndex = FlipaClipLayerRowMatcher.selectedLayerIndex(before) ?: return false
+        if (!FlipaClipLayerRowMatcher.hasOnlySelectedLayer(before, selectedIndex)) return false
+        val selectedRow = FlipaClipLayerRowMatcher.findLayer(before, selectedIndex) ?: return false
+        val rename = FlipaClipEditorLayoutProfile.forMode(mode)
+            .resolve(FlipaClipControlRole.LAYER_RENAME, before)?.descriptor ?: return false
+        val click = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        if (click !in rename.actionIds || !performDetectedAction(rename.key, click)) return false
+
+        handler.postDelayed({
+            if (detectCurrentEditorMode() != mode) {
+                onResult(false)
+                return@postDelayed
+            }
+            val dialog = refreshUiCatalog()
+            val input = FlipaClipLayerRenameMatcher.nameInput(dialog) ?: run {
+                onResult(false)
+                return@postDelayed
+            }
+            val setText = android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT
+            val args = android.os.Bundle().apply {
+                putCharSequence(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    requestedName
+                )
+            }
+            if (!performLiveAccessibilityAction(input, setText, args)) {
+                onResult(false)
+                return@postDelayed
+            }
+            handler.postDelayed({
+                val typed = refreshUiCatalog()
+                if (!FlipaClipLayerRenameMatcher.inputContainsName(typed, requestedName)) {
+                    onResult(false)
+                    return@postDelayed
+                }
+                val confirm = FlipaClipLayerRenameMatcher.confirmButton(typed) ?: run {
+                    onResult(false)
+                    return@postDelayed
+                }
+                if (!performDetectedAction(confirm.key, click)) {
+                    onResult(false)
+                    return@postDelayed
+                }
+                handler.postDelayed({
+                    val after = refreshUiCatalog()
+                    onResult(
+                        detectCurrentEditorMode() == mode &&
+                            FlipaClipLayerRenameMatcher.renamedSelectedLayerTransition(
+                                before, after, selectedRow, requestedName
+                            )
+                    )
+                }, configSafeDelay())
+            }, 180L)
+        }, configSafeDelay())
+        return true
+    }
+
+    /**
      * Toggles one selected-layer property only when the live state is known.
      * The selected numbered layer must remain unchanged after the mutation.
      */
