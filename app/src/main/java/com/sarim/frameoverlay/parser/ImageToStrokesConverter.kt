@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.PointF
 import android.net.Uri
+import java.io.File
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.ColorRole
@@ -26,7 +27,35 @@ object ImageToStrokesConverter {
     fun convertUriToProject(context: Context, uri: Uri, name: String = "Image Trace"): Result<AnimationProject> = runCatching {
         val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
             ?: error("Unable to decode image")
+        val strokes = try {
+            extractStrokesFromBitmap(raw)
+        } finally {
+            raw.recycle()
+        }
 
+        val stampId = name.lowercase().replace(Regex("[^a-z0-9_]"), "_").take(24).ifBlank { "image_trace" }
+        AssetBank.autoSaveStamp(PremadeVectorAsset(stampId, name, strokes, emptyList()))
+
+        val project = AnimationProject(
+            name = "$name (${strokes.size} strokes)",
+            fps = 24,
+            frames = listOf(AnimationFrame(0, name, foregroundStrokes = strokes))
+        )
+        FrameLoader.setProject(project)
+        project
+    }
+
+    fun extractStrokesFromFile(file: File): List<NormalizedStroke> {
+        val raw = BitmapFactory.decodeFile(file.absolutePath)
+            ?: throw IllegalArgumentException("Could not decode image file: ${file.name}")
+        return try {
+            extractStrokesFromBitmap(raw)
+        } finally {
+            raw.recycle()
+        }
+    }
+
+    fun extractStrokesFromBitmap(raw: Bitmap): List<NormalizedStroke> {
         val maxDim = 180
         val scale = maxDim.toFloat() / max(raw.width, raw.height).coerceAtLeast(1)
         val w = (raw.width * scale).toInt().coerceAtLeast(16)
@@ -34,14 +63,19 @@ object ImageToStrokesConverter {
         val bmp = Bitmap.createScaledBitmap(raw, w, h, true)
 
         val pixels = IntArray(w * h)
-        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        try {
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        } finally {
+            if (bmp !== raw) bmp.recycle()
+        }
 
         val gray = FloatArray(w * h)
         for (i in pixels.indices) {
             val c = pixels[i]
-            val r = (c shr 16) and 0xFF
-            val g = (c shr 8) and 0xFF
-            val b = c and 0xFF
+            val a = (c ushr 24) and 0xFF
+            val r = (((c shr 16) and 0xFF) * a + 255 * (255 - a)) / 255
+            val g = (((c shr 8) and 0xFF) * a + 255 * (255 - a)) / 255
+            val b = ((c and 0xFF) * a + 255 * (255 - a)) / 255
             gray[i] = 0.299f * r + 0.587f * g + 0.114f * b
         }
 
@@ -100,7 +134,7 @@ object ImageToStrokesConverter {
         }
 
         // Keep top 45 longest strokes for clean, fast FlipaClip drawing
-        val strokes = rawChains
+        return rawChains
             .sortedByDescending { it.size }
             .take(45)
             .map { pts ->
@@ -111,17 +145,6 @@ object ImageToStrokesConverter {
                     colorRole = ColorRole.OUTLINE
                 )
             }
-
-        val stampId = name.lowercase().replace(Regex("[^a-z0-9_]"), "_").take(24).ifBlank { "image_trace" }
-        AssetBank.autoSaveStamp(PremadeVectorAsset(stampId, name, strokes, emptyList()))
-
-        val project = AnimationProject(
-            name = "$name (${strokes.size} strokes)",
-            fps = 24,
-            frames = listOf(AnimationFrame(0, name, foregroundStrokes = strokes))
-        )
-        FrameLoader.setProject(project)
-        project
     }
 
     private fun simplify(points: List<PointF>, epsilon: Float): List<PointF> {

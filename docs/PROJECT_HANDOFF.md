@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `64bda069800574747a965762c04ff7497964478e` (CI run `47350917929` passed on `main` for `Expose FlipaClip draw diagnostics and reject empty AI drafts`).  
+**Latest fully verified commit:** `c775d60c4b93ece57f9f09ff8e6a513546b3a801` (CI run `47357730774` / `#294` passed; 317 XML reports, 1,386 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
@@ -830,5 +830,15 @@ Do not commit another source change while a CI run is active. After every commit
 - Updated `KinetiFrameProjectImporter.importProject` to accept an explicit `StageDimensions` parameter (defaulting to `LandscapeHd` for backward compatibility).
 - Updated `MainActivity` Script/AI workspace with stage presets (`Landscape 16:9`, `Portrait 9:16`, `Square 1:1`), `Generate AI Production Plan`, a Production Plan summary/readiness card (reporting ready raster cels vs pending artwork briefs, warnings, and any fail-closed block reason), and `Import Production Plan to Full Studio` wired to `KinetiFrameProductionPlanImporter.importPlan`.
 - Added Robolectric and unit coverage in `AnimationProductionPlanJsonParserTest` and `AnimePromptQualityTest`.
-- **Verification boundary:** awaiting GitHub Actions CI run on `main`; not yet validated on the physical CMF Phone 1 or against live remote AI providers.
+- **Verified in CI #294 (`47357730774`)** for `c775d60c4b93ece57f9f09ff8e6a513546b3a801`: all 12 job steps passed; 317 XML test reports, 1,386 tests, 0 failures, 0 errors, 0 skipped (`AnimationProductionPlanJsonParserTest`: 4, `AnimePromptQualityTest`: 5); `Sflip-debug-apk` (`15851498574`) and `Sflip-test-reports` (`15853351478`) uploaded.
+
+---
+
+## 2026-12-04 — FlipaClip AnimationProductionPlan adapter implemented
+
+- Added `FlipaClipProductionPlanAdapter` (`capabilityReport`, `validateSupportedFeatures`, `planWorkflow`, `compileForQueue`, `compileFromAssets`) translating validated `AnimationProductionPlan` documents into `FlipaClipHybridWorkflowPlanner` operations (`EnsureLayer`, `AddTimelineFrames`, `DrawCel`, explicit `DuplicateCel` for repeated layer cel assets, and `ExtendExposure`/`VerifyCelExposure`) and multi-layer scene-tagged `AnimationProject` queue compilations.
+- Fails closed on rigged/hybrid actions, pending `artworkBrief` cels, and `audioClips` (never silently dropping audio or rigging).
+- Updated `ImageToStrokesConverter` (`extractStrokesFromBitmap`, `extractStrokesFromFile`) to alpha-composite transparent PNG cels onto white before Sobel contour detection so transparent character/effect layers trace cleanly without losing dark linework.
+- Extended `ProductionPlanSummary` and `MainActivity`'s Production Plan card with FlipaClip readiness/block reporting and `Compile Plan to FlipaClip Queue` (with explicit contour-tracing and frame-replay disclosures).
+- Added 5 Robolectric tests in `FlipaClipProductionPlanAdapterTest` and updated `AnimationProductionPlanJsonParserTest`. Awaiting CI verification; live FlipaClip device execution remains unverified on-device.
 

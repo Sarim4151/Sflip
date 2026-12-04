@@ -89,6 +89,7 @@ import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
 import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
+import com.sarim.frameoverlay.service.FlipaClipProductionPlanAdapter
 import com.sarim.frameoverlay.service.OverlayService
 import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
 import com.sarim.frameoverlay.service.FlipaClipVisualTextDetection
@@ -154,6 +155,7 @@ private fun MainAppScreen() {
     var studioImportProgress by remember { mutableIntStateOf(0) }
     var isImportingPlanToStudio by remember { mutableStateOf(false) }
     var planImportProgress by remember { mutableIntStateOf(0) }
+    var isCompilingPlanForFlipaClip by remember { mutableStateOf(false) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
     var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
@@ -482,6 +484,50 @@ private fun MainAppScreen() {
                                             Text(" Importing $planImportProgress/${plan.cels.size} cels")
                                         } else {
                                             Text("Import Production Plan to Full Studio")
+                                        }
+                                    }
+                                    if (!summary.flipaClipQueueReady && summary.flipaClipBlockReason != null) {
+                                        Text(
+                                            "FlipaClip queue blocked: ${summary.flipaClipBlockReason}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isCompilingPlanForFlipaClip && summary.flipaClipQueueReady,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            isCompilingPlanForFlipaClip = true
+                                            scope.launch {
+                                                val result = runCatching {
+                                                    FlipaClipProductionPlanAdapter.compileFromAssets(context, plan)
+                                                }
+                                                isCompilingPlanForFlipaClip = false
+                                                result.onSuccess { compiled ->
+                                                    FrameLoader.setProject(compiled.project)
+                                                    activeProject = compiled.project
+                                                    startFromFrame = 0f
+                                                    syncConfig()
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Compiled plan for FlipaClip: ${compiled.project.frames.size} frames (${compiled.warnings.size} disclosures). Review before live draw.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }.onFailure { error ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        error.message ?: "Could not compile plan for FlipaClip.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        if (isCompilingPlanForFlipaClip) {
+                                            CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                            Text(" Tracing & Compiling for FlipaClip")
+                                        } else {
+                                            Text("Compile Plan to FlipaClip Queue")
                                         }
                                     }
                                 }

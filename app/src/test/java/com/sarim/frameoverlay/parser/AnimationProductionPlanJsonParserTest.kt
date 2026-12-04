@@ -141,5 +141,10 @@ class AnimationProductionPlanJsonParserTest {
         assertEquals(1, readySummary.readyAssetCelCount)
         assertEquals(0, readySummary.pendingBriefCelCount)
         assertTrue(readySummary.nativeImportReady)
+        assertFalse(readySummary.flipaClipQueueReady)
+        assertTrue(readySummary.flipaClipBlockReason.orEmpty().contains("audio"))
+
+        val flipaClipReadySummary = AnimationProductionPlanJsonParser.summarize(readyPlan.copy(audioClips = emptyList()))
+        assertTrue(flipaClipReadySummary.flipaClipQueueReady)
     }
 }

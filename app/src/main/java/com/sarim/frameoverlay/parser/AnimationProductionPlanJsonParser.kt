@@ -17,6 +17,7 @@ import com.sarim.frameoverlay.model.AnimationShotPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.AnimationSubjectPlan
 import com.sarim.frameoverlay.model.AnimationTransform2D
+import com.sarim.frameoverlay.service.FlipaClipProductionPlanAdapter
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +35,8 @@ data class ProductionPlanSummary(
     val warnings: List<AnimationPlanIssue>,
     val nativeImportReady: Boolean,
     val nativeImportBlockReason: String?,
+    val flipaClipQueueReady: Boolean,
+    val flipaClipBlockReason: String?,
 )
 
 object AnimationProductionPlanJsonParser {
@@ -362,6 +365,10 @@ object AnimationProductionPlanJsonParser {
             AnimationProductionPlanValidator.requireValid(plan)
             KinetiFrameProductionPlanImporter.validateSupportedFeatures(plan)
         }
+        val flipaClipReadiness = runCatching {
+            AnimationProductionPlanValidator.requireValid(plan)
+            FlipaClipProductionPlanAdapter.validateSupportedFeatures(plan)
+        }
         val readyAssetCelCount = plan.cels.count { !it.assetId.isNullOrBlank() }
         return ProductionPlanSummary(
             sceneCount = plan.scenes.size,
@@ -377,6 +384,8 @@ object AnimationProductionPlanJsonParser {
             warnings = warnings,
             nativeImportReady = readiness.isSuccess,
             nativeImportBlockReason = readiness.exceptionOrNull()?.message,
+            flipaClipQueueReady = flipaClipReadiness.isSuccess,
+            flipaClipBlockReason = flipaClipReadiness.exceptionOrNull()?.message,
         )
     }
 
