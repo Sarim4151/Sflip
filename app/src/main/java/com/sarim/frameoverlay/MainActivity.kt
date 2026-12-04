@@ -85,6 +85,8 @@ import com.sarim.frameoverlay.parser.FrameLoader
 import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
+import com.sarim.frameoverlay.parser.ProductionPlanArtworkMaterializer
+import com.sarim.frameoverlay.parser.RemoteAiCelImageGenerator
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
@@ -156,6 +158,8 @@ private fun MainAppScreen() {
     var isImportingPlanToStudio by remember { mutableStateOf(false) }
     var planImportProgress by remember { mutableIntStateOf(0) }
     var isCompilingPlanForFlipaClip by remember { mutableStateOf(false) }
+    var isMaterializingPlanArtwork by remember { mutableStateOf(false) }
+    var planMaterializeProgress by remember { mutableIntStateOf(0) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
     var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
@@ -437,6 +441,58 @@ private fun MainAppScreen() {
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.error
                                         )
+                                    }
+                                    if (summary.pendingBriefCelCount > 0) {
+                                        OutlinedButton(
+                                            enabled = !isMaterializingPlanArtwork &&
+                                                apiKeyOrUrl.isNotBlank() &&
+                                                selectedProvider != AiModelProvider.LOCAL_OLLAMA,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                isMaterializingPlanArtwork = true
+                                                planMaterializeProgress = 0
+                                                scope.launch {
+                                                    val generator = RemoteAiCelImageGenerator(
+                                                        provider = selectedProvider,
+                                                        apiKeyOrUrl = apiKeyOrUrl,
+                                                        modelName = modelName,
+                                                    )
+                                                    val result = runCatching {
+                                                        ProductionPlanArtworkMaterializer.materializePendingCels(
+                                                            context = context,
+                                                            plan = plan,
+                                                            generator = generator,
+                                                        ) { completed, _ ->
+                                                            scope.launch { planMaterializeProgress = completed }
+                                                        }
+                                                    }
+                                                    isMaterializingPlanArtwork = false
+                                                    result.onSuccess { mat ->
+                                                        FrameLoader.setProductionPlan(mat.updatedPlan)
+                                                        activeProductionPlan = mat.updatedPlan
+                                                        val msg = if (mat.isComplete) {
+                                                            "Materialized ${mat.materializedCelIds.size} cel(s) with SHA-256 provenance. Visually review before final export."
+                                                        } else {
+                                                            "Saved ${mat.materializedCelIds.size} cel(s) (${mat.remainingPendingCelIds.size} remaining): ${mat.failureMessage}"
+                                                        }
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    }.onFailure { error ->
+                                                        Toast.makeText(
+                                                            context,
+                                                            error.message ?: "Cel artwork materialization failed.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            if (isMaterializingPlanArtwork) {
+                                                CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                                Text(" Materializing $planMaterializeProgress/${summary.pendingBriefCelCount} cels")
+                                            } else {
+                                                Text("Materialize ${summary.pendingBriefCelCount} Pending Cel Briefs (AI Image)")
+                                            }
+                                        }
                                     }
                                     if (!summary.nativeImportReady && summary.nativeImportBlockReason != null) {
                                         Text(

@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `c775d60c4b93ece57f9f09ff8e6a513546b3a801` (CI run `47357730774` / `#294` passed; 317 XML reports, 1,386 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).  
+**Latest fully verified commit:** `6a90715e6f9bb3eb4e04b8cd9852020775a24096` (CI run `47360349717` / `#295` passed; all 12 job steps green; debug APK and test report artifacts uploaded).  
 
 ## User direction change — remove narration (2026-12-03)
 - The user explicitly no longer wants automatic narration. Remove the narration workspace, TTS engine/model download, voice selection/audition, speech generation, narration segmentation/timing, and automatic narration import.
@@ -840,5 +840,15 @@ Do not commit another source change while a CI run is active. After every commit
 - Fails closed on rigged/hybrid actions, pending `artworkBrief` cels, and `audioClips` (never silently dropping audio or rigging).
 - Updated `ImageToStrokesConverter` (`extractStrokesFromBitmap`, `extractStrokesFromFile`) to alpha-composite transparent PNG cels onto white before Sobel contour detection so transparent character/effect layers trace cleanly without losing dark linework.
 - Extended `ProductionPlanSummary` and `MainActivity`'s Production Plan card with FlipaClip readiness/block reporting and `Compile Plan to FlipaClip Queue` (with explicit contour-tracing and frame-replay disclosures).
-- Added 5 Robolectric tests in `FlipaClipProductionPlanAdapterTest` and updated `AnimationProductionPlanJsonParserTest`. Awaiting CI verification; live FlipaClip device execution remains unverified on-device.
+- Added 5 Robolectric tests in `FlipaClipProductionPlanAdapterTest` and updated `AnimationProductionPlanJsonParserTest`.
+- **Verified in CI #295 (`47360349717`)** for `6a90715e6f9bb3eb4e04b8cd9852020775a24096`: all 12 workflow steps passed; `Sflip-debug-apk` (`15853328462`) and `Sflip-test-reports` (`15854925576`) uploaded.
+
+---
+
+## 2026-12-04 — original artwork cel materializer with SHA-256 provenance and resumable checkpoints
+
+- Added `ProductionPlanArtworkMaterializer` (`materializePendingCels`, `bindUserImageToCel`, `buildCelArtworkPrompt`) and `RemoteAiCelImageGenerator` (supporting Gemini image generation, OpenAI `images/generations`, and OpenRouter image modality, while failing closed on text-only Local Ollama).
+- Materialized cel images are validated as real decodable bitmaps, written atomically under app-private `filesDir/animation-assets/generated/<planId>/`, hashed with SHA-256, and registered as `AI_GENERATED` assets with explicit provider/model + human-review-required `aiDisclosure`. Never generates synthetic geometric placeholder pixels.
+- Writes a resumable `plan-checkpoint.json` after each cel so partial runs preserve completed cels and resume only remaining pending briefs.
+- Wired `Materialize Pending Cel Briefs (AI Image)` into `MainActivity`'s Production Plan card and added 5 Robolectric integration tests in `ProductionPlanArtworkMaterializerTest` (including end-to-end import of materialized cels through `KinetiFrameProductionPlanImporter`). Awaiting CI verification; live remote provider image generation remains unverified on-device.
 
