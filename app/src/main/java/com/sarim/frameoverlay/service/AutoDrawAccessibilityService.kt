@@ -2391,8 +2391,6 @@ applyFromOpenPanel() }, delayMs)
             } catch (_: RuntimeException) { false }
             if (!accepted) fail()
         }
-    }
-
         return true
     }
 
