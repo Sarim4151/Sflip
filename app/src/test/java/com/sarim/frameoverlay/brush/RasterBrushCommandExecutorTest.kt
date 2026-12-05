@@ -25,7 +25,7 @@ import java.io.File
 class RasterBrushCommandExecutorTest {
     @Test
     fun commandReceiptSeparatesRenderCompletionFromRealPixelMutation() = runBlocking {
-        val root = File(RuntimeEnvironment.getApplication<android.app.Application>().cacheDir, "raster-command-${System.nanoTime()}")
+        val root = File(RuntimeEnvironment.getApplication().cacheDir, "raster-command-${System.nanoTime()}")
             .apply { mkdirs() }
         val cache = FrameCacheManager(
             cacheDir = root,
