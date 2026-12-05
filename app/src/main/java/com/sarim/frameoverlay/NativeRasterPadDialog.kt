@@ -115,6 +115,9 @@ internal fun NativeRasterPadDialog(
     cel: AnimationCelPlan,
     onDismiss: () -> Unit,
     onSaved: (AnimationProductionPlan) -> Unit,
+    frameCacheOverride: FrameCacheManager? = null,
+    undoHistoryOverride: RasterUndoHistory? = null,
+    onCanvasVersionChanged: ((Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -124,11 +127,13 @@ internal fun NativeRasterPadDialog(
     val padCacheDir = remember(plan.id, cel.id) {
         File(context.cacheDir, "sflip-raster-pad/${plan.id}-${cel.id}").apply { mkdirs() }
     }
-    val frameCache = remember(padCacheDir) {
-        FrameCacheManager(padCacheDir, scope = scope, maxRamBytes = 12 * 1024 * 1024)
+    val frameCache = remember(padCacheDir, frameCacheOverride) {
+        frameCacheOverride ?: FrameCacheManager(padCacheDir, scope = scope, maxRamBytes = 12 * 1024 * 1024)
     }
     val engine = remember { RasterDabBrushEngine() }
-    val undoHistory = remember { RasterUndoHistory(maxBytes = 12L * 1024 * 1024, maxEntries = 32) }
+    val undoHistory = remember(undoHistoryOverride) {
+        undoHistoryOverride ?: RasterUndoHistory(maxBytes = 12L * 1024 * 1024, maxEntries = 32)
+    }
 
     var selectedPreset by remember { mutableStateOf(RasterBrushPresets.INK_PEN) }
     var selectedColor by remember { mutableIntStateOf(PAD_PALETTE.first()) }
@@ -146,8 +151,12 @@ internal fun NativeRasterPadDialog(
         frameCache.putFrame(cel.layerId, cel.startFrame, displayBitmap.copy(Bitmap.Config.ARGB_8888, true))
         onDispose {
             engine.release()
-            undoHistory.clear()
-            padCacheDir.deleteRecursively()
+            if (undoHistoryOverride == null) {
+                undoHistory.clear()
+            }
+            if (frameCacheOverride == null) {
+                padCacheDir.deleteRecursively()
+            }
         }
     }
 
@@ -225,6 +234,7 @@ internal fun NativeRasterPadDialog(
                                 frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
                                     displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
                                     canvasVersion++
+                                    onCanvasVersionChanged?.invoke(canvasVersion)
                                 }
                             }
                         },
@@ -238,6 +248,7 @@ internal fun NativeRasterPadDialog(
                                 frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
                                     displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
                                     canvasVersion++
+                                    onCanvasVersionChanged?.invoke(canvasVersion)
                                 }
                             }
                         },
@@ -321,6 +332,7 @@ internal fun NativeRasterPadDialog(
                                         frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
                                             displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
                                             canvasVersion++
+                                            onCanvasVersionChanged?.invoke(canvasVersion)
                                         }
                                     }
                                     true
