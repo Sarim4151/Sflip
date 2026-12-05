@@ -4,14 +4,16 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `b70e1c307e12af9077a107b37088bfef3bd7e51c` (CI run `47508556910` / `#307` passed; 325 test suites, 1,416 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
+**Latest fully verified commit:** `f5e5a08b416e23af90c3b13afdf2e0d59c7fb877` (CI run `47518503169` / `#309` passed; 326 test suites, 1,420 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
 
-## Text-to-Original-2D-Animation Evolution — Phase A (2026-12-05)
+## Text-to-Original-2D-Animation Evolution — Phase A & Phase B (2026-12-05)
 - **Explicit user policy update:** AI image generation is now **permitted** for original character creation, reference/turnaround/expression sheets, environments, props, and frame-specific source artwork, using a modular provider architecture (`cloud` + honest `local` + `user-imported` + `procedural`) strictly separated from the offline-capable native editor. See `docs/AI_GENERATION_ARCHITECTURE.md`.
-- **Phase A (current increment):**
+- **Phase A (Verified `f5e5a08b`, CI `#309`, 326 suites / 1,420 tests):**
   - Added `app/src/main/java/com/sarim/frameoverlay/generation/` (`ArtworkGenerationModels.kt`, `GenerationSecurityAndConsent.kt`, `ArtworkGenerationProviders.kt`) with `ApiKeyVault` (Android Keystore AES-256-GCM), `SharedPrefsGenerationConsentStore` (fail-closed consent + reference-upload consent), `AiSecretScrubber`, `CloudGeminiImageProvider` (`x-goog-api-key` header + inline reference images), `CloudOpenAiImageProvider`, `CloudOpenRouterImageProvider`, `LocalOnDeviceGenerationProvider` (honest CMF Phone 1 hardware gate), `ProceduralAtmosphereProvider`, and `ArtworkGenerationRouter` (content-addressed disk cache + SHA-256 provenance).
   - Hardened `AiScriptClient.kt` to send Gemini API keys via `x-goog-api-key` HTTP header instead of URL query parameters and scrub keys from error payloads.
-  - Added `ArtworkGenerationPhaseATest.kt` and `docs/AI_GENERATION_ARCHITECTURE.md`.
+- **Phase B (current increment):**
+  - Added `CharacterIdentityLibrary.kt` (`CharacterDesignSpec`, `CharacterPaletteExtractor`, reference-conditioned turnaround/expression/mouth/pose sheet pipeline, `CharacterIdentityStore` with atomic checkpoints and single-sheet regeneration) and `EnvironmentAndPropLibrary.kt` (separated `EnvironmentLayerRole`s, `EnvironmentMotionType`, interactive `PropSpec`s, style-anchored `EnvironmentCreationPipeline`, `EnvironmentLibraryStore`).
+  - Added `CharacterAndEnvironmentPhaseBTest.kt` and `docs/CHARACTER_AND_ENVIRONMENT_GENERATION.md`.
 
 ## Phase 2 — Native Raster Engine, Automatic Frame-by-Frame Pipeline & Interactive UI Wiring (2026-12-05)
 - **AI image generation completely removed** (`b3ffbcf6`, CI `#302`): removed `RemoteAiCelImageGenerator`, `materializePendingCels`, `buildCelArtworkPrompt`, and the AI Image UI button. Preserved non-image AI production planning and `ProductionPlanArtworkMaterializer.bindUserImageToCel` with SHA-256 provenance and atomic checkpoints.
