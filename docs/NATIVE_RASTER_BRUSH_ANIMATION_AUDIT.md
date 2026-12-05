@@ -237,3 +237,82 @@ Every automated test runs in CI (`gradle verify :app:assembleDebug --stacktrace 
 3. **Android 16 front-buffered low-latency rendering (`androidx.graphics:graphics-core` `CanvasFrontBufferedRenderer`) compatibility with Compose + KinetiFrame's `CanvasDrawingLayer` (Unknown):** Needs spike testing on Android 16 hardware to verify whether front-buffered preview eliminates visible pen lag without breaking zoom/pan/rotation matrix alignment.
 4. **RIFE-lite `ncnn` Vulkan latency & visual quality on 2D anime line art (Unknown):** Optical-flow models can produce ghosting on large anime motion arcs (e.g., fast smears or 2s/3s spacing). Needs visual inspection on real hand-drawn animation frames before exposing as a user-facing tool.
 5. **Upstream KinetiFrame submodule modification policy (Unknown / Decision Needed):** Upgrading `Layer` blend modes, `BrushRenderers`, and `CelExposureIndex` lives inside `KinetiFrame/modules/*`. Should those upgrades be maintained via Sflip's Gradle source overlay (like `sflip-audio-policy.gradle.kts`), a forked KinetiFrame branch pinned by Sflip, or upstream PRs to KinetiFrame?
+
+
+---
+
+## 15. Mandatory Product Requirement — Human-Style Automatic Raster Brush Drawing
+
+**User-confirmed product requirement (2026-12-05; mandatory, not optional):**
+
+Sflip's automatic animation system must draw artwork in the manner of a human 2D animator using brush tools. It must not merely construct vector paths, geometric primitives, skeletons, meshes, or move a static image. This requirement governs the architecture, implementation priorities, acceptance tests, and future feature decisions.
+
+### 15.1 Required output contract
+
+- The final artwork is genuine raster-painted pixel content stored in Sflip/KinetiFrame's normal editable raster layers and cels.
+- Each frame whose pose, silhouette, visible anatomy, expression, clothing, hair, or other artwork changes must contain actual raster artwork for that frame. Empty timeline slots, a vector-only scene graph, or a transformed copy of one flattened still image do not satisfy the requirement.
+- Automatic output must remain editable frame by frame: the user can open a cel, repaint, erase, recolor, undo/redo, save, close, reopen, and continue editing it.
+- Static-image panning/zooming, vector-only animation, or rig transforms alone must never be presented as completed frame-by-frame drawing.
+
+### 15.2 One shared manual/automatic brush engine
+
+**Recommendation (mandatory architecture direction):** manual drawing and automatic drawing must call the same raster brush/rendering implementation and write through the same cel persistence/compositing path. Do not create a separate "AI preview" renderer whose result cannot be edited in the native canvas.
+
+The automatic drawing agent/virtual brush controller must be able to select and configure the same brush presets available to the user, then submit stroke samples/dabs to the real raster renderer. Brush controls should include, as supported by the selected renderer:
+
+- Brush preset and bitmap tip/alpha mask or texture.
+- Color, size, opacity/flow, spacing, rotation, aspect ratio, hardness and scatter.
+- Stroke path/sample positions, direction, speed and smoothing.
+- Pressure, tilt and orientation only when the input source actually supplies them; automated drawing may deliberately specify drawing dynamics as authored parameters, but must not misrepresent them as physical stylus telemetry.
+- Start/end taper, stabilization, texture/grain, blending and eraser behavior.
+
+Target brush families: pencil/sketch, variable-width ink with taper, hard and soft paint, watercolor-like translucent textured brush, charcoal/dry media, airbrush/grain, texture/stamp, alpha-aware eraser, smudge and blur. These are desired capabilities; the existing audit's verified procedural renderers do not yet prove studio-grade painterly quality.
+
+### 15.3 Separate drawing intelligence from brush rendering
+
+A brush engine renders marks; it does not invent convincing anatomy or decide what a new pose should look like. Sflip therefore needs two cooperating subsystems:
+
+1. **Animation/drawing intelligence:** interprets the user's action and supplied artwork/references; plans staging, anatomy, pose, perspective, arcs, spacing, occlusion, silhouette changes, key poses, breakdowns, in-betweens, cleanup and coloring.
+2. **Virtual brush controller + raster renderer:** converts the drawing plan into brush selections and stroke/dab operations, renders them as actual pixels, and commits those pixels into editable cels.
+
+The drawing-intelligence system must use artwork and references supplied, drawn, or imported by the user. If the requested view, hidden anatomy, new character design, or major pose cannot be reliably derived from supplied material, it must request an additional user drawing/reference or clearly mark the frame for manual completion. It must not invent standalone artwork through a prohibited image-generation model.
+
+### 15.4 Frame-by-frame production stages
+
+The intended production path is:
+
+1. User supplies/draws/imports character artwork and references.
+2. Motion planner converts the requested action into timing, staging, key poses and breakdowns.
+3. Rough-drawing stage paints actual raster strokes for the required poses.
+4. In-between stage creates additional drawings from the supplied key poses using deterministic drawing methods and/or permitted non-generative animation assistance where validated.
+5. Cleanup/inking stage repaints/refines strokes using the shared brush engine.
+6. Coloring/shading assistance operates on the user's existing artwork and editable layers.
+7. Continuity QA checks silhouette, anatomy, proportions, line quality, palette, motion and frame-to-frame flicker.
+8. Each accepted frame is committed as a normal editable raster cel and can be manually corrected.
+
+When a limb becomes occluded, the character turns, perspective changes, or anatomy/silhouette changes substantially, the system must be capable of producing a new drawing rather than relying on optical flow or moving existing parts. Rigging, motion curves, vectors and meshes may be used as optional guides or deformation aids, but they are not the final artwork and cannot replace brush-based redraw when redraw is required.
+
+### 15.5 Acceptance tests (must be added before declaring this feature complete)
+
+1. **Shared engine contract:** prove that manual and automatic brush operations use the same brush renderer, brush presets, raster target and persistence route.
+2. **Actual pixel output:** execute an automatic brush operation and assert that the destination cel's raster pixels/alpha change as expected; a command dispatch or vector path alone is insufficient.
+3. **Brush variety:** verify textured/non-uniform raster output for representative pencil, ink, paint, dry-media, airbrush and stamp presets; verify eraser/smudge/blur modify raster pixels correctly.
+4. **Dynamics:** verify size/opacity/flow/taper/texture parameters affect raster output. Physical pressure/tilt must only be read from real stylus input; programmatic brush dynamics are separate authored controls.
+5. **Independent frame artwork:** choose an action with visibly different poses and verify changed poses have actual frame raster content, not only shared exposure references or transformed still artwork.
+6. **Save/reopen/edit:** save the generated cels, reopen the project in a fresh session, repaint/erase one generated frame, undo/redo, and verify the result persists.
+7. **Timeline/export fidelity:** playback and exported video must display the same painted frame sequence stored in the editable project.
+8. **Failure honesty:** distinguish brush command dispatched, rasterization completed, pixels changed, intended drawing produced, and animation visually accepted. A lower-level success must not be reported as proof of a higher-level result.
+
+### 15.6 Relationship to AI and other constraints
+
+- This requirement does **not** authorize local or remote AI image generation, text-to-image, image-to-image, Stable Diffusion/equivalent generative image models, or AI-generated standalone characters, poses, backgrounds, props or artwork. The explicit exclusion in Section 9 remains authoritative.
+- Permitted animation-assistance models may assist with interpolation, correspondence, cleanup, coloring, or analysis only when they operate on user-supplied/drawn/imported artwork and their output remains editable raster cels.
+- OnnxStream, ONNX Runtime, RIFE, SAIN and other candidates are runtime/research options only; none is presumed capable of human-quality brush drawing or proven compatible/performant on CMF Phone 1.
+- The core brush editor and manual frame-by-frame workflow must work offline without any AI model installed.
+- Existing rigging is complementary; final output must satisfy the raster brush requirement.
+
+### 15.7 Implementation priority and status
+
+- **Priority:** This requirement is a core product acceptance criterion and must be included in Phase 2+ implementation planning, not deferred as cosmetic polish.
+- **Current status:** **NOT IMPLEMENTED / NOT VERIFIED as an end-to-end automatic human-style raster drawing capability.** The audit above verifies a native raster pipeline and procedural brush renderers, but those facts do not prove that an automatic drawing agent can create convincing human-quality artwork through those brushes.
+- **Next engineering work:** first strengthen and test the shared painterly raster brush engine; then define the virtual brush command contract; then implement pose/drawing intelligence that emits brush operations; finally validate frame-by-frame raster persistence, editability and visual quality.
