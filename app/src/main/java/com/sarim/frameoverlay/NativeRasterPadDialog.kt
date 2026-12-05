@@ -55,8 +55,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.donnclab.kinetiframe.core.document.TouchPoint
 import com.donnclab.kinetiframe.studio.render.FrameCacheManager
+import com.sarim.frameoverlay.brush.RasterBrushCommand
+import com.sarim.frameoverlay.brush.RasterBrushCommandExecutor
 import com.sarim.frameoverlay.brush.RasterBrushPresets
-import com.sarim.frameoverlay.brush.RasterDabBrushEngine
 import com.sarim.frameoverlay.brush.RasterStrokeInput
 import com.sarim.frameoverlay.brush.RasterUndoHistory
 import com.sarim.frameoverlay.model.AnimationCelPlan

@@ -251,12 +251,18 @@ class RasterDabBrushEngine(
         targetBitmap: Bitmap,
         input: RasterStrokeInput,
         alphaLock: Boolean = false,
+        measurePixelChanges: Boolean = false,
     ): RasterRenderReceipt {
         require(!targetBitmap.isRecycled) { "Target cel bitmap is recycled." }
         require(targetBitmap.isMutable) { "Target cel bitmap must be mutable." }
         val dabs = planDabs(input)
         if (dabs.isEmpty()) {
-            return RasterRenderReceipt(0, Rect(), input.isStylus)
+            return RasterRenderReceipt(
+                dabCount = 0,
+                dirtyBounds = Rect(),
+                usedRealStylusPressure = input.isStylus,
+                pixelChangeMeasured = measurePixelChanges,
+            )
         }
 
         var minX = Int.MAX_VALUE
@@ -279,17 +285,48 @@ class RasterDabBrushEngine(
             maxY.coerceIn(0, targetBitmap.height),
         )
         if (dirty.isEmpty) {
-            return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
+            return RasterRenderReceipt(
+                dabCount = dabs.size,
+                dirtyBounds = dirty,
+                usedRealStylusPressure = input.isStylus,
+                pixelChangeMeasured = measurePixelChanges,
+            )
+        }
+
+        val dirtyWidth = dirty.width()
+        val dirtyHeight = dirty.height()
+        val beforePixels = if (measurePixelChanges) {
+            IntArray(dirtyWidth * dirtyHeight).also {
+                targetBitmap.getPixels(it, 0, dirtyWidth, dirty.left, dirty.top, dirtyWidth, dirtyHeight)
+            }
+        } else {
+            null
+        }
+
+        fun completedReceipt(): RasterRenderReceipt {
+            val changedCount = beforePixels?.let { before ->
+                val after = IntArray(before.size)
+                targetBitmap.getPixels(after, 0, dirtyWidth, dirty.left, dirty.top, dirtyWidth, dirtyHeight)
+                before.indices.count { before[it] != after[it] }
+            } ?: 0
+            return RasterRenderReceipt(
+                dabCount = dabs.size,
+                dirtyBounds = Rect(dirty),
+                usedRealStylusPressure = input.isStylus,
+                pixelChangeMeasured = measurePixelChanges,
+                pixelsChanged = changedCount > 0,
+                changedPixelCount = changedCount,
+            )
         }
 
         val effectiveMode = if (input.preset.isEraser) RasterBrushMode.ERASE else input.preset.mode
         if (effectiveMode == RasterBrushMode.SMUDGE) {
             applySmudgeDabs(targetBitmap, dabs, dirty, alphaLock)
-            return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
+            return completedReceipt()
         }
         if (effectiveMode == RasterBrushMode.BLUR) {
             applyBlurDabs(targetBitmap, dabs, dirty, alphaLock)
-            return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
+            return completedReceipt()
         }
 
         val tipBitmap = tipCache.getOrCreate(input.preset.tipShape, input.preset.hardness)
@@ -351,11 +388,7 @@ class RasterDabBrushEngine(
             }
         }
 
-        return RasterRenderReceipt(
-            dabCount = dabs.size,
-            dirtyBounds = dirty,
-            usedRealStylusPressure = input.isStylus,
-        )
+        return completedReceipt()
     }
 
     private fun applySmudgeDabs(
@@ -528,6 +561,7 @@ class RasterDabBrushEngine(
         input: RasterStrokeInput,
         alphaLock: Boolean = false,
         undoHistory: RasterUndoHistory? = null,
+        measurePixelChanges: Boolean = false,
     ): RasterRenderReceipt {
         val existing = frameCache.getFrame(layerId, frameIndex)
         val mutable = if (existing != null && !existing.isRecycled) {
@@ -540,24 +574,33 @@ class RasterDabBrushEngine(
         } else {
             null
         }
-        val receipt = renderStroke(mutable, input, alphaLock = alphaLock)
-        if (undoHistory != null && beforeSnapshot != null) {
-            try {
-                if (!receipt.dirtyBounds.isEmpty) {
-                    undoHistory.recordDiff(
-                        layerId = layerId,
-                        frameIndex = frameIndex,
-                        bounds = receipt.dirtyBounds,
-                        beforeBitmap = beforeSnapshot,
-                        afterBitmap = mutable,
-                    )
-                }
-            } finally {
-                beforeSnapshot.recycle()
+        val receipt = renderStroke(
+            targetBitmap = mutable,
+            input = input,
+            alphaLock = alphaLock,
+            measurePixelChanges = measurePixelChanges,
+        )
+        try {
+            if (undoHistory != null && beforeSnapshot != null &&
+                (!receipt.pixelChangeMeasured || receipt.pixelsChanged) && !receipt.dirtyBounds.isEmpty
+            ) {
+                undoHistory.recordDiff(
+                    layerId = layerId,
+                    frameIndex = frameIndex,
+                    bounds = receipt.dirtyBounds,
+                    beforeBitmap = beforeSnapshot,
+                    afterBitmap = mutable,
+                )
             }
+            if (receipt.pixelChangeMeasured && !receipt.pixelsChanged) {
+                mutable.recycle()
+            } else {
+                frameCache.putFrame(layerId, frameIndex, mutable)
+            }
+            return receipt
+        } finally {
+            beforeSnapshot?.recycle()
         }
-        frameCache.putFrame(layerId, frameIndex, mutable)
-        return receipt
     }
 
     private fun applyWorldPaperGrain(

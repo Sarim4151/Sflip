@@ -299,4 +299,9 @@ data class RasterRenderReceipt(
     val dabCount: Int,
     val dirtyBounds: Rect,
     val usedRealStylusPressure: Boolean,
+    /** True only when the renderer compared destination pixels before and after this operation. */
+    val pixelChangeMeasured: Boolean = false,
+    /** True only when at least one destination pixel actually changed. */
+    val pixelsChanged: Boolean = false,
+    val changedPixelCount: Int = 0,
 )
