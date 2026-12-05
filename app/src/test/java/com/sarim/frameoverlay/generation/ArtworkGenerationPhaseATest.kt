@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Base64
-import androidx.test.core.app.ApplicationProvider
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.sarim.frameoverlay.parser.AiScriptClient
 import kotlinx.coroutines.runBlocking
@@ -18,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
@@ -31,7 +31,7 @@ import javax.crypto.spec.SecretKeySpec
 @Config(sdk = [34], application = KinetiFrameApplication::class)
 class ArtworkGenerationPhaseATest {
 
-    private fun testContext(): Context = ApplicationProvider.getApplicationContext()
+    private fun testContext(): Context = RuntimeEnvironment.getApplication()
 
     private fun samplePngBytes(color: Int = Color.rgb(64, 140, 220)): ByteArray {
         val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
