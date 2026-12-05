@@ -465,6 +465,17 @@ private fun MainAppScreen() {
                             }
                         ) { if (isGeneratingPlan) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Production Plan") }
 
+                        NativeAiStudioCard(
+                            fps = fps,
+                            stage = selectedStage,
+                            cadence = selectedCadence,
+                            activePlan = activeProductionPlan,
+                            onPlanReady = { updatedPlan ->
+                                activeProductionPlan = updatedPlan
+                                latestContinuityReport = null
+                            },
+                        )
+
                         activeProductionPlan?.let { plan ->
                             val summary = remember(plan) { AnimationProductionPlanJsonParser.summarize(plan) }
                             val pendingCels = remember(plan) { ProductionPlanArtworkMaterializer.pendingArtworkBriefs(plan) }
@@ -572,6 +583,7 @@ private fun MainAppScreen() {
                                                         plan = plan,
                                                         scope = scope,
                                                         cadence = selectedCadence,
+                                                        resumeFromCheckpoints = true,
                                                     )
                                                 }
                                                 isRunningNativePipeline = false

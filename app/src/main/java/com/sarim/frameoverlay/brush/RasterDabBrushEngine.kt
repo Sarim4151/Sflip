@@ -39,8 +39,14 @@ class RasterDabBrushEngine(
      * - Stylus contacts keep clamped real hardware pressure.
      * - Non-stylus (finger) contacts always receive neutral `1f` pressure.
      * - Velocity is preserved when already present, or derived from real positive timestamp deltas.
+     * - When [stabilizerStrength] > 0, applies adaptive One-Euro low-pass smoothing to damp hand tremor
+     *   at slow speeds while remaining responsive during fast strokes.
      */
-    fun normalizePoints(points: List<TouchPoint>, isStylus: Boolean): List<TouchPoint> {
+    fun normalizePoints(
+        points: List<TouchPoint>,
+        isStylus: Boolean,
+        stabilizerStrength: Float = 0f,
+    ): List<TouchPoint> {
         if (points.isEmpty()) return emptyList()
         val result = ArrayList<TouchPoint>(points.size)
         for (index in points.indices) {
@@ -67,7 +73,47 @@ class RasterDabBrushEngine(
                 velocity = velocity,
             )
         }
-        return result
+        return if (stabilizerStrength > 0.001f && result.size >= 3) {
+            applyOneEuroStabilizer(result, stabilizerStrength.coerceIn(0f, 1f))
+        } else {
+            result
+        }
+    }
+
+    private fun applyOneEuroStabilizer(points: List<TouchPoint>, strength: Float): List<TouchPoint> {
+        val minCutoff = lerp(8.0f, 0.8f, strength)
+        val beta = lerp(0.12f, 0.004f, strength)
+        val out = ArrayList<TouchPoint>(points.size)
+        var prevX = points[0].x
+        var prevY = points[0].y
+        var prevDx = 0f
+        var prevDy = 0f
+        out += points[0]
+        for (i in 1 until points.size) {
+            val curr = points[i]
+            val dtSec = ((curr.timestamp - points[i - 1].timestamp).coerceIn(4L, 100L)) / 1000f
+            val alphaD = oneEuroAlpha(dtSec, 1.0f)
+            val rawDx = (curr.x - prevX) / dtSec
+            val rawDy = (curr.y - prevY) / dtSec
+            val dx = alphaD * rawDx + (1f - alphaD) * prevDx
+            val dy = alphaD * rawDy + (1f - alphaD) * prevDy
+            val speed = hypot(dx, dy)
+            val cutoff = minCutoff + beta * speed
+            val alpha = oneEuroAlpha(dtSec, cutoff)
+            val filteredX = alpha * curr.x + (1f - alpha) * prevX
+            val filteredY = alpha * curr.y + (1f - alpha) * prevY
+            out += curr.copy(x = filteredX, y = filteredY)
+            prevX = filteredX
+            prevY = filteredY
+            prevDx = dx
+            prevDy = dy
+        }
+        return out
+    }
+
+    private fun oneEuroAlpha(dtSec: Float, cutoffHz: Float): Float {
+        val tau = 1f / (2f * Math.PI.toFloat() * cutoffHz.coerceAtLeast(0.05f))
+        return (1f / (1f + tau / dtSec.coerceAtLeast(0.001f))).coerceIn(0.02f, 1f)
     }
 
     /**
@@ -75,7 +121,7 @@ class RasterDabBrushEngine(
      * Spacing is arc-length driven so dab density stays consistent across digitizer polling rates.
      */
     fun planDabs(input: RasterStrokeInput): List<RasterDabPlacement> {
-        val normalized = normalizePoints(input.points, input.isStylus)
+        val normalized = normalizePoints(input.points, input.isStylus, input.stabilizerStrength)
         if (normalized.isEmpty()) return emptyList()
         val preset = input.preset
 
@@ -234,6 +280,16 @@ class RasterDabBrushEngine(
             return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
         }
 
+        val effectiveMode = if (input.preset.isEraser) RasterBrushMode.ERASE else input.preset.mode
+        if (effectiveMode == RasterBrushMode.SMUDGE) {
+            applySmudgeDabs(targetBitmap, dabs, dirty, alphaLock)
+            return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
+        }
+        if (effectiveMode == RasterBrushMode.BLUR) {
+            applyBlurDabs(targetBitmap, dabs, dirty, alphaLock)
+            return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
+        }
+
         val tipBitmap = tipCache.getOrCreate(input.preset.tipShape, input.preset.hardness)
         val tipHalf = tipBitmap.width * 0.5f
         val matrix = Matrix()
@@ -298,6 +354,161 @@ class RasterDabBrushEngine(
             dirtyBounds = dirty,
             usedRealStylusPressure = input.isStylus,
         )
+    }
+
+    private fun applySmudgeDabs(
+        targetBitmap: Bitmap,
+        dabs: List<RasterDabPlacement>,
+        dirty: Rect,
+        alphaLock: Boolean,
+    ) {
+        val w = dirty.width()
+        val h = dirty.height()
+        val pixels = IntArray(w * h)
+        targetBitmap.getPixels(pixels, 0, w, dirty.left, dirty.top, w, h)
+
+        var carryA = 0f
+        var carryR = 0f
+        var carryG = 0f
+        var carryB = 0f
+        var hasCarry = false
+
+        dabs.forEach { dab ->
+            val cx = dab.x - dirty.left
+            val cy = dab.y - dirty.top
+            val radius = (dab.diameterPx * 0.5f).coerceAtLeast(1.5f)
+            val r2 = radius * radius
+            val minPx = floor(cx - radius).toInt().coerceIn(0, w - 1)
+            val maxPx = ceil(cx + radius).toInt().coerceIn(0, w - 1)
+            val minPy = floor(cy - radius).toInt().coerceIn(0, h - 1)
+            val maxPy = ceil(cy + radius).toInt().coerceIn(0, h - 1)
+            val strength = (dab.dabAlpha / 255f).coerceIn(0.05f, 0.92f)
+
+            var sumW = 0f
+            var sumA = 0f
+            var sumR = 0f
+            var sumG = 0f
+            var sumB = 0f
+            for (py in minPy..maxPy) {
+                val dy = py - cy
+                for (px in minPx..maxPx) {
+                    val dx = px - cx
+                    val d2 = dx * dx + dy * dy
+                    if (d2 > r2) continue
+                    val falloff = 1f - (d2 / r2)
+                    val c = pixels[py * w + px]
+                    val a = Color.alpha(c).toFloat()
+                    sumW += falloff
+                    sumA += a * falloff
+                    sumR += Color.red(c) * (a / 255f) * falloff
+                    sumG += Color.green(c) * (a / 255f) * falloff
+                    sumB += Color.blue(c) * (a / 255f) * falloff
+                }
+            }
+            if (sumW <= 0.001f) return@forEach
+            val sampleA = sumA / sumW
+            val premulNorm = (sumA / 255f).coerceAtLeast(0.0001f)
+            val sampleR = if (sampleA > 1f) (sumR / premulNorm).coerceIn(0f, 255f) else 0f
+            val sampleG = if (sampleA > 1f) (sumG / premulNorm).coerceIn(0f, 255f) else 0f
+            val sampleB = if (sampleA > 1f) (sumB / premulNorm).coerceIn(0f, 255f) else 0f
+
+            if (hasCarry) {
+                for (py in minPy..maxPy) {
+                    val dy = py - cy
+                    for (px in minPx..maxPx) {
+                        val dx = px - cx
+                        val d2 = dx * dx + dy * dy
+                        if (d2 > r2) continue
+                        val idx = py * w + px
+                        val dst = pixels[idx]
+                        val dstA = Color.alpha(dst)
+                        if (alphaLock && dstA == 0) continue
+                        val t = (1f - (d2 / r2)) * strength
+                        val outA = if (alphaLock) dstA else (dstA + (carryA - dstA) * t).roundToInt().coerceIn(0, 255)
+                        val outR = (Color.red(dst) + (carryR - Color.red(dst)) * t).roundToInt().coerceIn(0, 255)
+                        val outG = (Color.green(dst) + (carryG - Color.green(dst)) * t).roundToInt().coerceIn(0, 255)
+                        val outB = (Color.blue(dst) + (carryB - Color.blue(dst)) * t).roundToInt().coerceIn(0, 255)
+                        pixels[idx] = Color.argb(outA, outR, outG, outB)
+                    }
+                }
+                carryA = carryA * 0.65f + sampleA * 0.35f
+                carryR = carryR * 0.65f + sampleR * 0.35f
+                carryG = carryG * 0.65f + sampleG * 0.35f
+                carryB = carryB * 0.65f + sampleB * 0.35f
+            } else {
+                carryA = sampleA
+                carryR = sampleR
+                carryG = sampleG
+                carryB = sampleB
+                hasCarry = true
+            }
+        }
+        targetBitmap.setPixels(pixels, 0, w, dirty.left, dirty.top, w, h)
+    }
+
+    private fun applyBlurDabs(
+        targetBitmap: Bitmap,
+        dabs: List<RasterDabPlacement>,
+        dirty: Rect,
+        alphaLock: Boolean,
+    ) {
+        val w = dirty.width()
+        val h = dirty.height()
+        val src = IntArray(w * h)
+        targetBitmap.getPixels(src, 0, w, dirty.left, dirty.top, w, h)
+        val dst = src.copyOf()
+
+        dabs.forEach { dab ->
+            val cx = dab.x - dirty.left
+            val cy = dab.y - dirty.top
+            val radius = (dab.diameterPx * 0.5f).coerceAtLeast(1.5f)
+            val r2 = radius * radius
+            val minPx = floor(cx - radius).toInt().coerceIn(1, (w - 2).coerceAtLeast(1))
+            val maxPx = ceil(cx + radius).toInt().coerceIn(minPx, (w - 2).coerceAtLeast(minPx))
+            val minPy = floor(cy - radius).toInt().coerceIn(1, (h - 2).coerceAtLeast(1))
+            val maxPy = ceil(cy + radius).toInt().coerceIn(minPy, (h - 2).coerceAtLeast(minPy))
+            val strength = (dab.dabAlpha / 255f).coerceIn(0.1f, 1f)
+
+            for (py in minPy..maxPy) {
+                val dy = py - cy
+                for (px in minPx..maxPx) {
+                    val dx = px - cx
+                    val d2 = dx * dx + dy * dy
+                    if (d2 > r2) continue
+                    val idx = py * w + px
+                    val orig = src[idx]
+                    val origA = Color.alpha(orig)
+                    if (alphaLock && origA == 0) continue
+
+                    var sumA = 0
+                    var sumR = 0
+                    var sumG = 0
+                    var sumB = 0
+                    for (ky in -1..1) {
+                        val row = (py + ky) * w
+                        for (kx in -1..1) {
+                            val c = src[row + px + kx]
+                            sumA += Color.alpha(c)
+                            sumR += Color.red(c)
+                            sumG += Color.green(c)
+                            sumB += Color.blue(c)
+                        }
+                    }
+                    val t = (1f - (d2 / r2)) * strength
+                    val blurA = sumA / 9f
+                    val blurR = sumR / 9f
+                    val blurG = sumG / 9f
+                    val blurB = sumB / 9f
+                    val outA = if (alphaLock) origA else (origA + (blurA - origA) * t).roundToInt().coerceIn(0, 255)
+                    val outR = (Color.red(orig) + (blurR - Color.red(orig)) * t).roundToInt().coerceIn(0, 255)
+                    val outG = (Color.green(orig) + (blurG - Color.green(orig)) * t).roundToInt().coerceIn(0, 255)
+                    val outB = (Color.blue(orig) + (blurB - Color.blue(orig)) * t).roundToInt().coerceIn(0, 255)
+                    dst[idx] = Color.argb(outA, outR, outG, outB)
+                }
+            }
+            System.arraycopy(dst, 0, src, 0, src.size)
+        }
+        targetBitmap.setPixels(dst, 0, w, dirty.left, dirty.top, w, h)
     }
 
     /**

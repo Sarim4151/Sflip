@@ -17,9 +17,16 @@ enum class RasterBrushTipShape {
     AIRBRUSH_GRAIN,
 }
 
+enum class RasterBrushMode {
+    PAINT,
+    ERASE,
+    SMUDGE,
+    BLUR,
+}
+
 /**
  * Immutable brush recipe defining dab spacing, tip shape, pressure/velocity dynamics,
- * stroke tapering, and alpha-aware erasing behavior.
+ * stroke tapering, smudge/blur mode, and alpha-aware erasing behavior.
  */
 data class RasterBrushPreset(
     val id: String,
@@ -41,6 +48,7 @@ data class RasterBrushPreset(
     val grainStrength: Float = 0f,
     val grainScale: Float = 1f,
     val isEraser: Boolean = false,
+    val mode: RasterBrushMode = if (isEraser) RasterBrushMode.ERASE else RasterBrushMode.PAINT,
 ) {
     init {
         require(id.isNotBlank()) { "Brush preset ID must not be blank." }
@@ -205,6 +213,40 @@ object RasterBrushPresets {
         isEraser = true,
     )
 
+    val SMUDGE_BLENDER = RasterBrushPreset(
+        id = "sflip-smudge-blender",
+        name = "Smudge Blender",
+        tipShape = RasterBrushTipShape.SOFT_GAUSSIAN,
+        baseSizePx = 24f,
+        spacingFraction = 0.18f,
+        opacity = 0.80f,
+        flow = 0.72f,
+        hardness = 0.30f,
+        pressureToSize = 0.35f,
+        pressureToOpacity = 0.50f,
+        velocityToTaper = 0.08f,
+        taperStartFraction = 0.04f,
+        taperEndFraction = 0.04f,
+        mode = RasterBrushMode.SMUDGE,
+    )
+
+    val SOFT_BLUR = RasterBrushPreset(
+        id = "sflip-soft-blur",
+        name = "Soft Blur",
+        tipShape = RasterBrushTipShape.SOFT_GAUSSIAN,
+        baseSizePx = 28f,
+        spacingFraction = 0.25f,
+        opacity = 0.85f,
+        flow = 0.65f,
+        hardness = 0.25f,
+        pressureToSize = 0.30f,
+        pressureToOpacity = 0.45f,
+        velocityToTaper = 0.05f,
+        taperStartFraction = 0.04f,
+        taperEndFraction = 0.04f,
+        mode = RasterBrushMode.BLUR,
+    )
+
     val ALL: List<RasterBrushPreset> = listOf(
         INK_PEN,
         GRAPHITE_PENCIL,
@@ -212,6 +254,8 @@ object RasterBrushPresets {
         CHARCOAL_DRY,
         WATERCOLOR_WET,
         AIRBRUSH,
+        SMUDGE_BLENDER,
+        SOFT_BLUR,
         SOFT_ERASER,
         HARD_ERASER,
     )
@@ -221,6 +265,7 @@ object RasterBrushPresets {
  * Input stream for one raster stroke.
  * [isStylus] MUST reflect real Android `MotionEvent.getToolType(...)`; when false,
  * hardware pressure is never fabricated.
+ * [stabilizerStrength] in `0f..1f` enables adaptive One-Euro stroke smoothing when > 0.
  */
 data class RasterStrokeInput(
     val points: List<TouchPoint>,
@@ -228,7 +273,14 @@ data class RasterStrokeInput(
     val color: Int,
     val preset: RasterBrushPreset,
     val seed: Long = points.firstOrNull()?.timestamp ?: 0L,
-)
+    val stabilizerStrength: Float = 0f,
+) {
+    init {
+        require(stabilizerStrength.isFinite() && stabilizerStrength in 0f..1f) {
+            "stabilizerStrength must be in 0..1."
+        }
+    }
+}
 
 /** Single deterministic dab emitted along an interpolated stroke. */
 data class RasterDabPlacement(
