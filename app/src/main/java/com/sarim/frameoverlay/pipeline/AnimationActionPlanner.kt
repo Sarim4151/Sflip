@@ -13,6 +13,7 @@ import com.sarim.frameoverlay.model.AnimationProductionPlanValidator
 import com.sarim.frameoverlay.model.AnimationScenePlan
 import com.sarim.frameoverlay.model.AnimationShotPlan
 import com.sarim.frameoverlay.model.AnimationStage
+import com.sarim.frameoverlay.model.AnimationTransform2D
 
 enum class AnimationPrincipleTag {
     ANTICIPATION,
@@ -47,6 +48,7 @@ data class PlannedPoseBeat(
     val expression: String? = null,
     val secondaryMotionNote: String? = null,
     val footContactNote: String? = null,
+    val jointTransforms: Map<String, AnimationTransform2D> = emptyMap(),
 )
 
 data class EnvironmentAnimationBeat(
@@ -228,6 +230,7 @@ object AnimationActionPlanner {
                 expression = beat.expression,
                 secondaryMotionNote = details.second,
                 footContactNote = details.third,
+                jointTransforms = HumanPoseLandmarkGenerator.generate(beat.archetype, frac),
             )
         }
     }
@@ -301,6 +304,7 @@ object AnimationActionPlanner {
                         frameIndex = pose.frameIndex,
                         description = "${pose.poseDescription} [${pose.principle.name}; secondary: ${pose.secondaryMotionNote}; contact: ${pose.footContactNote}]",
                         expression = pose.expression,
+                        jointTransforms = pose.jointTransforms,
                     )
                 },
             )
