@@ -68,7 +68,7 @@ data class NativeAnimationImportResult(
 )
 
 object KinetiFrameProductionPlanImporter {
-    private const val MAX_IMPORT_FRAMES = 10_000
+    private const val MAX_IMPORT_FRAMES = 1_000
     private const val MAX_STAGE_PIXELS = 8_294_400L
     private const val MAX_AUDIO_TRACKS = 6
     private const val IMPORT_CACHE_BYTES = 24 * 1024 * 1024
@@ -97,7 +97,7 @@ object KinetiFrameProductionPlanImporter {
                 "Rigged actor placements composite natively alongside multi-layer frame-by-frame raster cels and exposure holds.",
             ),
             AnimationFeatureCapability(AnimationFeature.AUDIO_TRACKS, AnimationCapabilityStatus.PARTIAL, "PCM16 mono WAV placements are supported."),
-            AnimationFeatureCapability(AnimationFeature.SCENE_CHECKPOINTS, AnimationCapabilityStatus.PARTIAL, "One import is limited to 10,000 frames; split long projects into scene segments."),
+            AnimationFeatureCapability(AnimationFeature.SCENE_CHECKPOINTS, AnimationCapabilityStatus.PARTIAL, "One native project is bounded to 1,000 frames (matching CelExposureIndex); use AutomaticFrameScheduler.planTimelineSegments for longer productions."),
             AnimationFeatureCapability(AnimationFeature.SEMANTIC_VISUAL_QA, AnimationCapabilityStatus.NOT_IMPLEMENTED),
         ),
     )
@@ -337,7 +337,7 @@ object KinetiFrameProductionPlanImporter {
     internal fun validateSupportedFeatures(plan: AnimationProductionPlan) {
         require(plan.fps in 1..30) { "Native KinetiFrame supports 1–30 FPS; requested " + plan.fps + "." }
         require(plan.totalFrames <= MAX_IMPORT_FRAMES) {
-            "Native import exceeds " + MAX_IMPORT_FRAMES + " frames; split into resumable scene segments."
+            "Native KinetiFrame projects support up to $MAX_IMPORT_FRAMES frames (CelExposureIndex limit); slice longer productions with AutomaticFrameScheduler.planTimelineSegments."
         }
         require(plan.stage.widthPx >= 64 && plan.stage.heightPx >= 64) { "Native stage dimensions must be at least 64 by 64 pixels." }
         require(plan.stage.widthPx.toLong() * plan.stage.heightPx.toLong() <= MAX_STAGE_PIXELS) {
