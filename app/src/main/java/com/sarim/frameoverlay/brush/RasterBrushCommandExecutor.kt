@@ -2,6 +2,7 @@ package com.sarim.frameoverlay.brush
 
 import android.graphics.Rect
 import com.donnclab.kinetiframe.studio.render.FrameCacheManager
+import kotlinx.coroutines.ensureActive
 
 /**
  * Stable, target-bound brush operation accepted by the shared Sflip raster renderer.
@@ -48,6 +49,45 @@ data class RasterBrushCommandReceipt(
     val usedRealStylusPressure: Boolean,
 )
 
+
+/**
+ * Ordered, deterministic group of raster brush commands for one animation-stage size.
+ *
+ * Commands commit one at a time. This is deliberately NOT an atomic transaction: if the
+ * coroutine is cancelled, commands already completed remain committed and later commands
+ * are not started. Cancellation is observed between strokes, not during a synchronous stroke.
+ */
+data class RasterBrushCommandBatch(
+    val batchId: String,
+    val commands: List<RasterBrushCommand>,
+) {
+    init {
+        require(batchId.isNotBlank()) { "Brush batch ID must not be blank." }
+        require(commands.isNotEmpty()) { "Brush command batch must not be empty." }
+        require(commands.size <= MAX_COMMANDS) { "Brush command batch exceeds $MAX_COMMANDS commands." }
+        require(commands.map { it.commandId }.toSet().size == commands.size) {
+            "Brush command IDs must be unique within a batch."
+        }
+        val first = commands.first()
+        require(commands.all { it.stageWidth == first.stageWidth && it.stageHeight == first.stageHeight }) {
+            "All commands in a batch must use the same stage dimensions."
+        }
+    }
+
+    companion object {
+        const val MAX_COMMANDS = 4096
+    }
+}
+
+/** Ordered receipts for the commands that completed before a batch returned. */
+data class RasterBrushCommandBatchReceipt(
+    val batchId: String,
+    val commandReceipts: List<RasterBrushCommandReceipt>,
+) {
+    val completedCommandCount: Int get() = commandReceipts.size
+    val changedCommandCount: Int get() = commandReceipts.count { it.pixelsChanged }
+}
+
 /**
  * Executes brush commands through RasterDabBrushEngine and FrameCacheManager.
  * The command path performs a bounded dirty-rectangle pixel comparison before reporting mutation.
@@ -83,6 +123,24 @@ class RasterBrushCommandExecutor(
             changedPixelCount = result.changedPixelCount,
             usedRealStylusPressure = result.usedRealStylusPressure,
         )
+    }
+
+
+    /**
+     * Executes a batch in list order, checking coroutine cancellation between strokes.
+     * Completed commands are already persisted; cancellation does not roll them back.
+     */
+    suspend fun executeBatch(
+        frameCache: FrameCacheManager,
+        batch: RasterBrushCommandBatch,
+        undoHistory: RasterUndoHistory? = null,
+    ): RasterBrushCommandBatchReceipt {
+        val receipts = ArrayList<RasterBrushCommandReceipt>(batch.commands.size)
+        for (command in batch.commands) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            receipts += execute(frameCache, command, undoHistory)
+        }
+        return RasterBrushCommandBatchReceipt(batch.batchId, receipts)
     }
 
     fun release() = engine.release()
