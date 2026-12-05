@@ -8,6 +8,9 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.inspector.WindowInspector
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -161,7 +164,7 @@ class NativeRasterPadComposeInputTest {
         endFraction: Offset,
         steps: Int = 10,
     ) {
-        val bounds = composeRule.onNodeWithTag("raster_pad_canvas").fetchSemanticsNode().boundsInWindow
+        val bounds = composeRule.onNodeWithTag("raster_pad_canvas").fetchSemanticsNode().boundsInRoot
         val dialogRoot = WindowInspector.getGlobalWindowViews().last()
         val downTime = SystemClock.uptimeMillis()
         val props = arrayOf(
@@ -731,5 +734,210 @@ class NativeRasterPadComposeInputTest {
         assertTrue(countNonTransparentPixels(cache.readFrame("layer-a", 0)) > 30)
         assertEquals(otherLayerHashBefore, bitmapSha256(cache.readFrame("layer-b", 0)))
         assertEquals(otherFrameHashBefore, bitmapSha256(cache.readFrame("layer-a", 1)))
+    }
+
+    @Test
+    fun savedCelReloadsExactPixelsIntoFreshDialogInstance() {
+        val plan = samplePlan(160, 160, celId = "cel-reload")
+        val cel = plan.cels.single()
+        val firstCache = newFrameCache()
+        val secondCache = newFrameCache()
+        var version = 0
+        var savedPlan by mutableStateOf<AnimationProductionPlan?>(null)
+        var showFirst by mutableStateOf(true)
+
+        composeRule.setContent {
+            if (showFirst) {
+                NativeRasterPadDialog(
+                    plan = plan,
+                    cel = cel,
+                    onDismiss = {},
+                    onSaved = { savedPlan = it },
+                    frameCacheOverride = firstCache,
+                    onCanvasVersionChanged = { version = it },
+                )
+            } else {
+                val reloadedPlan = savedPlan!!
+                NativeRasterPadDialog(
+                    plan = reloadedPlan,
+                    cel = reloadedPlan.cels.first { it.id == cel.id },
+                    onDismiss = {},
+                    onSaved = {},
+                    frameCacheOverride = secondCache,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("raster_pad_canvas").performTouchInput {
+            down(Offset(width * 0.2f, height * 0.4f))
+            moveTo(Offset(width * 0.8f, height * 0.6f))
+            up()
+        }
+        waitForVersion({ version }, 1)
+        val originalHash = bitmapSha256(firstCache.readFrame(cel.layerId, cel.startFrame))
+
+        composeRule.onNodeWithTag("raster_pad_save").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) { savedPlan != null }
+
+        // Mount a fresh dialog instance backed by a fresh FrameCacheManager and verify exact pixel reload.
+        showFirst = false
+        composeRule.waitForIdle()
+        val reloadedHash = bitmapSha256(secondCache.readFrame(cel.layerId, cel.startFrame))
+        assertEquals("Fresh NativeRasterPadDialog must reload exact saved cel pixels", originalHash, reloadedHash)
+    }
+
+    @Test
+    fun secondaryFingerDuringActiveStrokeIsIgnoredAndStylusTakeoverWorks() {
+        val plan = samplePlan(200, 200, celId = "cel-multi")
+        val cel = plan.cels.single()
+        val cache = newFrameCache()
+        var version = 0
+
+        composeRule.setContent {
+            NativeRasterPadDialog(
+                plan = plan,
+                cel = cel,
+                onDismiss = {},
+                onSaved = {},
+                frameCacheOverride = cache,
+                onCanvasVersionChanged = { version = it },
+            )
+        }
+        composeRule.waitForIdle()
+
+        val bounds = composeRule.onNodeWithTag("raster_pad_canvas").fetchSemanticsNode().boundsInRoot
+        val dialogRoot = WindowInspector.getGlobalWindowViews().last()
+        val downTime = SystemClock.uptimeMillis()
+
+        fun sendTwoPointers(
+            action: Int,
+            p0Frac: Offset,
+            p1Frac: Offset,
+            p0Tool: Int = MotionEvent.TOOL_TYPE_FINGER,
+            p1Tool: Int = MotionEvent.TOOL_TYPE_FINGER,
+            eventTime: Long,
+        ) {
+            val props = arrayOf(
+                MotionEvent.PointerProperties().apply { id = 0; toolType = p0Tool },
+                MotionEvent.PointerProperties().apply { id = 1; toolType = p1Tool },
+            )
+            val coords = arrayOf(
+                MotionEvent.PointerCoords().apply {
+                    x = bounds.left + bounds.width * p0Frac.x
+                    y = bounds.top + bounds.height * p0Frac.y
+                    pressure = 1f
+                    size = 1f
+                },
+                MotionEvent.PointerCoords().apply {
+                    x = bounds.left + bounds.width * p1Frac.x
+                    y = bounds.top + bounds.height * p1Frac.y
+                    pressure = 1f
+                    size = 1f
+                },
+            )
+            val ev = MotionEvent.obtain(
+                downTime, eventTime, action, 2, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            try {
+                composeRule.runOnUiThread { dialogRoot.dispatchTouchEvent(ev) }
+            } finally {
+                ev.recycle()
+            }
+        }
+
+        // Primary finger starts at y = 0.25, secondary finger taps at y = 0.85 and lifts, primary finishes at y = 0.25
+        val singleProp = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
+        fun sendPrimary(action: Int, frac: Offset, time: Long) {
+            val c = arrayOf(
+                MotionEvent.PointerCoords().apply {
+                    x = bounds.left + bounds.width * frac.x
+                    y = bounds.top + bounds.height * frac.y
+                    pressure = 1f
+                    size = 1f
+                },
+            )
+            val ev = MotionEvent.obtain(downTime, time, action, 1, singleProp, c, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try {
+                composeRule.runOnUiThread { dialogRoot.dispatchTouchEvent(ev) }
+            } finally {
+                ev.recycle()
+            }
+        }
+
+        sendPrimary(MotionEvent.ACTION_DOWN, Offset(0.2f, 0.25f), downTime)
+        sendTwoPointers(
+            MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            Offset(0.4f, 0.25f),
+            Offset(0.5f, 0.85f),
+            eventTime = downTime + 16L,
+        )
+        sendTwoPointers(
+            MotionEvent.ACTION_MOVE,
+            Offset(0.6f, 0.25f),
+            Offset(0.6f, 0.85f),
+            eventTime = downTime + 32L,
+        )
+        sendTwoPointers(
+            MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            Offset(0.75f, 0.25f),
+            Offset(0.6f, 0.85f),
+            eventTime = downTime + 48L,
+        )
+        sendPrimary(MotionEvent.ACTION_UP, Offset(0.8f, 0.25f), downTime + 64L)
+        waitForVersion({ version }, 1)
+
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
+        assertTrue("Primary finger stroke at y=25% must land", hasPixelNear(bmp, 100, 50, 10))
+        assertFalse("Ignored secondary finger at y=85% must not paint", hasPixelNear(bmp, 110, 170, 10))
+    }
+
+    @Test
+    fun rapidStrokeUndoAndSaveAreSerializedWithoutRace() {
+        val plan = samplePlan(160, 160, celId = "cel-race")
+        val cel = plan.cels.single()
+        val cache = newFrameCache()
+        var version = 0
+        var savedPlan: AnimationProductionPlan? = null
+
+        composeRule.setContent {
+            NativeRasterPadDialog(
+                plan = plan,
+                cel = cel,
+                onDismiss = {},
+                onSaved = { savedPlan = it },
+                frameCacheOverride = cache,
+                onCanvasVersionChanged = { version = it },
+            )
+        }
+
+        // Fire stroke #1, wait for Undo button enablement, click Undo, fire stroke #2, immediately click Save.
+        composeRule.onNodeWithTag("raster_pad_canvas").performTouchInput {
+            down(Offset(width * 0.2f, height * 0.25f))
+            moveTo(Offset(width * 0.8f, height * 0.25f))
+            up()
+        }
+        waitForVersion({ version }, 1)
+        composeRule.onNodeWithTag("raster_pad_undo").performClick()
+        composeRule.onNodeWithTag("raster_pad_canvas").performTouchInput {
+            down(Offset(width * 0.2f, height * 0.75f))
+            moveTo(Offset(width * 0.8f, height * 0.75f))
+            up()
+        }
+        composeRule.onNodeWithTag("raster_pad_save").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) { savedPlan != null }
+        waitForVersion({ version }, 3)
+
+        val finalHash = bitmapSha256(cache.readFrame(cel.layerId, cel.startFrame))
+        val updated = savedPlan!!
+        val asset = updated.assets.first { it.id == updated.cels.first { c -> c.id == cel.id }.assetId }
+        val file = File(File(appContext().filesDir, "animation-assets"), asset.relativePath!!)
+        val decoded = BitmapFactory.decodeFile(file.absolutePath)!!
+        try {
+            assertEquals("Serialized Save must capture exact post-undo/post-stroke bitmap", finalHash, bitmapSha256(decoded))
+            assertTrue("Stroke #2 at y=75% must be present", hasPixelNear(decoded, 80, 120, 10))
+            assertFalse("Undone stroke #1 at y=25% must not be present", hasPixelNear(decoded, 80, 40, 8))
+        } finally {
+            decoded.recycle()
+        }
     }
 }

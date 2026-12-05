@@ -264,7 +264,9 @@ class RasterDabBrushEngine(
         var maxX = Int.MIN_VALUE
         var maxY = Int.MIN_VALUE
         dabs.forEach { dab ->
-            val halfExtent = dab.diameterPx * max(dab.scaleX, dab.scaleY) * 0.5f + 2f
+            // Include rotated-corner diagonal (sqrt(2)/2 ~= 0.707) + bilinear filter bleed
+            // so dirtyBounds always encloses 100% of mutated pixels for exact undo restoration.
+            val halfExtent = dab.diameterPx * max(dab.scaleX, dab.scaleY) * 0.75f + 4f
             minX = min(minX, floor(dab.x - halfExtent).toInt())
             minY = min(minY, floor(dab.y - halfExtent).toInt())
             maxX = max(maxX, ceil(dab.x + halfExtent).toInt())

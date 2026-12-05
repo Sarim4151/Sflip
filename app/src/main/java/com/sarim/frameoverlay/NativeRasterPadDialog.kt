@@ -2,6 +2,7 @@ package com.sarim.frameoverlay
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -34,11 +36,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +64,8 @@ import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.parser.ProductionPlanArtworkMaterializer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -106,6 +115,31 @@ internal object NativeRasterCelSaver {
             tempFile.delete()
         }
     }
+
+    /** Loads an existing bound raster cel PNG from app-private storage, or null if unbound/missing. */
+    fun loadExistingCelBitmap(
+        context: Context,
+        plan: AnimationProductionPlan,
+        cel: AnimationCelPlan,
+        stageW: Int,
+        stageH: Int,
+    ): Bitmap? {
+        val assetId = cel.assetId ?: return null
+        val relPath = plan.assets.firstOrNull { it.id == assetId }?.relativePath ?: return null
+        val assetsRoot = File(context.applicationContext.filesDir, "animation-assets").canonicalFile
+        val file = File(assetsRoot, relPath).canonicalFile
+        if (!file.path.startsWith(assetsRoot.path + File.separator) || !file.isFile) return null
+        val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        return try {
+            if (decoded.width == stageW && decoded.height == stageH) {
+                decoded.copy(Bitmap.Config.ARGB_8888, true)
+            } else {
+                Bitmap.createScaledBitmap(decoded, stageW, stageH, true).copy(Bitmap.Config.ARGB_8888, true)
+            }
+        } finally {
+            decoded.recycle()
+        }
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -134,20 +168,27 @@ internal fun NativeRasterPadDialog(
     val undoHistory = remember(undoHistoryOverride) {
         undoHistoryOverride ?: RasterUndoHistory(maxBytes = 12L * 1024 * 1024, maxEntries = 32)
     }
+    // Serializes stroke commits, undo, redo, and save so in-flight renders can never race.
+    val celMutex = remember { Mutex() }
 
     var selectedPreset by remember { mutableStateOf(RasterBrushPresets.INK_PEN) }
     var selectedColor by remember { mutableIntStateOf(PAD_PALETTE.first()) }
     var alphaLock by remember { mutableStateOf(false) }
     var canvasVersion by remember { mutableIntStateOf(0) }
-    var displayBitmap by remember {
-        mutableStateOf(Bitmap.createBitmap(stageW, stageH, Bitmap.Config.ARGB_8888))
+    var previewVersion by remember { mutableIntStateOf(0) }
+    var displayBitmap by remember(plan.id, cel.id, cel.assetId) {
+        mutableStateOf(
+            NativeRasterCelSaver.loadExistingCelBitmap(context, plan, cel, stageW, stageH)
+                ?: Bitmap.createBitmap(stageW, stageH, Bitmap.Config.ARGB_8888),
+        )
     }
     var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
     val activePoints = remember { mutableListOf<TouchPoint>() }
+    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
     var activeIsStylus by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(plan.id, cel.id, cel.assetId) {
         frameCache.putFrame(cel.layerId, cel.startFrame, displayBitmap.copy(Bitmap.Config.ARGB_8888, true))
         onDispose {
             engine.release()
@@ -159,6 +200,9 @@ internal fun NativeRasterPadDialog(
             }
         }
     }
+
+    fun isStylusTool(toolType: Int): Boolean =
+        toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -230,11 +274,13 @@ internal fun NativeRasterPadDialog(
                         enabled = undoHistory.canUndo && !isSaving,
                         onClick = {
                             scope.launch {
-                                undoHistory.undo(frameCache)
-                                frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
-                                    displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
-                                    canvasVersion++
-                                    onCanvasVersionChanged?.invoke(canvasVersion)
+                                celMutex.withLock {
+                                    undoHistory.undo(frameCache)
+                                    frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
+                                        displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
+                                        canvasVersion++
+                                        onCanvasVersionChanged?.invoke(canvasVersion)
+                                    }
                                 }
                             }
                         },
@@ -244,116 +290,202 @@ internal fun NativeRasterPadDialog(
                         enabled = undoHistory.canRedo && !isSaving,
                         onClick = {
                             scope.launch {
-                                undoHistory.redo(frameCache)
-                                frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
-                                    displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
-                                    canvasVersion++
-                                    onCanvasVersionChanged?.invoke(canvasVersion)
+                                celMutex.withLock {
+                                    undoHistory.redo(frameCache)
+                                    frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
+                                        displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
+                                        canvasVersion++
+                                        onCanvasVersionChanged?.invoke(canvasVersion)
+                                    }
                                 }
                             }
                         },
                     ) { Text("Redo") }
                 }
 
-                // Interactive raster canvas reading real Android MotionEvent telemetry
+                // Height-bounded container ensures the canvas Box is never clipped inside AlertDialog
+                // so viewSize always equals visible hit-test bounds across square, landscape & portrait stages.
                 val aspect = (stageW.toFloat() / stageH.toFloat()).coerceIn(0.6f, 2.0f)
                 Box(
                     modifier = Modifier
-                        .testTag("raster_pad_canvas")
                         .fillMaxWidth()
-                        .aspectRatio(aspect)
-                        .background(Color.White)
-                        .border(1.dp, MaterialTheme.colorScheme.outline)
-                        .onSizeChanged { viewSize = it }
-                        .pointerInteropFilter { event ->
-                            if (viewSize.width <= 0 || viewSize.height <= 0) return@pointerInteropFilter false
-                            val sx = stageW.toFloat() / viewSize.width.toFloat()
-                            val sy = stageH.toFloat() / viewSize.height.toFloat()
-                            when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN -> {
-                                    activePoints.clear()
-                                    val toolType = event.getToolType(0)
-                                    activeIsStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
-                                        toolType == MotionEvent.TOOL_TYPE_ERASER
-                                    activePoints += TouchPoint(
-                                        x = event.x * sx,
-                                        y = event.y * sy,
-                                        pressure = event.pressure,
-                                        tilt = event.getAxisValue(MotionEvent.AXIS_TILT),
-                                        orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION),
-                                        timestamp = event.eventTime,
-                                    )
-                                    true
-                                }
-                                MotionEvent.ACTION_MOVE -> {
-                                    for (i in 0 until event.historySize) {
-                                        activePoints += TouchPoint(
-                                            x = event.getHistoricalX(i) * sx,
-                                            y = event.getHistoricalY(i) * sy,
-                                            pressure = event.getHistoricalPressure(i),
-                                            tilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i),
-                                            orientation = event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i),
-                                            timestamp = event.getHistoricalEventTime(i),
-                                        )
-                                    }
-                                    activePoints += TouchPoint(
-                                        x = event.x * sx,
-                                        y = event.y * sy,
-                                        pressure = event.pressure,
-                                        tilt = event.getAxisValue(MotionEvent.AXIS_TILT),
-                                        orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION),
-                                        timestamp = event.eventTime,
-                                    )
-                                    true
-                                }
-                                MotionEvent.ACTION_UP -> {
+                        .heightIn(max = 180.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .testTag("raster_pad_canvas")
+                            .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
+                            .background(Color.White)
+                            .border(1.dp, MaterialTheme.colorScheme.outline)
+                            .onSizeChanged { viewSize = it }
+                            .pointerInteropFilter { event ->
+                                if (viewSize.width <= 0 || viewSize.height <= 0) return@pointerInteropFilter false
+                                val sx = stageW.toFloat() / viewSize.width.toFloat()
+                                val sy = stageH.toFloat() / viewSize.height.toFloat()
+
+                                fun commitActiveStroke() {
                                     val strokePoints = ArrayList(activePoints)
                                     activePoints.clear()
+                                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                                    previewVersion++
+                                    if (strokePoints.isEmpty()) return
                                     val isStylus = activeIsStylus
                                     val preset = selectedPreset
                                     val color = selectedColor
                                     val lock = alphaLock
                                     scope.launch {
-                                        engine.renderStrokeToCel(
-                                            frameCache = frameCache,
-                                            layerId = cel.layerId,
-                                            frameIndex = cel.startFrame,
-                                            stageWidth = stageW,
-                                            stageHeight = stageH,
-                                            input = RasterStrokeInput(
-                                                points = strokePoints,
-                                                isStylus = isStylus,
-                                                color = color,
-                                                preset = preset,
-                                            ),
-                                            alphaLock = lock,
-                                            undoHistory = undoHistory,
-                                        )
-                                        frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
-                                            displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
-                                            canvasVersion++
-                                            onCanvasVersionChanged?.invoke(canvasVersion)
+                                        celMutex.withLock {
+                                            engine.renderStrokeToCel(
+                                                frameCache = frameCache,
+                                                layerId = cel.layerId,
+                                                frameIndex = cel.startFrame,
+                                                stageWidth = stageW,
+                                                stageHeight = stageH,
+                                                input = RasterStrokeInput(
+                                                    points = strokePoints,
+                                                    isStylus = isStylus,
+                                                    color = color,
+                                                    preset = preset,
+                                                ),
+                                                alphaLock = lock,
+                                                undoHistory = undoHistory,
+                                            )
+                                            frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
+                                                displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
+                                                canvasVersion++
+                                                onCanvasVersionChanged?.invoke(canvasVersion)
+                                            }
                                         }
                                     }
-                                    true
                                 }
-                                MotionEvent.ACTION_CANCEL -> {
-                                    activePoints.clear()
-                                    true
+
+                                when (event.actionMasked) {
+                                    MotionEvent.ACTION_DOWN -> {
+                                        val idx = event.actionIndex
+                                        activePointerId = event.getPointerId(idx)
+                                        activeIsStylus = isStylusTool(event.getToolType(idx))
+                                        activePoints.clear()
+                                        activePoints += TouchPoint(
+                                            x = event.getX(idx) * sx,
+                                            y = event.getY(idx) * sy,
+                                            pressure = event.getPressure(idx),
+                                            tilt = event.getAxisValue(MotionEvent.AXIS_TILT, idx),
+                                            orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, idx),
+                                            timestamp = event.eventTime,
+                                        )
+                                        previewVersion++
+                                        true
+                                    }
+                                    MotionEvent.ACTION_POINTER_DOWN -> {
+                                        val idx = event.actionIndex
+                                        val incomingStylus = isStylusTool(event.getToolType(idx))
+                                        if (incomingStylus && !activeIsStylus) {
+                                            // Stylus takeover: cancel resting finger stroke cleanly and switch to stylus.
+                                            activePoints.clear()
+                                            activePointerId = event.getPointerId(idx)
+                                            activeIsStylus = true
+                                            activePoints += TouchPoint(
+                                                x = event.getX(idx) * sx,
+                                                y = event.getY(idx) * sy,
+                                                pressure = event.getPressure(idx),
+                                                tilt = event.getAxisValue(MotionEvent.AXIS_TILT, idx),
+                                                orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, idx),
+                                                timestamp = event.eventTime,
+                                            )
+                                            previewVersion++
+                                        }
+                                        // Secondary finger touches are ignored while an active pointer is tracked.
+                                        true
+                                    }
+                                    MotionEvent.ACTION_MOVE -> {
+                                        val idx = if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                                            event.findPointerIndex(activePointerId)
+                                        } else {
+                                            -1
+                                        }
+                                        if (idx < 0) return@pointerInteropFilter true
+                                        for (h in 0 until event.historySize) {
+                                            activePoints += TouchPoint(
+                                                x = event.getHistoricalX(idx, h) * sx,
+                                                y = event.getHistoricalY(idx, h) * sy,
+                                                pressure = event.getHistoricalPressure(idx, h),
+                                                tilt = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, idx, h),
+                                                orientation = event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, idx, h),
+                                                timestamp = event.getHistoricalEventTime(h),
+                                            )
+                                        }
+                                        activePoints += TouchPoint(
+                                            x = event.getX(idx) * sx,
+                                            y = event.getY(idx) * sy,
+                                            pressure = event.getPressure(idx),
+                                            tilt = event.getAxisValue(MotionEvent.AXIS_TILT, idx),
+                                            orientation = event.getAxisValue(MotionEvent.AXIS_ORIENTATION, idx),
+                                            timestamp = event.eventTime,
+                                        )
+                                        previewVersion++
+                                        true
+                                    }
+                                    MotionEvent.ACTION_POINTER_UP -> {
+                                        val idx = event.actionIndex
+                                        if (event.getPointerId(idx) == activePointerId) {
+                                            commitActiveStroke()
+                                        }
+                                        true
+                                    }
+                                    MotionEvent.ACTION_UP -> {
+                                        val idx = event.actionIndex
+                                        if (activePointerId == MotionEvent.INVALID_POINTER_ID ||
+                                            event.getPointerId(idx) == activePointerId
+                                        ) {
+                                            commitActiveStroke()
+                                        }
+                                        true
+                                    }
+                                    MotionEvent.ACTION_CANCEL -> {
+                                        activePoints.clear()
+                                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                                        activeIsStylus = false
+                                        previewVersion++
+                                        true
+                                    }
+                                    else -> false
                                 }
-                                else -> false
+                            },
+                    ) {
+                        val version = canvasVersion
+                        val liveVersion = previewVersion
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            @Suppress("UNUSED_EXPRESSION")
+                            version
+                            @Suppress("UNUSED_EXPRESSION")
+                            liveVersion
+                            drawImage(
+                                image = displayBitmap.asImageBitmap(),
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                            )
+                            // Provisional live stroke preview while finger/stylus is down (never mutates cel until ACTION_UP).
+                            if (activePoints.size >= 2 && stageW > 0 && stageH > 0) {
+                                val invSx = size.width / stageW.toFloat()
+                                val invSy = size.height / stageH.toFloat()
+                                val previewPath = Path().apply {
+                                    moveTo(activePoints[0].x * invSx, activePoints[0].y * invSy)
+                                    for (i in 1 until activePoints.size) {
+                                        lineTo(activePoints[i].x * invSx, activePoints[i].y * invSy)
+                                    }
+                                }
+                                drawPath(
+                                    path = previewPath,
+                                    color = if (selectedPreset.isEraser) Color(0x88CCCCCC) else Color(selectedColor).copy(alpha = 0.55f),
+                                    style = Stroke(
+                                        width = (selectedPreset.baseSizePx * invSx).coerceAtLeast(1.5f),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                    ),
+                                )
                             }
-                        },
-                ) {
-                    val version = canvasVersion
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        @Suppress("UNUSED_EXPRESSION")
-                        version
-                        drawImage(
-                            image = displayBitmap.asImageBitmap(),
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                        )
+                        }
                     }
                 }
             }
@@ -365,14 +497,16 @@ internal fun NativeRasterPadDialog(
                 onClick = {
                     isSaving = true
                     scope.launch {
-                        val updatedPlan = withContext(Dispatchers.IO) {
-                            val latest = frameCache.getFrame(cel.layerId, cel.startFrame) ?: displayBitmap
-                            NativeRasterCelSaver.saveCanvasBitmapToCel(
-                                context = context,
-                                plan = plan,
-                                celId = cel.id,
-                                bitmap = latest,
-                            )
+                        val updatedPlan = celMutex.withLock {
+                            withContext(Dispatchers.IO) {
+                                val latest = frameCache.getFrame(cel.layerId, cel.startFrame) ?: displayBitmap
+                                NativeRasterCelSaver.saveCanvasBitmapToCel(
+                                    context = context,
+                                    plan = plan,
+                                    celId = cel.id,
+                                    bitmap = latest,
+                                )
+                            }
                         }
                         isSaving = false
                         onSaved(updatedPlan)

@@ -6,6 +6,18 @@
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
 **Latest fully verified commit:** `6b5c126bfc93f026bcfef9c246dacf05b14b959a` (CI run `47521350291` / `#314` passed; 329 test suites, 1,426 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
 
+## Compose Pointer-Event Integration & NativeRasterPadDialog Hardening (2026-12-05)
+- **Added [`NativeRasterPadComposeInputTest.kt`](app/src/test/java/com/sarim/frameoverlay/NativeRasterPadComposeInputTest.kt)** (Robolectric `@GraphicsMode(NATIVE)`, SDK 34, `createComposeRule()`, `isIncludeAndroidResources = true` + `app/src/test/resources/robolectric.properties` `sdk=34`).
+- **What it proves (JVM / Robolectric only):**
+  - Real Compose pointer input (`performTouchInput` + `MotionEvent` dispatch to the dialog root) reaches `pointerInteropFilter` -> `RasterDabBrushEngine` -> `FrameCacheManager` cel bitmaps without calling the engine directly.
+  - Selected color, connected strokes (no gaps > brush radius), `ACTION_UP` pixel commit + `canvasVersion` update, `ACTION_CANCEL` clean reset, 20 rapid strokes matching `undoCount`, 520-sample diagonal stroke in bounded time, `64x64` & `1080x1920` coordinate mapping, `TOOL_TYPE_STYLUS` pressure width variation vs `TOOL_TYPE_FINGER` constant neutral pressure, exact SHA-256 Undo/Redo pixel restoration, Save + fresh-dialog reload, layer/frame isolation, secondary-finger ignoring, and serialized stroke/undo/save execution.
+- **Defects exposed & fixed:**
+  1. `NativeRasterPadDialog` canvas `Box` had no max-height bound inside `AlertDialog`, causing vertical clipping and view-to-stage coordinate drift on compact/portrait viewports; fixed with a height-bounded container (`heightIn(max = 180.dp)`) + `aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)`.
+  2. `RasterDabBrushEngine.renderStroke` `dirtyBounds` half-extent (`0.5f + 2f`) was too tight for rotated/bilinear-filtered tips, leaving stray pixels outside undo diffs; expanded to `0.75f + 4f` so Undo restores exact SHA-256 hashes.
+  3. `NativeRasterPadDialog` previously opened a blank bitmap even when `cel.assetId` was already saved; added `NativeRasterCelSaver.loadExistingCelBitmap` so saved cels reload exact pixels into fresh dialog instances.
+  4. Added `Mutex` serialization across stroke commit, Undo, Redo, and Save to prevent coroutine races, explicit `activePointerId` multi-pointer tracking + stylus takeover, and a provisional live stroke preview path overlay before `ACTION_UP`.
+- **What it does NOT prove:** real CMF Phone 1 touch/stylus hardware telemetry, real screen-to-photon latency, thermal/frame-rate behavior, or visual aesthetics.
+
 ## Text-to-Original-2D-Animation Evolution — Phases A–F (2026-12-05)
 - **Explicit user policy update:** AI image generation is now **permitted** for original character creation, reference/turnaround/expression sheets, environments, props, and frame-specific source artwork, using a modular provider architecture (`cloud` + honest `local` + `user-imported` + `procedural`) strictly separated from the offline-capable native editor. See `docs/AI_GENERATION_ARCHITECTURE.md`.
 - **Phase A (Verified `f5e5a08b`, CI `#309`, 326 suites / 1,420 tests):** modular `ArtworkGenerationProvider`s, `ApiKeyVault` (Android Keystore AES-256-GCM), `SharedPrefsGenerationConsentStore`, `AiSecretScrubber`, `ArtworkGenerationRouter` cache, `AiScriptClient` `x-goog-api-key` header hardening.
