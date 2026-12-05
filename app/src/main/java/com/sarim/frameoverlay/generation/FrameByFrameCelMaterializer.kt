@@ -288,7 +288,7 @@ object FrameByFrameCelMaterializer {
         }
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, "${file.name}.tmp.${abs(System.nanoTime())}")
-        temp.writeText(AnimationProductionPlanJsonParser.serialize(plan), Charsets.UTF_8)
+        temp.writeText(AnimationProductionPlanJsonParser.toJson(plan).toString(2), Charsets.UTF_8)
         if (file.exists()) file.delete()
         check(temp.renameTo(file)) { "Could not commit generated plan checkpoint." }
         return file
