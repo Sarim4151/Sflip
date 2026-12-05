@@ -1,33 +1,30 @@
 # Sflip — AI-assisted 2D animation studio
 
-Sflip is an Android-first, local-first 2D animation studio. It combines a native animation editor with Sflip's script/AI production tools with automation confined to Sflip's own native studio. Its scope is character, object and environment animation—not motion-graphics templates or generic animated graphic compositions.
+Sflip is an Android-first, local-first **2D animation studio**. It combines a native KinetiFrame animation editor with Sflip's script/AI production tools. Automation is confined to Sflip's own native studio. Its scope is character, object and environment animation—not motion-graphics templates or 3D production.
 
 ## Workspaces
 
 - **Animation Studio:** powered by the upstream KinetiFrame editor, compiled into the Sflip APK. Includes frame-by-frame drawing, layers, onion skin, actor rigging, camera movement for animated scenes, media tracks, project library and MP4 export.
-- **AI / Script workspace:** Sflip's scene parser, AI provider router, character and asset bank. It should turn scripts into animation-ready characters, scenes, actions, timing and editor-native project plans. The editor-native project bridge is a separate, testable phase.
+- **AI / Script workspace:** Sflip's scene parser, AI provider router, character and asset bank. It turns scripts into animation-ready characters, scenes, actions, timing and editor-native project plans. Native editor automation must use supported editor/session APIs and preserve editable cels, layers, history and save lifecycle.
 
-## Automatic animation routes
+## Native animation workflow
 
-Sflip is being developed with **two first-class animation automation routes**:
+Sflip has one active animation automation route: **native Sflip / KinetiFrame automation**. The production planner creates and updates native editable frame/cel projects and, where verified engine APIs allow, rigged actors, performances and placements directly through native project/domain APIs. It must not depend on screen-coordinate tapping of Sflip's own editor.
 
-- **Native Sflip / KinetiFrame automation:** the AI director will create and update native editable frame/cel projects and, as the verified engine APIs allow, rigged actors, performances and placements directly through native project/domain APIs. It must not depend on screen-coordinate tapping of Sflip's own editor.
-
-Both routes share the production plan, character/reference knowledge, original-artwork pipeline, scene/action timing and visual-quality requirements, but retain editor-specific capabilities and verification. Neither route is allowed to silently discard unsupported operations or report gesture completion as artistic success.
-
-**Status:** native raster-cel import, `AnimationProductionPlan` JSON parsing/AI generation/Studio import wiring, stage-dimension selection, and editable background-music/sound-effect import into KinetiFrame are implemented, including source/licence provenance manifests; automatic narration/TTS is not part of Sflip. Physical-device validation and live AI provider generation remain unverified. Human-style automatic raster frame drawing is the active implementation priority and is not yet complete. Sflip does not use image-generation models to create artwork.
+**Status:** native raster-cel import, `AnimationProductionPlan` JSON parsing/AI generation/Studio import wiring, stage-dimension selection, and editable background-music/sound-effect import into KinetiFrame are implemented, including source/licence provenance manifests. Automatic narration/TTS is not part of Sflip. Human-style automatic raster frame drawing and same-session editor integration are active implementation priorities and are not yet complete. Sflip does not use image-generation models to create artwork.
 
 ## Animation requirements
 
-- Support both hand-drawn frame-by-frame animation and rigged/mesh-based character animation.
+- Support hand-drawn frame-by-frame animation as a first-class workflow, with optional rigged/mesh-based 2D character animation.
 - Focus on expressive character acting, organic linework, believable movement, and consistent character identity and art style across frames.
 - Support animated objects, creatures, environments, scene backgrounds, props and effects that belong to animated scenes.
 - Do not present geometric placeholders, polygon-only characters or procedural stand-ins as finished artwork.
 - Keep animation timing, frame exposure, layers, background music and sound effects editable wherever the underlying editor supports them. Sflip does not generate automatic narration or speech.
+- Manual drawing and automation must share the native renderer, cel persistence, compositing and undo/redo lifecycle. A pose guide, transformed image or imported still is not a newly drawn frame.
 
 ## Engineering priorities
 
-- Local-first projects and offline editing.
+- Local-first projects and offline editing; no AI model is required for core drawing.
 - Optional remote AI providers; no account required for core editing.
 - Asset provenance and license metadata for imported references and reusable assets.
 - Safe saves, recovery checkpoints and resumable long-form production.
@@ -46,11 +43,13 @@ cd Sflip
 
 The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs editor and Sflip unit tests, builds the combined debug APK, and uploads test reports. The project handoff and next-step checklist live in [docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md). The consolidated requirements and decisions are in [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md), and the external research/source index is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
-## Source and attribution
+## Roadmap and references
 
-- KinetiFrame: https://github.com/DonnC/kinetiframe (Apache-2.0; see docs/THIRD_PARTY_NOTICES.md)
-- Engine selection: docs/ENGINE_SELECTION.md
-- Product roadmap: docs/HYBRID_INTEGRATION_PLAN.md
+- **[Native 2D animation roadmap](docs/NATIVE_ANIMATION_ROADMAP.md):** prioritized Phase 1 acceptance gates, drawing automation architecture, brush/timeline improvements and verification criteria.
+- Animation knowledge architecture: [docs/ANIMATION_KNOWLEDGE.md](docs/ANIMATION_KNOWLEDGE.md).
+- Engine selection: [docs/ENGINE_SELECTION.md](docs/ENGINE_SELECTION.md).
+- Third-party notices: [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+
+Krita, Pencil2D, OpenToonz and TupiTube Desk are workflow/design references only; they are not bundled runtime dependencies. Mesh2Motion and 3D-first workflows are outside Sflip's scope.
 
 Sflip does not modify the separate Sarim4151/Studio repository. The previous Studio library integration has been removed from the Sflip build.
-\n\nSee [docs/ANIMATION_KNOWLEDGE.md](docs/ANIMATION_KNOWLEDGE.md) for the Reference Library + Animation Knowledge architecture.\n
