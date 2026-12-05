@@ -9,7 +9,6 @@ import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.CameraEffect
 import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
-import com.sarim.frameoverlay.model.FlipaClipDrawConfig
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.PremadeVectorAsset
 import com.sarim.frameoverlay.model.StrokeLayer
@@ -38,10 +37,6 @@ object FrameLoader {
     @Volatile
     var currentProductionPlan: AnimationProductionPlan? = null
         private set
-
-    @Volatile
-    var drawConfig: FlipaClipDrawConfig = FlipaClipDrawConfig()
-
     fun setProject(project: AnimationProject) {
         currentProject = project
     }

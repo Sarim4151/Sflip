@@ -1,7 +1,7 @@
 package com.sarim.frameoverlay.model
 
 /**
- * Editor-independent animation intent shared by native Sflip/KinetiFrame and FlipaClip adapters.
+ * Editor-independent animation intent for Sflip's native KinetiFrame studio.
  * All frame ranges are half-open: [startFrame, endFrameExclusive).
  */
 enum class AnimationMethod { FRAME_BY_FRAME, RIGGED, HYBRID }
@@ -141,7 +141,7 @@ data class AnimationAudioClipPlan(
     val label: String,
 )
 
-enum class AnimationEditorRoute { NATIVE_SFLIP, FLIPACLIP }
+enum class AnimationEditorRoute { NATIVE_SFLIP }
 enum class AnimationFeature {
     FRAME_BY_FRAME_CELS,
     EXPOSURE_HOLDS,
@@ -160,7 +160,7 @@ data class AnimationFeatureCapability(
     val details: String? = null,
 )
 
-/** Each editor adapter reports capability gaps rather than silently dropping plan operations. */
+/** The native studio adapter reports capability gaps rather than silently dropping plan operations. */
 data class AnimationRouteCapabilityReport(
     val route: AnimationEditorRoute,
     val adapterVersion: String,

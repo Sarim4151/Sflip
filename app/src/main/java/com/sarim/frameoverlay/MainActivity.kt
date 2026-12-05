@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -41,7 +40,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,23 +56,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.donnclab.kinetiframe.core.document.StageDimensions
 import com.sarim.frameoverlay.model.AiModelProvider
 import com.sarim.frameoverlay.model.AnimationCelPlan
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.AnimationStage
-import com.sarim.frameoverlay.model.BackgroundMode
 import com.sarim.frameoverlay.model.CharacterSheet
 import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.EyeStyle
-import com.sarim.frameoverlay.model.FlipaClipDrawConfig
-import com.sarim.frameoverlay.model.FlipaClipTool
-import com.sarim.frameoverlay.model.FlipaClipTransformAction
-import com.sarim.frameoverlay.model.buildFlipaClipBrushProperties
-import com.sarim.frameoverlay.model.buildFlipaClipToolOptions
 import com.sarim.frameoverlay.model.HairStyle
 import com.sarim.frameoverlay.model.OutfitStyle
 import com.sarim.frameoverlay.parser.AudioTrackImport
@@ -94,11 +83,6 @@ import com.sarim.frameoverlay.pipeline.AutomaticFrameScheduler
 import com.sarim.frameoverlay.pipeline.ContinuityQualityReport
 import com.sarim.frameoverlay.pipeline.NativeAnimationPipelineRunner
 import com.sarim.frameoverlay.pipeline.TimingCadence
-import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
-import com.sarim.frameoverlay.service.FlipaClipProductionPlanAdapter
-import com.sarim.frameoverlay.service.OverlayService
-import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
-import com.sarim.frameoverlay.service.FlipaClipVisualTextDetection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,19 +111,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MainAppScreen() {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
+        val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var hasAccessibility by remember { mutableStateOf(AutoDrawAccessibilityService.instance != null) }
-    var overlayActive by remember { mutableStateOf(OverlayService.isRunning) }
-    var uiSnapshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestUiSnapshot) }
-    var uiScreenshot by remember { mutableStateOf(AutoDrawAccessibilityService.latestFlipaClipScreenshot) }
-    var screenshotCapturedAt by remember { mutableStateOf(AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs) }
-    var visualTextDetections by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualTextDetections) }
-    var visualUiProfile by remember { mutableStateOf(AutoDrawAccessibilityService.latestVisualUiProfile) }
-
+                                
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
     var activeProductionPlan by remember { mutableStateOf(FrameLoader.currentProductionPlan) }
 
@@ -164,30 +139,11 @@ private fun MainAppScreen() {
     var studioImportProgress by remember { mutableIntStateOf(0) }
     var isImportingPlanToStudio by remember { mutableStateOf(false) }
     var planImportProgress by remember { mutableIntStateOf(0) }
-    var isCompilingPlanForFlipaClip by remember { mutableStateOf(false) }
-    var selectedCadence by remember { mutableStateOf(TimingCadence.TWOS) }
+        var selectedCadence by remember { mutableStateOf(TimingCadence.TWOS) }
     var isRunningNativePipeline by remember { mutableStateOf(false) }
     var latestContinuityReport by remember { mutableStateOf<ContinuityQualityReport?>(null) }
     var pendingCelForPad by remember { mutableStateOf<AnimationCelPlan?>(null) }
     var pendingCelIdForImageImport by remember { mutableStateOf<String?>(null) }
-
-    var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
-    var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
-    var enableAutoColorSwitch by remember { mutableStateOf(FrameLoader.drawConfig.enableAutoColorSwitch) }
-    var enableTwoLayerMode by remember { mutableStateOf(FrameLoader.drawConfig.enableTwoLayerMode) }
-    var startFromFrame by remember { mutableFloatStateOf(FrameLoader.drawConfig.startFromFrame.toFloat()) }
-    var startFromCelText by remember { mutableStateOf(FrameLoader.drawConfig.startFromCel?.toString().orEmpty()) }
-    var nextFrameDelayMs by remember { mutableFloatStateOf(FrameLoader.drawConfig.nextFrameDelayMs.toFloat()) }
-    var speedScale by remember { mutableFloatStateOf(FrameLoader.drawConfig.strokeSpeedScale) }
-    var brushOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BRUSH].orEmpty()) }
-    var brushStabilizerText by remember { mutableStateOf(FrameLoader.drawConfig.brushProperties["stabilizer"]?.toString().orEmpty()) }
-    var brushThicknessText by remember { mutableStateOf(FrameLoader.drawConfig.brushProperties["thickness"]?.toString().orEmpty()) }
-    var brushOpacityText by remember { mutableStateOf(FrameLoader.drawConfig.brushProperties["opacity"]?.toString().orEmpty()) }
-    var eraserOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.ERASER].orEmpty()) }
-    var bucketOptionLabel by remember { mutableStateOf(FrameLoader.drawConfig.toolOptions[FlipaClipTool.BUCKET].orEmpty()) }
-    var useBucketThreshold by remember { mutableStateOf(FrameLoader.drawConfig.bucketThresholdPercent != null) }
-    var bucketThresholdPercent by remember { mutableFloatStateOf(FrameLoader.drawConfig.bucketThresholdPercent ?: 50f) }
-    var transformActions by remember { mutableStateOf(FrameLoader.drawConfig.transformActions.toSet()) }
 
     // Premade Asset Bank UI state
     var savedChars by remember { mutableStateOf(AssetBank.getAllCharacters()) }
@@ -199,49 +155,16 @@ private fun MainAppScreen() {
     var newCharCape by remember { mutableStateOf(false) }
     var stampNameInput by remember { mutableStateOf("my_stamp") }
 
-    fun syncConfig() {
-        FrameLoader.drawConfig = FlipaClipDrawConfig(
-            backgroundMode = bgMode,
-            enableBucketFill = enableBucketFill,
-            enableAutoColorSwitch = enableAutoColorSwitch,
-            enableTwoLayerMode = enableTwoLayerMode,
-            startFromFrame = startFromFrame.roundToInt(),
-            startFromCel = startFromCelText.trim().toIntOrNull(),
-            nextFrameDelayMs = nextFrameDelayMs.roundToInt().toLong(),
-            strokeSpeedScale = speedScale,
-            toolOptions = buildFlipaClipToolOptions(brushOptionLabel, bucketOptionLabel, eraserOptionLabel),
-            brushProperties = buildFlipaClipBrushProperties(
-                brushStabilizerText, brushThicknessText, brushOpacityText
-            ),
-            bucketThresholdPercent = if (enableBucketFill && useBucketThreshold) bucketThresholdPercent else null,
-            transformActions = FlipaClipTransformAction.values().filter { it in transformActions }
-        )
-    }
+    
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasOverlayPerm = Settings.canDrawOverlays(context)
-                hasAccessibility = AutoDrawAccessibilityService.instance != null
-                overlayActive = OverlayService.isRunning
-                uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
-                    ?: AutoDrawAccessibilityService.latestUiSnapshot
-                uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
-                screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
-                visualTextDetections = AutoDrawAccessibilityService.latestVisualTextDetections
-                visualUiProfile = AutoDrawAccessibilityService.latestVisualUiProfile
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             FrameLoader.loadDocumentFromUri(context, uri).onSuccess { doc ->
                 when (doc) {
                     is LoadedAnimationDocument.VectorProject -> {
-                        activeProject = doc.project; startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                        activeProject = doc.project; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps()
                         Toast.makeText(context, "Loaded ${doc.project.name} (${doc.project.frames.size}f)", Toast.LENGTH_SHORT).show()
                     }
                     is LoadedAnimationDocument.ProductionPlan -> {
@@ -297,8 +220,7 @@ private fun MainAppScreen() {
     val imageTracePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             ImageToStrokesConverter.convertUriToProject(context, uri, "Traced Image").onSuccess { proj ->
-                activeProject = proj; startFromFrame = 0f
-                savedStamps = AssetBank.getAllStamps(); syncConfig()
+                activeProject = proj; savedStamps = AssetBank.getAllStamps()
                 Toast.makeText(context, "Traced image & auto-saved to Asset Bank!", Toast.LENGTH_SHORT).show()
             }.onFailure { err -> Toast.makeText(context, err.message ?: "Image trace failed", Toast.LENGTH_LONG).show() }
         }
@@ -373,8 +295,7 @@ private fun MainAppScreen() {
                 ) {
                     Tab(selected = selectedTab == 0, enabled = canNavigateAway, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
                     Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
-                    Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("FlipaClip", maxLines = 1, softWrap = false) })
-                    Tab(selected = selectedTab == 3, enabled = canNavigateAway, onClick = { selectedTab = 3 }, text = { Text("Audio", maxLines = 1, softWrap = false) })
+                    Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("Audio", maxLines = 1, softWrap = false) })
                     Tab(selected = false, enabled = canNavigateAway, onClick = {
                         context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
                     }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
@@ -694,50 +615,7 @@ private fun MainAppScreen() {
                                             Text("Import Production Plan to Full Studio")
                                         }
                                     }
-                                    if (!summary.flipaClipQueueReady && summary.flipaClipBlockReason != null) {
-                                        Text(
-                                            "FlipaClip queue blocked: ${summary.flipaClipBlockReason}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        enabled = !isCompilingPlanForFlipaClip && summary.flipaClipQueueReady,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        onClick = {
-                                            isCompilingPlanForFlipaClip = true
-                                            scope.launch {
-                                                val result = runCatching {
-                                                    FlipaClipProductionPlanAdapter.compileFromAssets(context, plan)
-                                                }
-                                                isCompilingPlanForFlipaClip = false
-                                                result.onSuccess { compiled ->
-                                                    FrameLoader.setProject(compiled.project)
-                                                    activeProject = compiled.project
-                                                    startFromFrame = 0f
-                                                    syncConfig()
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Compiled plan for FlipaClip: ${compiled.project.frames.size} frames (${compiled.warnings.size} disclosures). Review before live draw.",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                }.onFailure { error ->
-                                                    Toast.makeText(
-                                                        context,
-                                                        error.message ?: "Could not compile plan for FlipaClip.",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        if (isCompilingPlanForFlipaClip) {
-                                            CircularProgressIndicator(modifier = Modifier.height(18.dp))
-                                            Text(" Tracing & Compiling for FlipaClip")
-                                        } else {
-                                            Text("Compile Plan to FlipaClip Queue")
-                                        }
-                                    }
+                                    
                                 }
                             }
                         }
@@ -752,7 +630,7 @@ private fun MainAppScreen() {
                                     isGeneratingAi = false
                                     result.onSuccess { proj ->
                                         FrameLoader.setProject(proj); activeProject = proj
-                                        startFromFrame = 0f; savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps(); syncConfig()
+                                        savedChars = AssetBank.getAllCharacters(); savedStamps = AssetBank.getAllStamps()
                                         val strokeCount = proj.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }
                                         val fillCount = proj.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }
                                         val layerCount = (proj.frames.flatMap { frame ->
@@ -903,7 +781,7 @@ private fun MainAppScreen() {
                         }
                     }
 
-                    3 -> {
+                    2 -> {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -1017,236 +895,9 @@ private fun MainAppScreen() {
                         }
                     }
 
-                    2 -> {
-                        FlipaClipInventoryCard(
-                            snapshot = uiSnapshot,
-                            accessibilityEnabled = hasAccessibility,
-                            screenshot = uiScreenshot,
-                            screenshotCapturedAtEpochMs = screenshotCapturedAt,
-                            visualTextDetections = visualTextDetections,
-                            visualUiProfile = visualUiProfile,
-                            onRefresh = {
-                                uiSnapshot = AutoDrawAccessibilityService.instance?.refreshUiCatalog()
-                                    ?: AutoDrawAccessibilityService.latestUiSnapshot
-                                uiScreenshot = AutoDrawAccessibilityService.latestFlipaClipScreenshot
-                                screenshotCapturedAt = AutoDrawAccessibilityService.latestScreenshotCapturedAtEpochMs
-                                visualTextDetections = AutoDrawAccessibilityService.latestVisualTextDetections
-                                visualUiProfile = AutoDrawAccessibilityService.latestVisualUiProfile
-                            }
-                        )
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("1. Android Permissions", style = MaterialTheme.typography.titleMedium)
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Overlay: ${if (hasOverlayPerm) "Granted" else "Missing"}")
-                                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }) { Text("Grant") }
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Accessibility: ${if (hasAccessibility) "Enabled" else "Off"}")
-                                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Enable") }
-                                }
-                            }
-                        }
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("2. Frame Copy/Paste & Reuse Mode", style = MaterialTheme.typography.titleMedium)
-                                Text("Copy Whole Frame copies your premade character + BG entirely into the next frame via Copy -> + -> Paste.", style = MaterialTheme.typography.bodySmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                                    listOf(
-                                        BackgroundMode.SMART_AUTO to "Smart Auto",
-                                        BackgroundMode.COPY_PASTE_LAYER to "Copy BG",
-                                        BackgroundMode.COPY_PASTE_ENTIRE_FRAME to "Copy Whole Frame",
-                                        BackgroundMode.FIRST_FRAME_ONLY to "Frame 1 Only",
-                                        BackgroundMode.EVERY_FRAME to "Redraw All"
-                                    ).forEach { (mode, label) ->
-                                        FilterChip(selected = bgMode == mode, onClick = { bgMode = mode; syncConfig() }, label = { Text(label) })
-                                    }
-                                }
-
-                                val maxFrame = (activeProject.frames.size - 1).coerceAtLeast(0).toFloat()
-                                Text("Resume / Start from Frame: ${startFromFrame.roundToInt() + 1} / ${activeProject.frames.size}")
-                                if (maxFrame > 0f) {
-                                    Slider(value = startFromFrame.coerceIn(0f, maxFrame), onValueChange = { startFromFrame = it; syncConfig() }, valueRange = 0f..maxFrame)
-                                }
-                                OutlinedTextField(
-                                    value = startFromCelText,
-                                    onValueChange = { value ->
-                                        if (value.isEmpty() || value.toIntOrNull()?.let { it > 0 } == true) {
-                                            startFromCelText = value
-                                            syncConfig()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Start from Cel (optional, 1-based)") },
-                                    placeholder = { Text("Leave blank to keep current cel") },
-                                    supportingText = {
-                                        Text("Requires one live clickable cel; the selected frame must remain unchanged.")
-                                    },
-                                    singleLine = true
-                                )
-
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) { Text("Use 2 Layers (BG=L1, FG=L2)"); Text("Automatically adds Layer 2 and separates BG & FG", style = MaterialTheme.typography.bodySmall) }
-                                    Switch(checked = enableTwoLayerMode, onCheckedChange = { enableTwoLayerMode = it; syncConfig() })
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) { Text("Optional Bucket Fill"); Text("Off by default — brush strokes paint inside detected closed contours", style = MaterialTheme.typography.bodySmall) }
-                                    Switch(checked = enableBucketFill, onCheckedChange = { enableBucketFill = it; syncConfig() })
-                                }
-
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) { Text("Auto-select Brush Colors"); Text("Selects exact named semantic swatches for linework and material roles such as skin, hair, fabric, shadow, metal, water and foliage", style = MaterialTheme.typography.bodySmall) }
-                                    Switch(checked = enableAutoColorSwitch, onCheckedChange = { enableAutoColorSwitch = it; syncConfig() })
-                                }
-
-                                Text("Optional lasso-selection transforms", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Create a lasso selection in FlipaClip before starting automation. Sflip will use only one exact, enabled Transform action control and require a before/after canvas pixel change. Selection movement is disabled until drag calibration is available.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = FlipaClipTransformAction.FLIP_HORIZONTAL in transformActions,
-                                        onClick = {
-                                            transformActions = if (FlipaClipTransformAction.FLIP_HORIZONTAL in transformActions)
-                                                transformActions - FlipaClipTransformAction.FLIP_HORIZONTAL
-                                            else transformActions + FlipaClipTransformAction.FLIP_HORIZONTAL
-                                            syncConfig()
-                                        },
-                                        label = { Text("Flip horizontal") }
-                                    )
-                                    FilterChip(
-                                        selected = FlipaClipTransformAction.FLIP_VERTICAL in transformActions,
-                                        onClick = {
-                                            transformActions = if (FlipaClipTransformAction.FLIP_VERTICAL in transformActions)
-                                                transformActions - FlipaClipTransformAction.FLIP_VERTICAL
-                                            else transformActions + FlipaClipTransformAction.FLIP_VERTICAL
-                                            syncConfig()
-                                        },
-                                        label = { Text("Flip vertical") }
-                                    )
-                                }
-                                FilterChip(
-                                    selected = FlipaClipTransformAction.DELETE_SELECTION in transformActions,
-                                    onClick = {
-                                        transformActions = if (FlipaClipTransformAction.DELETE_SELECTION in transformActions)
-                                            transformActions - FlipaClipTransformAction.DELETE_SELECTION
-                                        else transformActions + FlipaClipTransformAction.DELETE_SELECTION
-                                        syncConfig()
-                                    },
-                                    label = { Text("Delete selected area") }
-                                )
-                                Text("Delay after '+' Next Frame tap: ${nextFrameDelayMs.roundToInt()} ms")
-                                Slider(value = nextFrameDelayMs, onValueChange = { nextFrameDelayMs = it; syncConfig() }, valueRange = 150f..700f)
-
-                                Text("Drawing speed multiplier: ${"%.1f".format(speedScale)}x")
-                                Slider(value = speedScale, onValueChange = { speedScale = it; syncConfig() }, valueRange = 0.5f..2.0f)
-
-                                Text("Optional FlipaClip tool settings", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Enter the visible option label exactly as FlipaClip shows it. Sflip opens that tool's settings, selects the matching live control, then taps the same tool again to close the panel. Leave blank to keep the current tool settings unchanged.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                OutlinedTextField(
-                                    value = brushOptionLabel,
-                                    onValueChange = { brushOptionLabel = it; syncConfig() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Brush option label") },
-                                    placeholder = { Text("e.g. Size, Opacity") },
-                                    singleLine = true
-                                )
-                                Text("Optional numeric Brush properties", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Values are accepted only when the live FlipaClip Brush panel exposes a unique matching slider and confirms the requested value. Leave blank to preserve the current setting.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                OutlinedTextField(
-                                    value = brushStabilizerText,
-                                    onValueChange = { brushStabilizerText = it; syncConfig() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Brush stabilizer") },
-                                    placeholder = { Text("Optional numeric value") },
-                                    singleLine = true
-                                )
-                                OutlinedTextField(
-                                    value = brushThicknessText,
-                                    onValueChange = { brushThicknessText = it; syncConfig() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Brush thickness / size") },
-                                    placeholder = { Text("Optional numeric value") },
-                                    singleLine = true
-                                )
-                                OutlinedTextField(
-                                    value = brushOpacityText,
-                                    onValueChange = { brushOpacityText = it; syncConfig() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Brush opacity") },
-                                    placeholder = { Text("Optional numeric value") },
-                                    singleLine = true
-                                )
-                                OutlinedTextField(
-                                    value = eraserOptionLabel,
-                                    onValueChange = { eraserOptionLabel = it; syncConfig() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Eraser option label") },
-                                    placeholder = { Text("Exact visible Eraser option, if needed") },
-                                    singleLine = true
-                                )
-                                OutlinedTextField(
-                                    value = bucketOptionLabel,
-                                    onValueChange = { bucketOptionLabel = it; syncConfig() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Bucket option label") },
-                                    placeholder = { Text("Optional bucket setting") },
-                                    singleLine = true
-                                )
-                                if (enableBucketFill) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Set numeric Bucket threshold")
-                                            Text(
-                                                "Uses only a live 0–100 accessibility slider. Uncalibrated press-and-hold drags are never attempted.",
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                        Switch(
-                                            checked = useBucketThreshold,
-                                            onCheckedChange = { useBucketThreshold = it; syncConfig() }
-                                        )
-                                    }
-                                    if (useBucketThreshold) {
-                                        Text("Bucket threshold: ${bucketThresholdPercent.roundToInt()}%")
-                                        Slider(
-                                            value = bucketThresholdPercent,
-                                            onValueChange = { bucketThresholdPercent = it; syncConfig() },
-                                            valueRange = 0f..100f,
-                                            steps = 99
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-                enabled = hasOverlayPerm,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                onClick = {
-                    val intent = Intent(context, OverlayService::class.java)
-                    if (overlayActive) { context.stopService(intent); overlayActive = false }
-                    else { context.startForegroundService(intent); overlayActive = true }
-                }
-            ) { Text(if (overlayActive) "Stop FlipaClip Overlay" else "Launch FlipaClip Overlay") }
         }
     }
 }

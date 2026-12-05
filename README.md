@@ -1,23 +1,21 @@
 # Sflip — AI-assisted 2D animation studio
 
-Sflip is an Android-first, local-first 2D animation studio. It combines a native animation editor with Sflip's script/AI production tools and an optional FlipaClip automation companion. Its scope is character, object and environment animation—not motion-graphics templates or generic animated graphic compositions.
+Sflip is an Android-first, local-first 2D animation studio. It combines a native animation editor with Sflip's script/AI production tools with automation confined to Sflip's own native studio. Its scope is character, object and environment animation—not motion-graphics templates or generic animated graphic compositions.
 
 ## Workspaces
 
 - **Animation Studio:** powered by the upstream KinetiFrame editor, compiled into the Sflip APK. Includes frame-by-frame drawing, layers, onion skin, actor rigging, camera movement for animated scenes, media tracks, project library and MP4 export.
 - **AI / Script workspace:** Sflip's scene parser, AI provider router, character and asset bank. It should turn scripts into animation-ready characters, scenes, actions, timing and editor-native project plans. The editor-native project bridge is a separate, testable phase.
-- **FlipaClip companion:** optional accessibility-based drawing automation, calibration and live UI inventory. FlipaClip is not required to create or edit Sflip projects.
 
 ## Automatic animation routes
 
 Sflip is being developed with **two first-class animation automation routes**:
 
 - **Native Sflip / KinetiFrame automation:** the AI director will create and update native editable frame/cel projects and, as the verified engine APIs allow, rigged actors, performances and placements directly through native project/domain APIs. It must not depend on screen-coordinate tapping of Sflip's own editor.
-- **FlipaClip automation:** an optional companion adapter will translate the same editor-independent animation plan into safe, state-verified FlipaClip actions through its AccessibilityService integration.
 
 Both routes share the production plan, character/reference knowledge, original-artwork pipeline, scene/action timing and visual-quality requirements, but retain editor-specific capabilities and verification. Neither route is allowed to silently discard unsupported operations or report gesture completion as artistic success.
 
-**Status:** native raster-cel import, `AnimationProductionPlan` JSON parsing/AI generation/Studio import wiring, stage-dimension selection, and editable background-music/sound-effect import into KinetiFrame are implemented, including source/licence provenance manifests; automatic narration/TTS is not part of Sflip. Physical-device audio playback, live AI provider generation, and FlipaClip live automation remain unverified on-device. Native rigged-actor/performance authoring and complete FlipaClip live-device automation are still in progress. See [the dual-editor automation architecture and roadmap](docs/HYBRID_INTEGRATION_PLAN.md).
+**Status:** native raster-cel import, `AnimationProductionPlan` JSON parsing/AI generation/Studio import wiring, stage-dimension selection, and editable background-music/sound-effect import into KinetiFrame are implemented, including source/licence provenance manifests; automatic narration/TTS is not part of Sflip. Physical-device validation and live AI provider generation remain unverified. Human-style automatic raster frame drawing is the active implementation priority and is not yet complete. Sflip does not use image-generation models to create artwork.
 
 ## Animation requirements
 
