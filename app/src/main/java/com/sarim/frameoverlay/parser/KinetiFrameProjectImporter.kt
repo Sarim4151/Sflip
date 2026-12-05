@@ -28,7 +28,7 @@ import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.StrokeLayer
-import com.sarim.frameoverlay.service.FlipaClipLayerRouting
+import com.sarim.frameoverlay.model.AnimationLayerRouting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -83,7 +83,7 @@ object KinetiFrameProjectImporter {
             val width = stage.width
             val height = stage.height
             val layerIds = layers.map { it.id }
-            val hasExplicitLayers = FlipaClipLayerRouting.hasExplicitLayerRouting(project.frames)
+            val hasExplicitLayers = AnimationLayerRouting.hasExplicitLayerRouting(project.frames)
 
             project.frames.forEachIndexed { frameIndex, frame ->
                 if (!hasExplicitLayers) {
@@ -102,7 +102,7 @@ object KinetiFrameProjectImporter {
                     layers.drop(1).forEach { layer ->
                         val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
                             ?: error("Invalid imported Sflip layer identity: ${layer.id}")
-                        val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+                        val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
                         if (content.strokes.isNotEmpty() || content.fills.isNotEmpty()) {
                             val bitmap = withContext(Dispatchers.Default) {
                                 renderLayer(frame, layerIndex, width, height)
@@ -299,7 +299,7 @@ object KinetiFrameProjectImporter {
      */
     internal fun buildImportLayerStack(project: AnimationProject): List<Layer> {
         AnimationProjectQualityGate.requireValid(project)
-        if (!FlipaClipLayerRouting.hasExplicitLayerRouting(project.frames)) {
+        if (!AnimationLayerRouting.hasExplicitLayerRouting(project.frames)) {
             return listOf(
                 Layer(
                     name = "Main Layer",
@@ -316,10 +316,10 @@ object KinetiFrameProjectImporter {
             zIndex = 0,
             populatedFrames = project.frames.indices.toSet(),
         )
-        val requiredCount = FlipaClipLayerRouting.requiredLayerCount(project.frames)
+        val requiredCount = AnimationLayerRouting.requiredLayerCount(project.frames)
         val artworkLayers = (1..requiredCount).mapNotNull { layerIndex ->
             val populatedFrames = project.frames.mapIndexedNotNull { frameIndex, frame ->
-                val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+                val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
                 frameIndex.takeIf { content.strokes.isNotEmpty() || content.fills.isNotEmpty() }
             }.toSet()
             if (populatedFrames.isEmpty()) {
@@ -352,7 +352,7 @@ object KinetiFrameProjectImporter {
         height: Int,
     ): Bitmap {
         require(layerIndex in 1..128) { "Sflip layer index must be between 1 and 128." }
-        val content = FlipaClipLayerRouting.contentForLayer(frame, layerIndex)
+        val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
         drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.BACKGROUND)
