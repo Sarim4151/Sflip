@@ -86,4 +86,61 @@ class RasterBrushCommandExecutorTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun orderedBatchExecutesEachCommandAndReturnsPerStrokeReceipts() = runBlocking {
+        val root = File(RuntimeEnvironment.getApplication().cacheDir, "raster-batch-${System.nanoTime()}")
+            .apply { mkdirs() }
+        val cache = FrameCacheManager(
+            cacheDir = root,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            maxRamBytes = 4 * 1024 * 1024,
+        )
+        val executor = RasterBrushCommandExecutor()
+        try {
+            fun command(id: String, frame: Int, y: Float) = RasterBrushCommand(
+                commandId = id,
+                layerId = "ink",
+                frameIndex = frame,
+                stageWidth = 200,
+                stageHeight = 120,
+                input = RasterStrokeInput(
+                    points = listOf(
+                        TouchPoint(24f, y, timestamp = 100L),
+                        TouchPoint(92f, y, timestamp = 120L),
+                    ),
+                    isStylus = false,
+                    color = Color.rgb(20, 30, 40),
+                    preset = RasterBrushPresets.INK_PEN,
+                    seed = 101L + frame,
+                ),
+            )
+            val batch = RasterBrushCommandBatch(
+                batchId = "key-pose-rough-pass",
+                commands = listOf(
+                    command("frame-0-outline", 0, 32f),
+                    command("frame-1-outline", 1, 72f),
+                ),
+            )
+
+            val receipt = executor.executeBatch(cache, batch)
+
+            assertEquals("key-pose-rough-pass", receipt.batchId)
+            assertEquals(2, receipt.completedCommandCount)
+            assertEquals(2, receipt.changedCommandCount)
+            assertEquals(
+                listOf("frame-0-outline", "frame-1-outline"),
+                receipt.commandReceipts.map { it.commandId },
+            )
+            assertTrue(receipt.commandReceipts.all {
+                it.renderCompleted && it.pixelChangeMeasured && it.pixelsChanged
+            })
+            assertNotNull(cache.getFrame("ink", 0))
+            assertNotNull(cache.getFrame("ink", 1))
+        } finally {
+            executor.release()
+            root.deleteRecursively()
+        }
+    }
+
 }
