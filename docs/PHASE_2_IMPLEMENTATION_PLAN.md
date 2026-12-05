@@ -1,0 +1,29 @@
+# Sflip — Phase 2 Implementation Plan
+
+**Repository:** `Sarim4151/Sflip` (`main`)  
+**Target Device:** CMF Phone 1 (MediaTek Dimensity 7300, Mali-G615 MC2, MediaTek NPU 655, 6 GB RAM, Android 16)  
+**Pinned KinetiFrame Submodule:** `397376bbcb2431b4493fd7748c3f4f9cf65103eb`  
+**Scope:** Native Android 2D Animation Studio (FlipaClip paused; no 3D/motion-graphics; no narration/TTS; **no AI image generation**)
+
+---
+
+## Commit Sequence & Live Status
+
+| Increment | Scope | Status |
+| :--- | :--- | :--- |
+| **Commit A** | **Remove AI image generation**: remove `RemoteAiCelImageGenerator`, `materializePendingCels`, `buildCelArtworkPrompt`, and the AI Image UI button in `MainActivity.kt`. Preserve `ProductionPlanArtworkMaterializer.bindUserImageToCel`, SHA-256 provenance, magic-header validation, and atomic imported-artwork checkpoints (`loadCheckpointPlan`, `pendingArtworkBriefs`). | **Implemented in this increment (CI pending)** |
+| **Commit B** | **Raster dab engine foundation**: cached bitmap alpha-mask tips, deterministic dab spacing, pressure/velocity size/opacity/flow dynamics, alpha-aware `DST_OUT` soft erasing, and Robolectric `@GraphicsMode(NATIVE)` pixel & save/reopen persistence tests. | **Planned (not yet implemented)** |
+| **Commit C** | **Brush & layer quality**: world-space paper grain, stylus `tilt`/`orientation` response, watercolor/charcoal/dry-brush presets, layer blend modes (`Multiply`, `Screen`, `Overlay`, `Add`), alpha lock, clipping masks (where supported safely), and cross-layer/frame bounded undo/redo. | **Planned (not yet implemented)** |
+| **Commit D** | **Automatic frame-by-frame scheduler**: key poses, breakdowns, in-betweens, exposure holds, variable timing, artwork variant swaps, secondary-motion scheduling, and timeline integration (including resolving the `CelExposureIndex` 1,000-frame vs 10,000-frame mismatch safely for 6 GB RAM). | **Planned (not yet implemented)** |
+| **Commit E** | **Full pipeline integration & deterministic Continuity QA**: scene checkpoints/recovery, `ProjectFrameCompositor` + `ProjectExporter` verification, and deterministic visual continuity checks (blank frames, broken holds, displacement/flicker, palette drift, missing assets) with strictly separated status levels. | **Planned (not yet implemented)** |
+
+---
+
+## AI Policy (Verified & Enforced)
+- **Removed & prohibited:** Text-to-image, image-to-image, Stable Diffusion / video diffusion, remote image-generation endpoints (`images/generations`, Gemini image modality, OpenRouter image modality), and AI-generated characters/backgrounds/props/cels.
+- **Preserved:** Non-image AI script/production planning (`AiScriptClient.generateProductionPlanWithModel`), user-imported raster artwork (`bindUserImageToCel`) with SHA-256 provenance, and offline-first studio operation with zero AI models installed.
+- **Under future hardware-gated investigation (not yet implemented):** Optional non-generative mobile animation assistance (e.g., RIFE-lite via `ncnn` Vulkan or lightweight LiteRT/NeuroPilot line-art cleanup) that outputs editable raster cels and is independently benchmarked on CMF Phone 1.
+
+## Submodule Maintenance Strategy (for Commits B–C)
+- Pinned KinetiFrame (`397376bbcb2431b4493fd7748c3f4f9cf65103eb`) is never silently bumped.
+- New Sflip-owned native raster dab engine, automatic frame scheduler, checkpoint manager, and continuity QA modules will live cleanly in Sflip (`:app`), with any required KinetiFrame core/studio extensions documented explicitly (via Sflip's deterministic Gradle source overlay or an explicitly reviewed submodule branch) before editing.

@@ -3,6 +3,7 @@ package com.sarim.frameoverlay.parser
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.donnclab.kinetiframe.KinetiFrameApplication
+import com.donnclab.kinetiframe.core.contracts.StoreResult
 import com.sarim.frameoverlay.model.AnimationActionPlan
 import com.sarim.frameoverlay.model.AnimationAssetOrigin
 import com.sarim.frameoverlay.model.AnimationCelPlan
@@ -16,9 +17,9 @@ import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.AnimationSubjectPlan
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -78,136 +79,28 @@ class ProductionPlanArtworkMaterializerTest {
         ),
     )
 
-    private fun samplePngBytes(color: Int = Color.CYAN): ByteArray {
+    private fun sampleImageBytes(
+        color: Int = Color.CYAN,
+        format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG,
+    ): ByteArray {
         val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bmp.compress(format, 100, out)
         bmp.recycle()
         return out.toByteArray()
     }
 
     @Test
-    fun materializesPendingBriefsWithSha256AiDisclosureAndImportsCleanlyIntoNativeStudio() = runBlocking {
-        val app = RuntimeEnvironment.getApplication() as KinetiFrameApplication
-        val plan = pendingPlan("mat-native-ready")
-        var projectId: String? = null
-        try {
-            val result = ProductionPlanArtworkMaterializer.materializePendingCels(
-                context = app,
-                plan = plan,
-                generator = { _, _ ->
-                    GeneratedCelImage(
-                        bytes = samplePngBytes(),
-                        mimeType = "image/png",
-                        generatorDisclosure = "Test Image Model v1",
-                    )
-                },
-            )
-            assertTrue(result.isComplete)
-            assertEquals(3, result.materializedCelIds.size)
-            assertTrue(result.remainingPendingCelIds.isEmpty())
-            assertNotNull(result.checkpointFile)
-            assertTrue(result.updatedPlan.assets.all {
-                it.origin == AnimationAssetOrigin.AI_GENERATED &&
-                    it.sha256?.length == 64 &&
-                    it.aiDisclosure.orEmpty().contains("Test Image Model v1") &&
-                    it.aiDisclosure.orEmpty().contains("review required")
-            })
-
-            val imported = KinetiFrameProductionPlanImporter.importPlan(app, result.updatedPlan)
-            projectId = imported.projectId
-            assertEquals(3, imported.importedCels)
-            assertEquals(13, imported.heldExposureFrames)
-        } finally {
-            projectId?.let { app.container.projectCatalog.delete(it) }
-            File(app.filesDir, "animation-assets/generated/mat-native-ready").deleteRecursively()
-        }
-    }
-
-    @Test
-    fun preservesCompletedCelAssetsAndCheckpointWhenLaterCelGenerationFailsThenResumesCleanly() = runBlocking {
-        val app = RuntimeEnvironment.getApplication()
-        val plan = pendingPlan("mat-resume-test")
-        try {
-            var calls = 0
-            val firstRun = ProductionPlanArtworkMaterializer.materializePendingCels(
-                context = app,
-                plan = plan,
-                generator = { _, _ ->
-                    calls++
-                    if (calls == 2) error("Transient rate limit")
-                    GeneratedCelImage(samplePngBytes(Color.BLUE), "image/png", "Test Model")
-                },
-            )
-            assertFalse(firstRun.isComplete)
-            assertEquals(listOf("cel-bg"), firstRun.materializedCelIds)
-            assertEquals(listOf("cel-owl-1", "cel-owl-2"), firstRun.remainingPendingCelIds)
-            assertTrue(firstRun.failureMessage.orEmpty().contains("Transient rate limit"))
-            assertNotNull(firstRun.checkpointFile)
-
-            // Resume from checkpointed plan: only the 2 remaining cels should be generated
-            var resumeCalls = 0
-            val resumed = ProductionPlanArtworkMaterializer.materializePendingCels(
-                context = app,
-                plan = firstRun.updatedPlan,
-                generator = { _, _ ->
-                    resumeCalls++
-                    GeneratedCelImage(samplePngBytes(Color.GREEN), "image/png", "Test Model")
-                },
-            )
-            assertTrue(resumed.isComplete)
-            assertEquals(2, resumeCalls)
-            assertEquals(3, resumed.updatedPlan.assets.size)
-            assertTrue(resumed.updatedPlan.cels.all { !it.assetId.isNullOrBlank() })
-        } finally {
-            File(app.filesDir, "animation-assets/generated/mat-resume-test").deleteRecursively()
-        }
-    }
-
-    @Test
-    fun rejectsCorruptNonImageBytesWithoutMutatingPlan() = runBlocking {
-        val app = RuntimeEnvironment.getApplication()
-        val plan = pendingPlan("mat-corrupt-test")
-        try {
-            val result = ProductionPlanArtworkMaterializer.materializePendingCels(
-                context = app,
-                plan = plan,
-                generator = { _, _ ->
-                    GeneratedCelImage("not-a-png".toByteArray(), "image/png", "Broken Generator")
-                },
-            )
-            assertFalse(result.isComplete)
-            assertTrue(result.materializedCelIds.isEmpty())
-            assertTrue(result.updatedPlan.assets.isEmpty())
-            assertTrue(result.failureMessage.orEmpty().contains("not a valid decodable raster image"))
-        } finally {
-            File(app.filesDir, "animation-assets/generated/mat-corrupt-test").deleteRecursively()
-        }
-    }
-
-    @Test
-    fun promptIncludesSubjectContinuityLocksAndDistinguishesBackgroundFromTransparentCharacterLayers() {
-        val plan = pendingPlan()
-        val bgPrompt = ProductionPlanArtworkMaterializer.buildCelArtworkPrompt(plan, plan.cels[0])
-        val charPrompt = ProductionPlanArtworkMaterializer.buildCelArtworkPrompt(plan, plan.cels[1])
-
-        assertTrue(bgPrompt.contains("full-bleed painted 2D environment background"))
-        assertTrue(charPrompt.contains("clean transparent background"))
-        assertTrue(charPrompt.contains("barn owl"))
-        assertTrue(charPrompt.contains("facial disc, wing speckles"))
-        assertTrue(charPrompt.contains("no text, subtitles, UI chrome"))
-    }
-
-    @Test
-    fun bindUserImageToCelRecordsImportedProvenanceAndSha256() {
+    fun bindUserImageToCelRecordsImportedProvenanceSha256AndResumableCheckpoint() {
         val app = RuntimeEnvironment.getApplication()
         val tmpDir = Files.createTempDirectory("sflip-user-cel").toFile()
+        val planId = "mat-import-test"
         try {
             val source = File(tmpDir, "user-owl.png")
-            FileOutputStream(source).use { it.write(samplePngBytes(Color.MAGENTA)) }
+            FileOutputStream(source).use { it.write(sampleImageBytes(Color.MAGENTA)) }
             val updated = ProductionPlanArtworkMaterializer.bindUserImageToCel(
                 context = app,
-                plan = pendingPlan("mat-import-test"),
+                plan = pendingPlan(planId),
                 celId = "cel-owl-1",
                 sourceFile = source,
                 author = "Sarim",
@@ -219,9 +112,90 @@ class ProductionPlanArtworkMaterializerTest {
             assertEquals("CC-BY-4.0", asset.license)
             assertEquals(64, asset.sha256?.length)
             assertEquals(asset.id, updated.cels.first { it.id == "cel-owl-1" }.assetId)
+            assertEquals(listOf("cel-bg", "cel-owl-2"), ProductionPlanArtworkMaterializer.pendingArtworkBriefs(updated).map { it.id })
+
+            val restored = ProductionPlanArtworkMaterializer.loadCheckpointPlan(app, planId)
+            assertNotNull(restored)
+            assertEquals(asset.sha256, restored!!.assets.single().sha256)
+            assertEquals(asset.id, restored.cels.first { it.id == "cel-owl-1" }.assetId)
         } finally {
             tmpDir.deleteRecursively()
-            File(app.filesDir, "animation-assets/imported/mat-import-test").deleteRecursively()
+            File(app.filesDir, "animation-assets/imported/$planId").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun userImportedCelsImportCleanlyIntoNativeStudioAndSurviveSaveReopen() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as KinetiFrameApplication
+        val tmpDir = Files.createTempDirectory("sflip-user-native").toFile()
+        val planId = "mat-native-import"
+        var projectId: String? = null
+        try {
+            val bgFile = File(tmpDir, "bg.png").apply { writeBytes(sampleImageBytes(Color.BLUE)) }
+            val owl1File = File(tmpDir, "owl1.png").apply { writeBytes(sampleImageBytes(Color.CYAN)) }
+            val owl2File = File(tmpDir, "owl2.jpg").apply {
+                writeBytes(sampleImageBytes(Color.GREEN, Bitmap.CompressFormat.JPEG))
+            }
+
+            var plan = pendingPlan(planId)
+            plan = ProductionPlanArtworkMaterializer.bindUserImageToCel(app, plan, "cel-bg", bgFile, "image/png", "Sarim", "User-owned")
+            plan = ProductionPlanArtworkMaterializer.bindUserImageToCel(app, plan, "cel-owl-1", owl1File, "image/png", "Sarim", "User-owned")
+            plan = ProductionPlanArtworkMaterializer.bindUserImageToCel(app, plan, "cel-owl-2", owl2File, "image/jpeg", "Sarim", "User-owned")
+            assertTrue(ProductionPlanArtworkMaterializer.pendingArtworkBriefs(plan).isEmpty())
+
+            val imported = KinetiFrameProductionPlanImporter.importPlan(app, plan)
+            projectId = imported.projectId
+            assertEquals(3, imported.importedCels)
+            assertEquals(13, imported.heldExposureFrames)
+
+            val reopened = when (val open = app.container.projectOpener.open(imported.projectId, null)) {
+                is StoreResult.Value -> open.value
+                is StoreResult.Failure -> throw AssertionError(open.message, open.cause)
+            }
+            assertEquals(256, reopened.project.stage.width)
+            assertEquals(256, reopened.project.stage.height)
+            assertEquals(12, reopened.project.fps)
+            assertEquals(8, reopened.totalFrames)
+            assertEquals(setOf(0, 1, 2, 3, 4, 5, 6, 7), reopened.linkedCels["layer-bg"]?.keys)
+        } finally {
+            projectId?.let { app.container.projectCatalog.delete(it) }
+            tmpDir.deleteRecursively()
+            File(app.filesDir, "animation-assets/imported/$planId").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun bindUserImageToCelRejectsCorruptBytesUnsupportedMimeAndUnknownCel() {
+        val app = RuntimeEnvironment.getApplication()
+        val tmpDir = Files.createTempDirectory("sflip-user-invalid").toFile()
+        val planId = "mat-invalid-test"
+        val basePlan = pendingPlan(planId)
+        try {
+            val corrupt = File(tmpDir, "corrupt.png").apply { writeText("not-a-png") }
+            try {
+                ProductionPlanArtworkMaterializer.bindUserImageToCel(app, basePlan, "cel-bg", corrupt, "image/png")
+                fail("Expected corrupt PNG bytes to be rejected.")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("not a valid decodable raster image"))
+            }
+
+            val validPng = File(tmpDir, "valid.png").apply { writeBytes(sampleImageBytes(Color.RED)) }
+            try {
+                ProductionPlanArtworkMaterializer.bindUserImageToCel(app, basePlan, "cel-bg", validPng, "image/gif")
+                fail("Expected unsupported MIME type to be rejected.")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("Unsupported image MIME type"))
+            }
+
+            try {
+                ProductionPlanArtworkMaterializer.bindUserImageToCel(app, basePlan, "unknown-cel", validPng, "image/png")
+                fail("Expected unknown cel ID to be rejected.")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("Unknown cel ID"))
+            }
+        } finally {
+            tmpDir.deleteRecursively()
+            File(app.filesDir, "animation-assets/imported/$planId").deleteRecursively()
         }
     }
 }
