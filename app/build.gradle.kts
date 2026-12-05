@@ -36,6 +36,9 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":data"))
     implementation(project(":studio"))
+    // Sflip's native automation adapter dispatches through the exact ViewModel/session
+    // that EditorScreen owns; do not create a parallel renderer or detached frame cache.
+    implementation(project(":presentation"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
@@ -55,4 +58,5 @@ dependencies {
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
