@@ -4,13 +4,14 @@
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `6899d8539e5c16ce1cfd61698e4de92eb8a392d2` (CI run `47519292549` / `#310` passed; 327 test suites, 1,422 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
+**Latest fully verified commit:** `f424681d22ac29f1ab5618b8f9b0ac1021f64728` (CI run `47520580835` / `#312` passed; 328 test suites, 1,424 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
 
-## Text-to-Original-2D-Animation Evolution — Phases A, B & C (2026-12-05)
+## Text-to-Original-2D-Animation Evolution — Phases A–E (2026-12-05)
 - **Explicit user policy update:** AI image generation is now **permitted** for original character creation, reference/turnaround/expression sheets, environments, props, and frame-specific source artwork, using a modular provider architecture (`cloud` + honest `local` + `user-imported` + `procedural`) strictly separated from the offline-capable native editor. See `docs/AI_GENERATION_ARCHITECTURE.md`.
 - **Phase A (Verified `f5e5a08b`, CI `#309`, 326 suites / 1,420 tests):** modular `ArtworkGenerationProvider`s, `ApiKeyVault` (Android Keystore AES-256-GCM), `SharedPrefsGenerationConsentStore`, `AiSecretScrubber`, `ArtworkGenerationRouter` cache, `AiScriptClient` `x-goog-api-key` header hardening.
 - **Phase B (Verified `6899d853`, CI `#310`, 327 suites / 1,422 tests):** `CharacterIdentityLibrary.kt` (reference-conditioned front/3-4/side/expression/mouth/pose sheets, `CharacterPaletteExtractor`, `CharacterIdentityStore`, single-sheet regeneration) and `EnvironmentAndPropLibrary.kt` (separated `EnvironmentLayerRole`s, `EnvironmentMotionType`, interactive `PropSpec`s, style-anchored `EnvironmentCreationPipeline`, `EnvironmentLibraryStore`).
-- **Phase C (current increment):** `AnimationActionPlanner.kt` (natural-language brief → scenes/shots → full 8-pose Contact/Down/Passing/Up walk cycle + kneel/examine/react/reach/touch beats with anticipation, follow-through, secondary motion, and animated environment cycles → validated `AnimationProductionPlan` + 1,000-frame segmentation) + `AnimationActionPlannerPhaseCTest.kt`.
+- **Phase C (Verified `f424681d`, CI `#312`, 328 suites / 1,424 tests):** `AnimationActionPlanner.kt` (natural-language brief → scenes/shots → full 8-pose Contact/Down/Passing/Up walk cycle + kneel/examine/react/reach/touch beats with anticipation, follow-through, secondary motion, and animated environment cycles → validated `AnimationProductionPlan` + 1,000-frame segmentation).
+- **Phase D & E (current increment):** `FrameByFrameCelMaterializer.kt` (character model sheet + previous-frame continuity reference conditioning, atomic per-cel checkpoints, single-cel regeneration) + multi-segment `NativeAnimationPipelineRunner.kt` (`slicePlanForSegment`, per-segment KinetiFrame import & continuity QA, checkpoint resume for >1,000-frame productions) + `FrameByFrameMaterializerAndSegmentationTest.kt`.
 
 ## Phase 2 — Native Raster Engine, Automatic Frame-by-Frame Pipeline & Interactive UI Wiring (2026-12-05)
 - **AI image generation completely removed** (`b3ffbcf6`, CI `#302`): removed `RemoteAiCelImageGenerator`, `materializePendingCels`, `buildCelArtworkPrompt`, and the AI Image UI button. Preserved non-image AI production planning and `ProductionPlanArtworkMaterializer.bindUserImageToCel` with SHA-256 provenance and atomic checkpoints.
