@@ -62,8 +62,8 @@ class RasterDabBrushEngine(
             }
             result += current.copy(
                 pressure = pressure,
-                tilt = if (current.tilt.isFinite()) current.tilt else 0f,
-                orientation = if (current.orientation.isFinite()) current.orientation else 0f,
+                tilt = if (isStylus && current.tilt.isFinite()) current.tilt.coerceIn(0f, HALF_PI) else 0f,
+                orientation = if (isStylus && current.orientation.isFinite()) current.orientation else 0f,
                 velocity = velocity,
             )
         }
@@ -119,7 +119,14 @@ class RasterDabBrushEngine(
             } else {
                 0f
             }
-            val rotationDegrees = Math.toDegrees(atan2(tangentY.toDouble(), tangentX.toDouble())).toFloat()
+            val usedTilt = input.isStylus && point.tilt > 0.01f && preset.tiltToScaleX > 0f
+            val tiltNormalized = if (usedTilt) (point.tilt / HALF_PI).coerceIn(0f, 1f) else 0f
+            val dabScaleX = 1f + tiltNormalized * preset.tiltToScaleX
+            val rotationDegrees = if (usedTilt) {
+                Math.toDegrees(point.orientation.toDouble()).toFloat()
+            } else {
+                Math.toDegrees(atan2(tangentY.toDouble(), tangentX.toDouble())).toFloat()
+            }
 
             dabs += RasterDabPlacement(
                 x = point.x + nx * scatter,
@@ -127,6 +134,9 @@ class RasterDabBrushEngine(
                 diameterPx = diameter,
                 dabAlpha = dabAlpha,
                 rotationDegrees = rotationDegrees,
+                scaleX = dabScaleX,
+                scaleY = 1f,
+                usedTilt = usedTilt,
             )
             dabIndex++
         }
@@ -185,9 +195,17 @@ class RasterDabBrushEngine(
 
     /**
      * Stamps [input] onto [targetBitmap] and returns a [RasterRenderReceipt] with tight dirty bounds.
-     * Uses `PorterDuff.Mode.DST_OUT` when `input.preset.isEraser` is true for alpha-aware erasing.
+     * - Uses `PorterDuff.Mode.DST_OUT` when `input.preset.isEraser` is true for alpha-aware erasing.
+     * - When [alphaLock] is true (and not erasing), uses `PorterDuff.Mode.SRC_ATOP` so paint only
+     *   colors existing non-transparent pixels.
+     * - When `preset.grainStrength > 0f` (and not erasing), modulates stroke alpha by world-space
+     *   tileable paper grain inside the tight dirty rect before compositing onto [targetBitmap].
      */
-    fun renderStroke(targetBitmap: Bitmap, input: RasterStrokeInput): RasterRenderReceipt {
+    fun renderStroke(
+        targetBitmap: Bitmap,
+        input: RasterStrokeInput,
+        alphaLock: Boolean = false,
+    ): RasterRenderReceipt {
         require(!targetBitmap.isRecycled) { "Target cel bitmap is recycled." }
         require(targetBitmap.isMutable) { "Target cel bitmap must be mutable." }
         val dabs = planDabs(input)
@@ -195,49 +213,86 @@ class RasterDabBrushEngine(
             return RasterRenderReceipt(0, Rect(), input.isStylus)
         }
 
-        val tipBitmap = tipCache.getOrCreate(input.preset.tipShape, input.preset.hardness)
-        val tipHalf = tipBitmap.width * 0.5f
-        val canvas = Canvas(targetBitmap)
-        val matrix = Matrix()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            if (input.preset.isEraser) {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-            } else {
-                val opaqueColor = Color.rgb(Color.red(input.color), Color.green(input.color), Color.blue(input.color))
-                colorFilter = PorterDuffColorFilter(opaqueColor, PorterDuff.Mode.SRC_IN)
-            }
-        }
-
         var minX = Int.MAX_VALUE
         var minY = Int.MAX_VALUE
         var maxX = Int.MIN_VALUE
         var maxY = Int.MIN_VALUE
-
         dabs.forEach { dab ->
-            val scale = dab.diameterPx / tipBitmap.width.toFloat()
-            matrix.reset()
-            matrix.postTranslate(-tipHalf, -tipHalf)
-            matrix.postScale(scale, scale)
-            if (input.preset.tipShape == RasterBrushTipShape.INK_NIB) {
-                matrix.postRotate(dab.rotationDegrees)
-            }
-            matrix.postTranslate(dab.x, dab.y)
-            paint.alpha = dab.dabAlpha
-            canvas.drawBitmap(tipBitmap, matrix, paint)
-
-            val halfExtent = dab.diameterPx * 0.5f + 2f
+            val halfExtent = dab.diameterPx * max(dab.scaleX, dab.scaleY) * 0.5f + 2f
             minX = min(minX, floor(dab.x - halfExtent).toInt())
             minY = min(minY, floor(dab.y - halfExtent).toInt())
             maxX = max(maxX, ceil(dab.x + halfExtent).toInt())
             maxY = max(maxY, ceil(dab.y + halfExtent).toInt())
         }
-
         val dirty = Rect(
             minX.coerceIn(0, targetBitmap.width),
             minY.coerceIn(0, targetBitmap.height),
             maxX.coerceIn(0, targetBitmap.width),
             maxY.coerceIn(0, targetBitmap.height),
         )
+        if (dirty.isEmpty) {
+            return RasterRenderReceipt(dabs.size, dirty, input.isStylus)
+        }
+
+        val tipBitmap = tipCache.getOrCreate(input.preset.tipShape, input.preset.hardness)
+        val tipHalf = tipBitmap.width * 0.5f
+        val matrix = Matrix()
+        val useGrainBuffer = !input.preset.isEraser && input.preset.grainStrength > 0f
+
+        if (useGrainBuffer) {
+            val scratch = Bitmap.createBitmap(dirty.width(), dirty.height(), Bitmap.Config.ARGB_8888)
+            try {
+                val scratchCanvas = Canvas(scratch)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    val opaqueColor = Color.rgb(Color.red(input.color), Color.green(input.color), Color.blue(input.color))
+                    colorFilter = PorterDuffColorFilter(opaqueColor, PorterDuff.Mode.SRC_IN)
+                }
+                dabs.forEach { dab ->
+                    val baseScale = dab.diameterPx / tipBitmap.width.toFloat()
+                    matrix.reset()
+                    matrix.postTranslate(-tipHalf, -tipHalf)
+                    matrix.postScale(baseScale * dab.scaleX, baseScale * dab.scaleY)
+                    if (dab.usedTilt || input.preset.tipShape == RasterBrushTipShape.INK_NIB) {
+                        matrix.postRotate(dab.rotationDegrees)
+                    }
+                    matrix.postTranslate(dab.x - dirty.left, dab.y - dirty.top)
+                    paint.alpha = dab.dabAlpha
+                    scratchCanvas.drawBitmap(tipBitmap, matrix, paint)
+                }
+                applyWorldPaperGrain(scratch, dirty.left, dirty.top, input.preset.grainStrength, input.preset.grainScale)
+                val compositePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    if (alphaLock) xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+                }
+                Canvas(targetBitmap).drawBitmap(scratch, dirty.left.toFloat(), dirty.top.toFloat(), compositePaint)
+            } finally {
+                scratch.recycle()
+            }
+        } else {
+            val canvas = Canvas(targetBitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                when {
+                    input.preset.isEraser -> xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                    else -> {
+                        val opaqueColor = Color.rgb(Color.red(input.color), Color.green(input.color), Color.blue(input.color))
+                        colorFilter = PorterDuffColorFilter(opaqueColor, PorterDuff.Mode.SRC_IN)
+                        if (alphaLock) xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+                    }
+                }
+            }
+            dabs.forEach { dab ->
+                val baseScale = dab.diameterPx / tipBitmap.width.toFloat()
+                matrix.reset()
+                matrix.postTranslate(-tipHalf, -tipHalf)
+                matrix.postScale(baseScale * dab.scaleX, baseScale * dab.scaleY)
+                if (dab.usedTilt || input.preset.tipShape == RasterBrushTipShape.INK_NIB) {
+                    matrix.postRotate(dab.rotationDegrees)
+                }
+                matrix.postTranslate(dab.x, dab.y)
+                paint.alpha = dab.dabAlpha
+                canvas.drawBitmap(tipBitmap, matrix, paint)
+            }
+        }
+
         return RasterRenderReceipt(
             dabCount = dabs.size,
             dirtyBounds = dirty,
@@ -248,6 +303,8 @@ class RasterDabBrushEngine(
     /**
      * Renders [input] onto the specified cel inside KinetiFrame's [FrameCacheManager],
      * creating a transparent stage-sized `ARGB_8888` bitmap if the cel is currently empty.
+     * When [undoHistory] is supplied, records a bounded dirty-rect pixel diff that survives
+     * layer and frame switches.
      */
     suspend fun renderStrokeToCel(
         frameCache: FrameCacheManager,
@@ -256,6 +313,8 @@ class RasterDabBrushEngine(
         stageWidth: Int,
         stageHeight: Int,
         input: RasterStrokeInput,
+        alphaLock: Boolean = false,
+        undoHistory: RasterUndoHistory? = null,
     ): RasterRenderReceipt {
         val existing = frameCache.getFrame(layerId, frameIndex)
         val mutable = if (existing != null && !existing.isRecycled) {
@@ -263,9 +322,88 @@ class RasterDabBrushEngine(
         } else {
             Bitmap.createBitmap(stageWidth, stageHeight, Bitmap.Config.ARGB_8888)
         }
-        val receipt = renderStroke(mutable, input)
+        val beforeSnapshot = if (undoHistory != null) {
+            mutable.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            null
+        }
+        val receipt = renderStroke(mutable, input, alphaLock = alphaLock)
+        if (undoHistory != null && beforeSnapshot != null) {
+            try {
+                if (!receipt.dirtyBounds.isEmpty) {
+                    undoHistory.recordDiff(
+                        layerId = layerId,
+                        frameIndex = frameIndex,
+                        bounds = receipt.dirtyBounds,
+                        beforeBitmap = beforeSnapshot,
+                        afterBitmap = mutable,
+                    )
+                }
+            } finally {
+                beforeSnapshot.recycle()
+            }
+        }
         frameCache.putFrame(layerId, frameIndex, mutable)
         return receipt
+    }
+
+    private fun applyWorldPaperGrain(
+        scratch: Bitmap,
+        originX: Int,
+        originY: Int,
+        grainStrength: Float,
+        grainScale: Float,
+    ) {
+        val w = scratch.width
+        val h = scratch.height
+        val pixels = IntArray(w * h)
+        scratch.getPixels(pixels, 0, w, 0, 0, w, h)
+        val invScale = 1f / grainScale.coerceIn(0.25f, 4f)
+        for (y in 0 until h) {
+            val wy = (originY + y) * invScale
+            val rowOffset = y * w
+            for (x in 0 until w) {
+                val px = pixels[rowOffset + x]
+                val a = Color.alpha(px)
+                if (a == 0) continue
+                val wx = (originX + x) * invScale
+                val grain = worldPaperGrain(wx, wy)
+                val factor = 1f - grainStrength + grainStrength * grain
+                val newAlpha = (a * factor).roundToInt().coerceIn(0, 255)
+                pixels[rowOffset + x] = Color.argb(newAlpha, Color.red(px), Color.green(px), Color.blue(px))
+            }
+        }
+        scratch.setPixels(pixels, 0, w, 0, 0, w, h)
+    }
+
+    /** Deterministic tileable world-space paper tooth in [0, 1] locked to canvas coordinates. */
+    internal fun worldPaperGrain(worldX: Float, worldY: Float): Float {
+        val coarse = valueNoise2D(worldX * 0.16f, worldY * 0.16f, 701)
+        val fine = valueNoise2D(worldX * 0.52f, worldY * 0.52f, 919)
+        return (coarse * 0.65f + fine * 0.35f).coerceIn(0f, 1f)
+    }
+
+    private fun valueNoise2D(x: Float, y: Float, seed: Int): Float {
+        val xi = floor(x).toInt()
+        val yi = floor(y).toInt()
+        val xf = x - xi
+        val yf = y - yi
+        val u = xf * xf * (3f - 2f * xf)
+        val v = yf * yf * (3f - 2f * yf)
+        val n00 = hashUnit(xi, yi, seed)
+        val n10 = hashUnit(xi + 1, yi, seed)
+        val n01 = hashUnit(xi, yi + 1, seed)
+        val n11 = hashUnit(xi + 1, yi + 1, seed)
+        val nx0 = n00 + (n10 - n00) * u
+        val nx1 = n01 + (n11 - n01) * u
+        return nx0 + (nx1 - nx0) * v
+    }
+
+    private fun hashUnit(x: Int, y: Int, seed: Int): Float {
+        var h = x * 374761393 + y * 668265263 + seed * 1442695041
+        h = (h xor (h ushr 13)) * 1274126177
+        h = h xor (h ushr 16)
+        return (h and 0xFFFF).toFloat() / 65535f
     }
 
     fun release() {
@@ -300,5 +438,6 @@ class RasterDabBrushEngine(
     companion object {
         private const val MIN_DAB_STEP_PX = 0.75f
         private const val MAX_TAPER_VELOCITY_PX_PER_SEC = 3_000f
+        private const val HALF_PI = (Math.PI / 2.0).toFloat()
     }
 }

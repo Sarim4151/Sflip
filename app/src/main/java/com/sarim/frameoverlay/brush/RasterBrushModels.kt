@@ -37,6 +37,9 @@ data class RasterBrushPreset(
     val taperEndFraction: Float = 0.12f,
     val scatterFraction: Float = 0f,
     val sizeJitter: Float = 0f,
+    val tiltToScaleX: Float = 0f,
+    val grainStrength: Float = 0f,
+    val grainScale: Float = 1f,
     val isEraser: Boolean = false,
 ) {
     init {
@@ -54,6 +57,9 @@ data class RasterBrushPreset(
         require(taperEndFraction.isFinite() && taperEndFraction in 0f..0.4f) { "taperEndFraction must be in 0..0.4." }
         require(scatterFraction.isFinite() && scatterFraction in 0f..1.5f) { "scatterFraction must be in 0..1.5." }
         require(sizeJitter.isFinite() && sizeJitter in 0f..0.6f) { "sizeJitter must be in 0..0.6." }
+        require(tiltToScaleX.isFinite() && tiltToScaleX in 0f..2.5f) { "tiltToScaleX must be in 0..2.5." }
+        require(grainStrength.isFinite() && grainStrength in 0f..1f) { "grainStrength must be in 0..1." }
+        require(grainScale.isFinite() && grainScale in 0.25f..4f) { "grainScale must be in 0.25..4." }
     }
 }
 
@@ -73,6 +79,7 @@ object RasterBrushPresets {
         velocityToTaper = 0.30f,
         taperStartFraction = 0.10f,
         taperEndFraction = 0.15f,
+        tiltToScaleX = 0.35f,
     )
 
     val GRAPHITE_PENCIL = RasterBrushPreset(
@@ -91,6 +98,8 @@ object RasterBrushPresets {
         taperEndFraction = 0.10f,
         scatterFraction = 0.08f,
         sizeJitter = 0.10f,
+        tiltToScaleX = 1.40f,
+        grainStrength = 0.45f,
     )
 
     val SOFT_PAINT = RasterBrushPreset(
@@ -125,6 +134,8 @@ object RasterBrushPresets {
         taperEndFraction = 0.08f,
         scatterFraction = 0.20f,
         sizeJitter = 0.18f,
+        tiltToScaleX = 1.80f,
+        grainStrength = 0.65f,
     )
 
     val WATERCOLOR_WET = RasterBrushPreset(
@@ -141,6 +152,7 @@ object RasterBrushPresets {
         velocityToTaper = 0.10f,
         taperStartFraction = 0.04f,
         taperEndFraction = 0.06f,
+        grainStrength = 0.30f,
     )
 
     val AIRBRUSH = RasterBrushPreset(
@@ -225,6 +237,9 @@ data class RasterDabPlacement(
     val diameterPx: Float,
     val dabAlpha: Int,
     val rotationDegrees: Float,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+    val usedTilt: Boolean = false,
 )
 
 /** Receipt describing the actual raster mutation performed by [RasterDabBrushEngine]. */
