@@ -86,7 +86,7 @@ enum class AiModelProvider(val displayName: String, val defaultModel: String) {
     GEMINI("Gemini", "gemini-2.5-flash"),
     OPENAI("OpenAI", "gpt-4o-mini"),
     OPENROUTER("OpenRouter", "google/gemini-2.5-flash"),
-    LOCAL_OLLAMA("Local PC (Ollama)", "qwen2.5:14b")
+    LOCAL_OLLAMA("Local / Self-Hosted (Ollama)", "qwen2.5:14b")
 }
 
 data class CharacterSheet(

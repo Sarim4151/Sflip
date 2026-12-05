@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.parser
 
+import com.sarim.frameoverlay.generation.AiSecretScrubber
 import com.sarim.frameoverlay.model.AiModelProvider
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationProductionPlanValidator
@@ -135,13 +136,16 @@ object AiScriptClient {
     private fun stripMarkdownFences(generatedText: String): String =
         generatedText.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
 
+    internal fun buildGeminiEndpointUrl(model: String): String =
+        "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+
     private fun callGemini(apiKey: String, model: String, prompt: String): String {
-        val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+        val endpoint = URL(buildGeminiEndpointUrl(model))
         val body = JSONObject().apply {
             put("contents", JSONArray().put(JSONObject().apply { put("parts", JSONArray().put(JSONObject().put("text", prompt))) }))
             put("generationConfig", JSONObject().apply { put("responseMimeType", "application/json") })
         }
-        val raw = postJson(endpoint, body, emptyMap())
+        val raw = postJson(endpoint, body, mapOf("x-goog-api-key" to apiKey), listOf(apiKey))
         return JSONObject(raw).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
     }
 
@@ -152,11 +156,16 @@ object AiScriptClient {
             put("messages", JSONArray().put(JSONObject().apply { put("role", "user"); put("content", prompt) }))
             put("temperature", 0.3)
         }
-        val raw = postJson(endpoint, body, mapOf("Authorization" to "Bearer $apiKey"))
+        val raw = postJson(endpoint, body, mapOf("Authorization" to "Bearer $apiKey"), listOf(apiKey))
         return JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
-    private fun postJson(url: URL, body: JSONObject, headers: Map<String, String>): String {
+    private fun postJson(
+        url: URL,
+        body: JSONObject,
+        headers: Map<String, String>,
+        knownSecrets: List<String> = emptyList(),
+    ): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; setRequestProperty("Content-Type", "application/json")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
@@ -166,7 +175,9 @@ object AiScriptClient {
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val rawResponse = stream.bufferedReader().use { it.readText() }
-        if (code !in 200..299) error("Model API error ($code): ${rawResponse.take(180)}")
+        if (code !in 200..299) {
+            error(AiSecretScrubber.scrub("Model API error ($code): ${rawResponse.take(180)}", knownSecrets))
+        }
         return rawResponse
     }
 }
