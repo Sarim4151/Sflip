@@ -1,10 +1,20 @@
 # Sflip project handoff
 
-**Last updated:** 2026-12-04  
+**Last updated:** 2026-12-05  
 **Repository:** https://github.com/Sarim4151/Sflip  
 **Working branch:** `main`  
 **Phone-only target:** CMF Phone 1, 6 GB RAM  
-**Latest fully verified commit:** `623890cef43abbf576a315d2d1f2501eadb726a3` (CI run `47425123185` / `#299` passed; all 12 job steps green; 320 test suites, 1,400 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
+**Latest fully verified commit:** `9e3acd0e503385f63781184b9832e665f1cfa2bd` (CI run `47507370841` / `#306` passed; 324 test suites, 1,415 tests, 0 failures, 0 errors, 0 skipped; debug APK and test report artifacts uploaded).
+
+## Phase 2 — Native Raster Engine, Automatic Frame-by-Frame Pipeline & Interactive UI Wiring (2026-12-05)
+- **AI image generation completely removed** (`b3ffbcf6`, CI `#302`): removed `RemoteAiCelImageGenerator`, `materializePendingCels`, `buildCelArtworkPrompt`, and the AI Image UI button. Preserved non-image AI production planning and `ProductionPlanArtworkMaterializer.bindUserImageToCel` with SHA-256 provenance and atomic checkpoints.
+- **Native raster dab engine + layer compositor + bounded undo** (`f59c1b42` CI `#303`, `7a5b9f50` CI `#304`): `RasterDabBrushEngine`, `RasterBrushTipCache`, `RasterBrushPresets`, world-space paper grain, stylus `tilt`/`orientation` elongation, `Alpha Lock` (`SRC_ATOP`), `RasterLayerCompositor` (W3C `NORMAL`/`MULTIPLY`/`SCREEN`/`OVERLAY`/`ADD` + `clipToBelow`), and `RasterUndoHistory` (24 MiB / 64 entries).
+- **Automatic frame scheduler & 1,000-frame native segmentation** (`03c37237`, CI `#305`): `AutomaticFrameScheduler` (`ONES`/`TWOS`/`THREES`/`EASE_IN_OUT`, key poses, breakdowns, in-betweens, secondary-motion settles, exposure holds, missing-artwork requirements, and 1,000-frame segmentation matching KinetiFrame `CelExposureIndex`).
+- **Resumable checkpoints, deterministic Continuity QA & Pipeline Runner** (`9e3acd0e`, CI `#306`): `SceneCheckpointStore`, `NativeContinuityQualityAnalyzer`, and `NativeAnimationPipelineRunner`.
+- **Interactive UI wiring (current increment):** `NativeRasterPadDialog.kt`, `MainActivity.kt` Production Plan Card wiring (cadence chips, frame scheduling, Paint Next Cel raster pad, Import Cel Image document picker, Run Native Pipeline + separated QA status readout), and `NativeRasterPadBindingTest.kt`.
+- **Verification status (kept strictly separate):**
+  - Automated CI build & Robolectric `@GraphicsMode(NATIVE)` unit/integration tests: verified through `9e3acd0e` (`#306`: 324 suites / 1,415 tests passed); UI wiring increment pending CI.
+  - Manual visual review & physical CMF Phone 1 validation: **NOT YET COMPLETED** (device testing required).
 
 ## Native Sflip / KinetiFrame Rigged-Actor & Performance Milestone (2026-12-04)
 - **FlipaClip is paused.** Native Sflip/KinetiFrame automation is now the sole priority.

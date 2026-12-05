@@ -63,6 +63,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.donnclab.kinetiframe.core.document.StageDimensions
 import com.sarim.frameoverlay.model.AiModelProvider
+import com.sarim.frameoverlay.model.AnimationCelPlan
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.BackgroundMode
@@ -87,14 +88,22 @@ import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
+import com.sarim.frameoverlay.parser.ProductionPlanArtworkMaterializer
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
+import com.sarim.frameoverlay.pipeline.AutomaticFrameScheduler
+import com.sarim.frameoverlay.pipeline.ContinuityQualityReport
+import com.sarim.frameoverlay.pipeline.NativeAnimationPipelineRunner
+import com.sarim.frameoverlay.pipeline.TimingCadence
 import com.sarim.frameoverlay.service.AutoDrawAccessibilityService
 import com.sarim.frameoverlay.service.FlipaClipProductionPlanAdapter
 import com.sarim.frameoverlay.service.OverlayService
 import com.sarim.frameoverlay.service.FlipaClipUiSnapshot
 import com.sarim.frameoverlay.service.FlipaClipVisualTextDetection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -156,6 +165,11 @@ private fun MainAppScreen() {
     var isImportingPlanToStudio by remember { mutableStateOf(false) }
     var planImportProgress by remember { mutableIntStateOf(0) }
     var isCompilingPlanForFlipaClip by remember { mutableStateOf(false) }
+    var selectedCadence by remember { mutableStateOf(TimingCadence.TWOS) }
+    var isRunningNativePipeline by remember { mutableStateOf(false) }
+    var latestContinuityReport by remember { mutableStateOf<ContinuityQualityReport?>(null) }
+    var pendingCelForPad by remember { mutableStateOf<AnimationCelPlan?>(null) }
+    var pendingCelIdForImageImport by remember { mutableStateOf<String?>(null) }
 
     var bgMode by remember { mutableStateOf(FrameLoader.drawConfig.backgroundMode) }
     var enableBucketFill by remember { mutableStateOf(FrameLoader.drawConfig.enableBucketFill) }
@@ -238,6 +252,45 @@ private fun MainAppScreen() {
                     }
                 }
             }.onFailure { err -> Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val celImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val celId = pendingCelIdForImageImport
+        val plan = activeProductionPlan
+        pendingCelIdForImageImport = null
+        if (uri != null && celId != null && plan != null) {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val mimeType = context.contentResolver.getType(uri)
+                            ?.takeIf { it in setOf("image/png", "image/jpeg", "image/webp") }
+                            ?: "image/png"
+                        val tempFile = File(context.cacheDir, "sflip-import-$celId-${System.currentTimeMillis()}.img")
+                        try {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                tempFile.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("Could not open selected image.")
+                            ProductionPlanArtworkMaterializer.bindUserImageToCel(
+                                context = context,
+                                plan = plan,
+                                celId = celId,
+                                sourceFile = tempFile,
+                                mimeType = mimeType,
+                            )
+                        } finally {
+                            tempFile.delete()
+                        }
+                    }
+                }
+                result.onSuccess { updated ->
+                    activeProductionPlan = updated
+                    latestContinuityReport = null
+                    Toast.makeText(context, "Bound user artwork to cel '$celId'.", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Could not bind image to cel.", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -414,6 +467,7 @@ private fun MainAppScreen() {
 
                         activeProductionPlan?.let { plan ->
                             val summary = remember(plan) { AnimationProductionPlanJsonParser.summarize(plan) }
+                            val pendingCels = remember(plan) { ProductionPlanArtworkMaterializer.pendingArtworkBriefs(plan) }
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("Production Plan: ${plan.name}", style = MaterialTheme.typography.titleSmall)
@@ -431,6 +485,39 @@ private fun MainAppScreen() {
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        TimingCadence.values().forEach { cadence ->
+                                            FilterChip(
+                                                selected = selectedCadence == cadence,
+                                                onClick = { selectedCadence = cadence },
+                                                label = { Text(cadence.name.replace('_', ' ')) },
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isRunningNativePipeline && !isImportingPlanToStudio,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            runCatching {
+                                                AutomaticFrameScheduler.schedule(plan, cadence = selectedCadence)
+                                            }.onSuccess { scheduled ->
+                                                activeProductionPlan = scheduled.updatedPlan
+                                                latestContinuityReport = null
+                                                Toast.makeText(
+                                                    context,
+                                                    "Scheduled ${scheduled.generatedCels.size} new cel(s) across ${scheduled.timelineSegments.size} native segment(s); ${scheduled.missingArtworkRequirements.size} cel(s) need artwork.",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Scheduling failed.", Toast.LENGTH_LONG).show()
+                                            }
+                                        },
+                                    ) {
+                                        Text("Schedule Frame-by-Frame Cels (${selectedCadence.name.replace('_', ' ')})")
+                                    }
                                     if (summary.warnings.isNotEmpty()) {
                                         Text(
                                             "Warnings (${summary.warnings.size}): ${summary.warnings.first().message}",
@@ -438,18 +525,115 @@ private fun MainAppScreen() {
                                             color = MaterialTheme.colorScheme.error
                                         )
                                     }
-                                    if (summary.pendingBriefCelCount > 0) {
+                                    if (pendingCels.isNotEmpty()) {
+                                        val nextCel = pendingCels.first()
                                         Text(
-                                            "${summary.pendingBriefCelCount} cel(s) still require user-imported or studio-drawn raster artwork before native import (AI image generation is disabled).",
+                                            "${pendingCels.size} cel(s) still require user-imported or studio-drawn raster artwork before native import (AI image generation is disabled). Next: ${nextCel.id} (f${nextCel.startFrame}..${nextCel.endFrameExclusive - 1}).",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Button(
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { pendingCelForPad = nextCel },
+                                            ) {
+                                                Text("Paint Next Cel")
+                                            }
+                                            OutlinedButton(
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    pendingCelIdForImageImport = nextCel.id
+                                                    celImagePicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+                                                },
+                                            ) {
+                                                Text("Import Cel Image")
+                                            }
+                                        }
                                     }
                                     if (!summary.nativeImportReady && summary.nativeImportBlockReason != null) {
                                         Text(
                                             "Native import blocked: ${summary.nativeImportBlockReason}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Button(
+                                        enabled = !isRunningNativePipeline && !isImportingPlanToStudio && summary.nativeImportReady,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            isRunningNativePipeline = true
+                                            scope.launch {
+                                                val result = runCatching {
+                                                    NativeAnimationPipelineRunner.run(
+                                                        context = context,
+                                                        plan = plan,
+                                                        scope = scope,
+                                                        cadence = selectedCadence,
+                                                    )
+                                                }
+                                                isRunningNativePipeline = false
+                                                result.onSuccess { runResult ->
+                                                    activeProductionPlan = runResult.schedule.updatedPlan
+                                                    latestContinuityReport = runResult.continuityReport
+                                                    if (runResult.blockedByMissingArtwork || runResult.importResult == null) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Pipeline paused: ${runResult.schedule.missingArtworkRequirements.size} cel(s) still need artwork.",
+                                                            Toast.LENGTH_LONG,
+                                                        ).show()
+                                                    } else {
+                                                        val report = runResult.continuityReport
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Native pipeline complete: ${runResult.importResult.importedCels} cels, Tech=${if (report?.automatedTechnicalChecksPassed == true) "PASS" else "FAIL"}, Visual=${if (report?.automatedVisualChecksPassed == true) "PASS" else "FAIL"}.",
+                                                            Toast.LENGTH_LONG,
+                                                        ).show()
+                                                        context.startActivity(
+                                                            Intent(context, com.donnclab.kinetiframe.MainActivity::class.java)
+                                                        )
+                                                    }
+                                                }.onFailure { error ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        error.message ?: "Native animation pipeline failed.",
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        if (isRunningNativePipeline) {
+                                            CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                            Text(" Running Native Pipeline & QA...")
+                                        } else {
+                                            Text("Run Native Pipeline, Continuity QA & Open Studio")
+                                        }
+                                    }
+                                    latestContinuityReport?.let { report ->
+                                        Text(
+                                            "QA (${report.analyzedFrames}f): Technical=${if (report.automatedTechnicalChecksPassed) "PASS" else "FAIL"} • Visual=${if (report.automatedVisualChecksPassed) "PASS" else "FAIL"} • Human Review=Pending • CMF Phone 1=Pending (${report.issues.size} issues)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    pendingCelForPad?.let { celToPaint ->
+                                        NativeRasterPadDialog(
+                                            plan = plan,
+                                            cel = celToPaint,
+                                            onDismiss = { pendingCelForPad = null },
+                                            onSaved = { updatedPlan ->
+                                                activeProductionPlan = updatedPlan
+                                                latestContinuityReport = null
+                                                pendingCelForPad = null
+                                                Toast.makeText(
+                                                    context,
+                                                    "Saved painted raster cel '${celToPaint.id}'.",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            },
                                         )
                                     }
                                     OutlinedButton(
