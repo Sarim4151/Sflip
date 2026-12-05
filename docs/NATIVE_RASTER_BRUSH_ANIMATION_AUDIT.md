@@ -151,6 +151,8 @@ The pad's provisional live preview is a simplified path preview; the committed s
 
 **VERIFIED —** `AnimationActionPlanner` parses written action briefs into action beats, pose descriptions and key-pose plans. `AutomaticFrameScheduler` creates `ScheduledFrameSlot` entries with roles such as KEY_POSE, BREAKDOWN, IN_BETWEEN, SECONDARY_MOTION and HOLD. It supports ONES/TWOS/THREES/EASE_IN_OUT timing cadences, held exposure coalescing and native timeline segmentation at the 1,000-frame limit.
 
+**VERIFIED —** Commit `f241a5f1103c75a076d5472472756d3155eab58a` adds `HumanPoseLandmarkGenerator` for the current human-action archetypes and attaches normalized semantic landmarks to each planned key pose. These landmarks are construction guides only: they do not render brush strokes, create artwork, infer character identity from model sheets, or replace a new drawing when anatomy/silhouette changes.
+
 ### Missing-artwork contract
 
 **VERIFIED —** When a scheduled drawing has no bound `artworkAssetId`, the scheduler reports a `MissingArtworkRequirement` with cel/layer/frame/subject/role/brief. It does not silently create artwork or replace missing drawings with geometric placeholders. The native importer rejects cels without artwork assets.

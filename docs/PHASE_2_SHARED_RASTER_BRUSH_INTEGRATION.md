@@ -2,7 +2,7 @@
 
 **Repository:** `Sarim4151/Sflip`  
 **Branch:** `main`  
-**Latest verified baseline:** `5340c5cf067ec022262fa907bc1d3c2d011595c3`  
+**Latest verified baseline:** `f241a5f1103c75a076d5472472756d3155eab58a`  
 **Scope:** Establish one deterministic command-execution contract for the existing Sflip bitmap-dab raster engine. This is a foundation for automatic virtual-brush operations, not proof that KinetiFrame's main editor has been integrated.
 
 ## Implemented
@@ -64,3 +64,21 @@ Do not write directly to a live main-studio cache from a detached overlay, use r
 - Automatic virtual-brush controller: **not implemented**.
 - KinetiFrame main-studio renderer unification: **not implemented; dependency boundary documented and reconfirmed**.
 - Automatic human-style frame drawing: **not implemented / not verified**.
+
+
+## Phase 2B — Human pose-guide foundation (2026-12-06)
+
+- Commit: `f241a5f1103c75a076d5472472756d3155eab58a`.
+- `HumanPoseLandmarkGenerator` creates normalized semantic pose landmarks for walk, run, kneel, examine/react, reach/touch, turn, jump/land and custom acting beats.
+- `AnimationActionPlanner` attaches those guides to `PlannedPoseBeat` and persists them into `AnimationKeyPosePlan.jointTransforms`.
+- Tests cover finite normalized coordinates, reach progression, walk/run distinction, and action-planner propagation across key poses.
+- Explicit limitation: this is pose-planning data only. It does **not** rasterize character drawings, preserve a character's visual identity by itself, or prove human-style animation quality. Automatic brush operations, frame materialization, and main-editor renderer unification remain outstanding.
+
+### CI verification — run #332
+
+- Workflow run: [Build Sflip APK #332](https://github.com/Sarim4151/Sflip/actions/runs/47561487311)
+- Run ID: `47561487311`; commit: `f241a5f1103c75a076d5472472756d3155eab58a`.
+- Conclusion: **success**; all 17 reported job steps completed successfully, including test/build and both artifact uploads.
+- Downloaded test-report ZIP: 665 entries; archive integrity passed; 302 XML reports parsed; 1,211 tests; 0 failures, 0 errors, 0 skipped; no malformed XML.
+- Downloaded debug APK artifact ZIP: one `app-debug.apk`; outer ZIP integrity passed; inner APK archive contained 1,153 entries and passed integrity.
+- CI evidence only; no CMF Phone 1 runtime validation is claimed.

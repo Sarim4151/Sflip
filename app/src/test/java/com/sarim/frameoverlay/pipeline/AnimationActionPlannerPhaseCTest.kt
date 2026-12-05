@@ -93,6 +93,13 @@ class AnimationActionPlannerPhaseCTest {
         val actionNames = result.plan.actions.map { it.actionName }
         assertEquals(listOf("walk_cycle", "kneel_down", "examine_and_react", "reach_and_touch"), actionNames)
 
+        // Every planned key pose now carries a non-empty, action-specific drawing guide.
+        val plannedKeyPoses = result.plan.actions.flatMap { it.keyPoses }
+        assertTrue(plannedKeyPoses.isNotEmpty())
+        assertTrue(plannedKeyPoses.all { it.jointTransforms.size == 14 })
+        assertTrue("Different poses must carry distinct landmark geometry",
+            plannedKeyPoses.map { it.jointTransforms }.distinct().size > 4)
+
         // Walk cycle must expand into full Contact/Down/Passing/Up poses (not a static sliding image)
         val walkPoses = result.poseBeats.filter { it.poseDescription.contains("walk ") }
         assertEquals(8, walkPoses.size)
