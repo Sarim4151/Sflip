@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -171,6 +172,7 @@ internal fun NativeRasterPadDialog(
                 ) {
                     RasterBrushPresets.ALL.forEach { preset ->
                         FilterChip(
+                            modifier = Modifier.testTag("raster_pad_preset_${preset.id}"),
                             selected = selectedPreset.id == preset.id,
                             onClick = { selectedPreset = preset },
                             label = { Text(preset.name, style = MaterialTheme.typography.labelSmall) },
@@ -183,10 +185,11 @@ internal fun NativeRasterPadDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PAD_PALETTE.forEach { argb ->
+                    PAD_PALETTE.forEachIndexed { index, argb ->
                         val isSelected = selectedColor == argb && !selectedPreset.isEraser
                         Box(
                             modifier = Modifier
+                                .testTag("raster_pad_color_$index")
                                 .size(24.dp)
                                 .clip(CircleShape)
                                 .background(Color(argb))
@@ -208,11 +211,13 @@ internal fun NativeRasterPadDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     FilterChip(
+                        modifier = Modifier.testTag("raster_pad_alpha_lock"),
                         selected = alphaLock,
                         onClick = { alphaLock = !alphaLock },
                         label = { Text("Alpha Lock", style = MaterialTheme.typography.labelSmall) },
                     )
                     OutlinedButton(
+                        modifier = Modifier.testTag("raster_pad_undo"),
                         enabled = undoHistory.canUndo && !isSaving,
                         onClick = {
                             scope.launch {
@@ -225,6 +230,7 @@ internal fun NativeRasterPadDialog(
                         },
                     ) { Text("Undo") }
                     OutlinedButton(
+                        modifier = Modifier.testTag("raster_pad_redo"),
                         enabled = undoHistory.canRedo && !isSaving,
                         onClick = {
                             scope.launch {
@@ -242,6 +248,7 @@ internal fun NativeRasterPadDialog(
                 val aspect = (stageW.toFloat() / stageH.toFloat()).coerceIn(0.6f, 2.0f)
                 Box(
                     modifier = Modifier
+                        .testTag("raster_pad_canvas")
                         .fillMaxWidth()
                         .aspectRatio(aspect)
                         .background(Color.White)
@@ -341,6 +348,7 @@ internal fun NativeRasterPadDialog(
         },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("raster_pad_save"),
                 enabled = !isSaving,
                 onClick = {
                     isSaving = true
@@ -361,7 +369,7 @@ internal fun NativeRasterPadDialog(
             ) { Text(if (isSaving) "Saving..." else "Save Cel to Plan") }
         },
         dismissButton = {
-            TextButton(enabled = !isSaving, onClick = onDismiss) { Text("Cancel") }
+            TextButton(modifier = Modifier.testTag("raster_pad_cancel"), enabled = !isSaving, onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
