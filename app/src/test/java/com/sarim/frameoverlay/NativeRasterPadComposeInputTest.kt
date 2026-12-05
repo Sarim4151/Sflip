@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,6 +68,9 @@ class NativeRasterPadComposeInputTest {
         tempDirs += dir
         return FrameCacheManager(dir, scope = testScope, maxRamBytes = 24 * 1024 * 1024)
     }
+
+    private fun FrameCacheManager.readFrame(layerId: String, frameIndex: Int): Bitmap =
+        runBlocking { getFrame(layerId, frameIndex)!! }
 
     private fun samplePlan(
         stageW: Int = 200,
@@ -247,7 +251,7 @@ class NativeRasterPadComposeInputTest {
         }
         waitForVersion({ version }, 1)
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
         val crimson = Color.rgb(218, 68, 83)
         assertTrue("Expected crimson pixels near start", hasPixelNear(bmp, 40, 100, 10, crimson))
         assertTrue("Expected crimson pixels near middle", hasPixelNear(bmp, 100, 100, 10, crimson))
@@ -285,7 +289,7 @@ class NativeRasterPadComposeInputTest {
         }
         waitForVersion({ version }, 1)
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
         val startX = (240 * 0.18f).toInt()
         val endX = (240 * 0.82f).toInt()
         var maxGap = 0
@@ -336,7 +340,7 @@ class NativeRasterPadComposeInputTest {
         assertEquals(
             "Cel bitmap should remain empty before ACTION_UP",
             0,
-            countNonTransparentPixels(cache.getFrame(cel.layerId, cel.startFrame)!!),
+            countNonTransparentPixels(cache.readFrame(cel.layerId, cel.startFrame)),
         )
 
         composeRule.onNodeWithTag("raster_pad_canvas").performTouchInput { up() }
@@ -345,7 +349,7 @@ class NativeRasterPadComposeInputTest {
         assertTrue("canvasVersion must increment after ACTION_UP", version >= 1)
         assertTrue(
             "Cel bitmap must contain painted pixels after ACTION_UP",
-            countNonTransparentPixels(cache.getFrame(cel.layerId, cel.startFrame)!!) > 30,
+            countNonTransparentPixels(cache.readFrame(cel.layerId, cel.startFrame)) > 30,
         )
     }
 
@@ -378,7 +382,7 @@ class NativeRasterPadComposeInputTest {
 
         assertEquals(0, version)
         assertFalse(undo.canUndo)
-        assertEquals(0, countNonTransparentPixels(cache.getFrame(cel.layerId, cel.startFrame)!!))
+        assertEquals(0, countNonTransparentPixels(cache.readFrame(cel.layerId, cel.startFrame)))
 
         // Following stroke must land cleanly without leftover cancelled points
         composeRule.onNodeWithTag("raster_pad_canvas").performTouchInput {
@@ -388,7 +392,7 @@ class NativeRasterPadComposeInputTest {
         }
         waitForVersion({ version }, 1)
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
         assertTrue(undo.canUndo)
         assertEquals(1, undo.undoCount)
         assertTrue("Follow-up stroke at y=75% should be painted", hasPixelNear(bmp, 80, 120, 10))
@@ -426,7 +430,7 @@ class NativeRasterPadComposeInputTest {
         }
         waitForVersion({ version }, strokeCount)
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
         assertEquals(strokeCount, undo.undoCount)
         for (i in 0 until strokeCount) {
             val expectedY = (220 * (0.08f + (i.toFloat() / (strokeCount - 1)) * 0.84f)).toInt()
@@ -465,7 +469,7 @@ class NativeRasterPadComposeInputTest {
         waitForVersion({ version }, 1)
         val elapsedMs = System.currentTimeMillis() - startedMs
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
         assertTrue("520-sample stroke took too long (${elapsedMs}ms)", elapsedMs < 15_000L)
         assertTrue("Start of diagonal should have ink", hasPixelNear(bmp, 32, 32, 12))
         assertTrue("Center of diagonal should have ink", hasPixelNear(bmp, 160, 160, 12))
@@ -498,7 +502,7 @@ class NativeRasterPadComposeInputTest {
             }
             waitForVersion({ version }, 1)
 
-            val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+            val bmp = cache.readFrame(cel.layerId, cel.startFrame)
             assertEquals(64, bmp.width)
             assertEquals(64, bmp.height)
             assertTrue("64x64 start (16,16) should have ink", hasPixelNear(bmp, 16, 16, 6))
@@ -531,7 +535,7 @@ class NativeRasterPadComposeInputTest {
         }
         waitForVersion({ version }, 1)
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
         assertEquals(1080, bmp.width)
         assertEquals(1920, bmp.height)
         assertTrue("1080x1920 start (270,480) should have ink", hasPixelNear(bmp, 270, 480, 24))
@@ -574,7 +578,7 @@ class NativeRasterPadComposeInputTest {
         dispatchMotionStrokeToDialog(MotionEvent.TOOL_TYPE_FINGER, 1.0f, Offset(0.2f, 0.85f), Offset(0.8f, 0.85f))
         waitForVersion({ version }, 4)
 
-        val bmp = cache.getFrame(cel.layerId, cel.startFrame)!!
+        val bmp = cache.readFrame(cel.layerId, cel.startFrame)
 
         fun measureVerticalInkSpan(centerY: Int): Int {
             var count = 0
@@ -621,7 +625,7 @@ class NativeRasterPadComposeInputTest {
         }
         composeRule.waitForIdle()
 
-        val hashBefore = bitmapSha256(cache.getFrame(cel.layerId, cel.startFrame)!!)
+        val hashBefore = bitmapSha256(cache.readFrame(cel.layerId, cel.startFrame))
 
         composeRule.onNodeWithTag("raster_pad_canvas").performTouchInput {
             down(Offset(width * 0.2f, height * 0.5f))
@@ -629,17 +633,17 @@ class NativeRasterPadComposeInputTest {
             up()
         }
         waitForVersion({ version }, 1)
-        val hashAfterDraw = bitmapSha256(cache.getFrame(cel.layerId, cel.startFrame)!!)
+        val hashAfterDraw = bitmapSha256(cache.readFrame(cel.layerId, cel.startFrame))
         assertNotEquals("Drawing must mutate cel pixels", hashBefore, hashAfterDraw)
 
         composeRule.onNodeWithTag("raster_pad_undo").performClick()
         waitForVersion({ version }, 2)
-        val hashAfterUndo = bitmapSha256(cache.getFrame(cel.layerId, cel.startFrame)!!)
+        val hashAfterUndo = bitmapSha256(cache.readFrame(cel.layerId, cel.startFrame))
         assertEquals("Undo must restore exact pre-stroke pixels", hashBefore, hashAfterUndo)
 
         composeRule.onNodeWithTag("raster_pad_redo").performClick()
         waitForVersion({ version }, 3)
-        val hashAfterRedo = bitmapSha256(cache.getFrame(cel.layerId, cel.startFrame)!!)
+        val hashAfterRedo = bitmapSha256(cache.readFrame(cel.layerId, cel.startFrame))
         assertEquals("Redo must restore exact post-stroke pixels", hashAfterDraw, hashAfterRedo)
     }
 
@@ -668,7 +672,7 @@ class NativeRasterPadComposeInputTest {
             up()
         }
         waitForVersion({ version }, 1)
-        val paintedHash = bitmapSha256(cache.getFrame(cel.layerId, cel.startFrame)!!)
+        val paintedHash = bitmapSha256(cache.readFrame(cel.layerId, cel.startFrame))
 
         composeRule.onNodeWithTag("raster_pad_save").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { savedPlan != null }
@@ -703,8 +707,8 @@ class NativeRasterPadComposeInputTest {
         }
         cache.putFrame("layer-b", 0, otherLayerBmp)
         cache.putFrame("layer-a", 1, otherFrameBmp)
-        val otherLayerHashBefore = bitmapSha256(cache.getFrame("layer-b", 0)!!)
-        val otherFrameHashBefore = bitmapSha256(cache.getFrame("layer-a", 1)!!)
+        val otherLayerHashBefore = bitmapSha256(cache.readFrame("layer-b", 0))
+        val otherFrameHashBefore = bitmapSha256(cache.readFrame("layer-a", 1))
 
         composeRule.setContent {
             NativeRasterPadDialog(
@@ -724,8 +728,8 @@ class NativeRasterPadComposeInputTest {
         }
         waitForVersion({ version }, 1)
 
-        assertTrue(countNonTransparentPixels(cache.getFrame("layer-a", 0)!!) > 30)
-        assertEquals(otherLayerHashBefore, bitmapSha256(cache.getFrame("layer-b", 0)!!))
-        assertEquals(otherFrameHashBefore, bitmapSha256(cache.getFrame("layer-a", 1)!!))
+        assertTrue(countNonTransparentPixels(cache.readFrame("layer-a", 0)) > 30)
+        assertEquals(otherLayerHashBefore, bitmapSha256(cache.readFrame("layer-b", 0)))
+        assertEquals(otherFrameHashBefore, bitmapSha256(cache.readFrame("layer-a", 1)))
     }
 }
