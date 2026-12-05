@@ -165,7 +165,7 @@ internal fun NativeRasterPadDialog(
     val frameCache = remember(padCacheDir, frameCacheOverride) {
         frameCacheOverride ?: FrameCacheManager(padCacheDir, scope = scope, maxRamBytes = 12 * 1024 * 1024)
     }
-    val engine = remember { RasterDabBrushEngine() }
+    val commandExecutor = remember { RasterBrushCommandExecutor() }
     val undoHistory = remember(undoHistoryOverride) {
         undoHistoryOverride ?: RasterUndoHistory(maxBytes = 12L * 1024 * 1024, maxEntries = 32)
     }
@@ -192,7 +192,7 @@ internal fun NativeRasterPadDialog(
     DisposableEffect(plan.id, cel.id, cel.assetId) {
         frameCache.putFrame(cel.layerId, cel.startFrame, displayBitmap.copy(Bitmap.Config.ARGB_8888, true))
         onDispose {
-            engine.release()
+            commandExecutor.release()
             if (undoHistoryOverride == null) {
                 undoHistory.clear()
             }
@@ -337,25 +337,30 @@ internal fun NativeRasterPadDialog(
                                     val lock = alphaLock
                                     scope.launch {
                                         celMutex.withLock {
-                                            engine.renderStrokeToCel(
+                                            val receipt = commandExecutor.execute(
                                                 frameCache = frameCache,
-                                                layerId = cel.layerId,
-                                                frameIndex = cel.startFrame,
-                                                stageWidth = stageW,
-                                                stageHeight = stageH,
-                                                input = RasterStrokeInput(
-                                                    points = strokePoints,
-                                                    isStylus = isStylus,
-                                                    color = color,
-                                                    preset = preset,
+                                                command = RasterBrushCommand(
+                                                    commandId = "manual-${plan.id}-${cel.id}-${strokePoints.first().timestamp}-${strokePoints.last().timestamp}",
+                                                    layerId = cel.layerId,
+                                                    frameIndex = cel.startFrame,
+                                                    stageWidth = stageW,
+                                                    stageHeight = stageH,
+                                                    input = RasterStrokeInput(
+                                                        points = strokePoints,
+                                                        isStylus = isStylus,
+                                                        color = color,
+                                                        preset = preset,
+                                                    ),
+                                                    alphaLock = lock,
                                                 ),
-                                                alphaLock = lock,
                                                 undoHistory = undoHistory,
                                             )
-                                            frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
-                                                displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
-                                                canvasVersion++
-                                                onCanvasVersionChanged?.invoke(canvasVersion)
+                                            if (receipt.pixelsChanged) {
+                                                frameCache.getFrame(cel.layerId, cel.startFrame)?.let { updated ->
+                                                    displayBitmap = updated.copy(Bitmap.Config.ARGB_8888, true)
+                                                    canvasVersion++
+                                                    onCanvasVersionChanged?.invoke(canvasVersion)
+                                                }
                                             }
                                         }
                                     }
