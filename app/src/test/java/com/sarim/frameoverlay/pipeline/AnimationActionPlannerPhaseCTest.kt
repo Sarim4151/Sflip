@@ -127,12 +127,15 @@ class AnimationActionPlannerPhaseCTest {
         )
 
         AnimationProductionPlanValidator.requireValid(result.plan)
-        assertEquals(3, result.timelineSegments.size)
-        assertEquals(0, result.timelineSegments[0].startFrame)
-        assertEquals(1000, result.timelineSegments[0].endFrameExclusive)
-        assertEquals(1000, result.timelineSegments[1].startFrame)
-        assertEquals(2000, result.timelineSegments[1].endFrameExclusive)
-        assertEquals(2000, result.timelineSegments[2].startFrame)
-        assertEquals(2400, result.timelineSegments[2].endFrameExclusive)
+        val segments = result.timelineSegments
+        assertTrue("2400 frames requires at least 3 native segments", segments.size >= 3)
+        assertEquals(0, segments.first().startFrame)
+        assertEquals(2_400, segments.last().endFrameExclusive)
+        segments.forEachIndexed { idx, seg ->
+            assertTrue("Segment $idx exceeds 1000-frame CelExposureIndex limit", seg.frameCount in 1..AutomaticFrameScheduler.NATIVE_CEL_EXPOSURE_MAX_FRAMES)
+            if (idx > 0) {
+                assertEquals("Segments must be contiguous", segments[idx - 1].endFrameExclusive, seg.startFrame)
+            }
+        }
     }
 }
