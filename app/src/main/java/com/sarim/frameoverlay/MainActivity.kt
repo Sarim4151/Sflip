@@ -613,7 +613,7 @@ private fun MainAppScreen() {
                                         val builtInPlan = RedBallBouncePlanFactory.createIfSupported(
                                             script = sourceScript,
                                             fps = fps,
-                                            stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.width, selectedStage.height),
+                                            stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
                                             defaultDurationSec = defaultDurationSec,
                                         )
                                         val semanticPlan = if (builtInPlan != null) {
@@ -634,7 +634,7 @@ private fun MainAppScreen() {
                                                 LocalScriptBrain.interpret(
                                                     script = sourceScript,
                                                     fps = fps,
-                                                    stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.width, selectedStage.height),
+                                                    stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
                                                     defaultDurationSec = defaultDurationSec,
                                                 )
                                             } finally {
