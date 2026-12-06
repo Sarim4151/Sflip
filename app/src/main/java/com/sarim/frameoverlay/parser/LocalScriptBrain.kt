@@ -7,18 +7,145 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import com.sarim.frameoverlay.model.AnimationAssetOrigin
 import com.sarim.frameoverlay.model.AnimationMethod
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+
+/**
+ * Small adapter boundary so inference completion, timeout and cancellation can be tested
+ * without loading a native model in JVM unit tests.
+ */
+private const val LOCAL_SCRIPT_MAX_INFERENCE_OUTPUT_TOKENS = 16_384
+
+internal interface LocalScriptInferenceCallback {
+    fun onChunk(text: String)
+    fun onComplete()
+    fun onFailure(error: Throwable)
+}
+
+internal interface LocalScriptInferenceSession {
+    fun send(prompt: String, callback: LocalScriptInferenceCallback)
+    fun cancel()
+}
+
+/**
+ * Collects callback-based LiteRT-LM output. Cancellation explicitly stops native inference and
+ * waits briefly for its terminal callback before the caller can close the conversation.
+ */
+internal suspend fun collectLocalScriptResponse(
+    session: LocalScriptInferenceSession,
+    prompt: String,
+    timeoutMs: Long = 300_000L,
+    cancelSettleMs: Long = 10_000L,
+    maxResponseChars: Int = 250_000,
+): String {
+    require(timeoutMs > 0L && cancelSettleMs > 0L)
+    require(maxResponseChars > 0)
+    val terminal = CompletableDeferred<Unit>()
+    val response = StringBuilder()
+    val failure = AtomicReference<Throwable?>(null)
+
+    try {
+        session.send(prompt, object : LocalScriptInferenceCallback {
+            override fun onChunk(text: String) {
+                val accepted = synchronized(response) {
+                    if (response.length + text.length > maxResponseChars) {
+                        false
+                    } else {
+                        response.append(text)
+                        true
+                    }
+                }
+                if (!accepted) {
+                    failure.compareAndSet(
+                        null,
+                        IllegalStateException("The local model produced an oversized response. Shorten the script and try again."),
+                    )
+                    runCatching { session.cancel() }
+                }
+            }
+
+            override fun onComplete() {
+                terminal.complete(Unit)
+            }
+
+            override fun onFailure(error: Throwable) {
+                failure.compareAndSet(null, error)
+                terminal.complete(Unit)
+            }
+        })
+        withTimeout(timeoutMs) { terminal.await() }
+    } catch (timeout: TimeoutCancellationException) {
+        withContext(NonCancellable) {
+            runCatching { session.cancel() }
+            withTimeoutOrNull(cancelSettleMs) { terminal.await() }
+        }
+        throw IllegalStateException(
+            "Local model inference timed out after ${timeoutMs / 1000} seconds. The inference was cancelled; try a shorter script or check the model compatibility.",
+            timeout,
+        )
+    } catch (cancelled: CancellationException) {
+        withContext(NonCancellable) {
+            runCatching { session.cancel() }
+            withTimeoutOrNull(cancelSettleMs) { terminal.await() }
+        }
+        throw cancelled
+    }
+
+    failure.get()?.let { throw it }
+    return synchronized(response) { response.toString() }
+}
+
+private class LiteRtConversationSession(
+    private val conversation: Conversation,
+) : LocalScriptInferenceSession {
+    override fun send(prompt: String, callback: LocalScriptInferenceCallback) {
+        conversation.sendMessageAsync(
+            prompt,
+            object : MessageCallback {
+                override fun onMessage(message: Message) {
+                    callback.onChunk(message.toString())
+                }
+
+                override fun onDone() {
+                    callback.onComplete()
+                }
+
+                override fun onError(throwable: Throwable) {
+                    callback.onFailure(throwable)
+                }
+            },
+            maxOutputToken = LOCAL_SCRIPT_MAX_INFERENCE_OUTPUT_TOKENS,
+        )
+    }
+
+    override fun cancel() {
+        if (conversation.isAlive) {
+            // LiteRT-LM documents a cancelled conversation as non-reusable. The caller releases
+            // it after this callback stream settles, then creates a fresh conversation next time.
+            conversation.cancelProcess()
+        }
+    }
+}
 
 /**
  * Text-only, on-device script interpretation. The model produces semantic intent;
@@ -58,9 +185,11 @@ object LocalScriptBrain {
                     cacheDir = context.cacheDir.absolutePath,
                 ),
             )
-            // Initialize off the UI thread. A failed initialization must not be closed.
-            candidate.initialize()
+            // Initialization is a blocking native call. Run it off the UI thread, but do not
+            // pretend coroutine timeout can safely interrupt JNI initialization.
             try {
+                candidate.initialize()
+                currentCoroutineContext().ensureActive()
                 val nextConversation = candidate.createConversation(
                     ConversationConfig(systemInstruction = Contents.of(SYSTEM_INSTRUCTION)),
                 )
@@ -68,10 +197,29 @@ object LocalScriptBrain {
                 conversation = nextConversation
                 loadedPath = path
             } catch (error: Throwable) {
-                candidate.close()
+                if (candidate.isInitialized()) {
+                    runCatching { candidate.close() }
+                }
                 throw error
             }
             "On-device script brain loaded."
+        }
+    }
+
+    suspend fun testLoadedModel(): String = withContext(dispatcher) {
+        mutex.withLock {
+            val activeConversation = conversation
+                ?: error("Load a local .litertlm model before testing it.")
+            val response = collectLocalScriptResponse(
+                session = LiteRtConversationSession(activeConversation),
+                prompt = "Reply with exactly the single word READY. Do not explain.",
+                timeoutMs = MODEL_TEST_TIMEOUT_MS,
+                maxResponseChars = MODEL_TEST_MAX_RESPONSE_CHARS,
+            ).trim()
+            require(response.contains("READY", ignoreCase = true)) {
+                "The model initialized, but its test response was unexpected: ${response.take(120)}"
+            }
+            "Local model test passed. The model initialized and returned a response."
         }
     }
 
@@ -90,16 +238,14 @@ object LocalScriptBrain {
             require(defaultDurationSec in 0.25f..30f) { "Default scene duration is outside the supported range." }
             val activeConversation = conversation
                 ?: error("Load a local .litertlm script model before drawing from a script.")
-            val response = StringBuilder()
-            activeConversation.sendMessageAsync(
-                buildPlanningPrompt(script, fps, stage, defaultDurationSec),
-            ).collect { chunk ->
-                response.append(chunk.toString())
-                require(response.length <= MAX_RESPONSE_CHARS) {
-                    "The local model produced an oversized plan. Reduce the script length and try again."
-                }
-            }
-            val plan = AnimationProductionPlanJsonParser.parse(extractJsonObject(response.toString()))
+            val response = collectLocalScriptResponse(
+                session = LiteRtConversationSession(activeConversation),
+                prompt = buildPlanningPrompt(script, fps, stage, defaultDurationSec),
+                timeoutMs = INFERENCE_TIMEOUT_MS,
+                maxResponseChars = MAX_RESPONSE_CHARS,
+            )
+            currentCoroutineContext().ensureActive()
+            val plan = AnimationProductionPlanJsonParser.parse(extractJsonObject(response))
             validateModelPlan(plan, fps, stage)
             plan
         }
@@ -217,28 +363,18 @@ object LocalScriptBrain {
         - Every subject and action must use FRAME_BY_FRAME.
         - Do not create dialogue audio, narration, voice-over, music or sound effects.
 
-        JSON shape:
-        {
-          "schemaVersion":1,"id":"local_script_plan","name":"Script Animation","fps":$fps,
-          "stage":{"widthPx":${stage.widthPx},"heightPx":${stage.heightPx}},
-          "totalFrames":1,"styleProfile":"...",
-          "scenes":[{"id":"scene_1","title":"...","startFrame":0,"endFrameExclusive":1,"subjectIds":["subject_1"]}],
-          "shots":[{"id":"shot_1","sceneId":"scene_1","startFrame":0,"endFrameExclusive":1,
-                    "description":"...","cameraIntent":"..."}],
-          "subjects":[{"id":"subject_1","name":"...","kind":"...","species":"...",
-                       "visualIdentity":"...","animationMethod":"FRAME_BY_FRAME",
-                       "continuityLocks":["..."],"drawingOrder":0,"layerRole":"SUBJECT",
-                       "drawingBlueprint":{"anchorX":0.5,"anchorY":0.7,"scaleX":0.3,"scaleY":0.5,
-                         "joints":[{"id":"root","parentId":null,"bindX":0.5,"bindY":0.5}],
-                         "parts":[{"id":"body","jointId":"root","points":[{"x":0.3,"y":0.3},{"x":0.7,"y":0.3},{"x":0.75,"y":0.7},{"x":0.25,"y":0.7}],"closed":true,"strokeRole":"OUTLINE","fillRole":"FABRIC","fillSeed":{"x":0.5,"y":0.5},"depthOrder":0}]}}],
-          "assets":[],"layers":[],"cels":[],
-          "actions":[{"id":"action_1","sceneId":"scene_1","shotId":"shot_1",
-                      "subjectId":"subject_1","startFrame":0,"endFrameExclusive":1,
-                      "actionName":"...","motionIntent":"...","method":"FRAME_BY_FRAME",
-                      "keyPoses":[{"frameIndex":0,"description":"...","expression":"...",
-                                   "jointTransforms":{}}]}],
-          "audioClips":[]
-        }
+        Output contract (follow the required fields above; do not copy a minimal example):
+        - Return one JSON object with schemaVersion, id, name, fps, stage, totalFrames,
+          scenes, shots, subjects, assets, layers, cels, actions and audioClips.
+        - Each scene must reference all visible subjects, including a BACKGROUND environment subject.
+        - Every subject must include a complete drawingBlueprint with exactly one root joint
+          (id "root", parentId null), and valid drawable parts.
+        - Every action must contain at least two keyPoses; every key pose must include
+          jointTransforms.root with x, y, rotationDegrees, scaleX and scaleY.
+        - Use empty arrays for assets, layers, cels and audioClips. Do not invent image files,
+          raster cels, external assets or audio.
+        - Ensure all IDs and references are consistent and every frame range is valid.
+        - Set totalFrames to cover the complete scene/action ranges; endFrameExclusive is exclusive.
 
         Ranges are half-open: startFrame included, endFrameExclusive excluded.
         IDs must be unique. All scene/shot/subject references must exist.
@@ -284,6 +420,9 @@ object LocalScriptBrain {
     private const val MAX_SCRIPT_CHARS = 30_000
     private const val MAX_RESPONSE_CHARS = 250_000
     private const val MAX_TOTAL_FRAMES = 10_000
+    private const val INFERENCE_TIMEOUT_MS = 300_000L
+    private const val MODEL_TEST_TIMEOUT_MS = 90_000L
+    private const val MODEL_TEST_MAX_RESPONSE_CHARS = 2_000
 
     private const val SYSTEM_INSTRUCTION = """
         You are Sflip's private on-device animation script interpreter.
