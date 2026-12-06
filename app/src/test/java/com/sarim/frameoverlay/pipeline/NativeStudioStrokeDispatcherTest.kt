@@ -18,7 +18,7 @@ import com.donnclab.kinetiframe.studio.StudioIntent
 import com.donnclab.kinetiframe.studio.StudioState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -65,7 +65,7 @@ class NativeStudioStrokeDispatcherTest {
 
     @Test
     fun nativeStrokeUsesEditorHistoryAndPersistsPixelsAcrossUndoRedoAndReopen() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val directory = temporary.newFolder("native-stroke-session")
         val editorStore = ViewModelStore()
