@@ -98,6 +98,7 @@ object AnimationProductionPlanJsonParser {
                 rigDefinitionAssetId = obj.optNullableString("rigDefinitionAssetId"),
                 approvedModelSheetAssetIds = parseStringArray(obj.optJSONArray("approvedModelSheetAssetIds")),
                 continuityLocks = parseStringArray(obj.optJSONArray("continuityLocks")),
+                sceneIds = parseStringArray(obj.optJSONArray("sceneIds")),
             )
         }
         val assets = parseArray(root.optJSONArray("assets")) { obj ->
@@ -249,6 +250,7 @@ object AnimationProductionPlanJsonParser {
                         .put("rigDefinitionAssetId", it.rigDefinitionAssetId ?: JSONObject.NULL)
                         .put("approvedModelSheetAssetIds", JSONArray(it.approvedModelSheetAssetIds))
                         .put("continuityLocks", JSONArray(it.continuityLocks))
+                        .put("sceneIds", JSONArray(it.sceneIds))
                 )
             }
         })
