@@ -66,7 +66,7 @@ object SflipDiagnostics {
         details.forEach { (key, value) ->
             val sensitive = listOf("password", "secret", "token", "apikey", "api_key", "authorization")
                 .any { key.replace("-", "").lowercase().contains(it) }
-            safeDetails.put(key, if (sensitive) "[REDACTED]" else safeValue(value))
+            safeDetails.put(key, if (sensitive) "[REDACTED]" else if (key == "rawResponse" && value is String) value.take(MAX_MODEL_OUTPUT_CHARS) else safeValue(value))
         }
         record.put("details", safeDetails)
         if (error != null) {
