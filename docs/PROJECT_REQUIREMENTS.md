@@ -2,6 +2,8 @@
 
 Last consolidated: 2 December 2026. Repository: [Sarim4151/Sflip](https://github.com/Sarim4151/Sflip), `main`. Target: CMF Phone 1, Android, 6 GB RAM; phone-only workflow. See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for live status and [REFERENCES.md](REFERENCES.md) for sources.
 
+> **Authoritative direction (2026-12-06):** Sflip must autonomously understand an animation script and create original 2D artwork by native drawing, frame by frame. It constructs characters/environments, plans staging and timing, authors editable strokes/paths/fills and cel content for every frame, checks continuity and corrects errors, then produces playable animation. AI image-generation services are prohibited for production artwork: keep Gemini/OpenAI/OpenRouter image-generation endpoints disabled; never send prompts, references or user material to them. The native drawing engine must author the artwork through algorithms, geometry, character construction, procedural drawing and KinetiFrame drawing/session APIs. This overrides older requirements that imply user-supplied artwork is mandatory or that Sflip cannot create a complete animation from a script and blank project. FlipaClip automation is not a production route; native KinetiFrame studio is the only animation automation route.
+
 ## Product identity
 Sflip is an Android-first, local-first **2D animation studio**, not a motion-graphics studio, video-template maker or generic explainer graphics tool.
 
@@ -20,26 +22,16 @@ Not primary scope: kinetic typography, title cards, infographic animation, gener
 
 ## Architecture and director
 - **KinetiFrame** is the embedded native Android editor and primary drawing/playback/export workspace.
-- **Sflip AI/script workspace** parses scripts, routes providers and creates animation-ready scene/shot/action/timing plans that become editable project data.
+- **Sflip Script-to-Drawing workspace** parses scripts and creates animation-ready scene/shot/action/timing plans, original character/environment construction and native drawing commands that become editable project data. Text-only AI assistance may be used for script understanding, but image-generation endpoints are prohibited.
 - **Asset Bank** stores characters, stamps, props, images, audio and references with provenance/license metadata.
-- **FlipaClip companion** is optional automation; Sflip remains usable without it.
+- **FlipaClip automation** is not part of the production architecture; all automated drawing occurs in Sflip's native KinetiFrame editor.
 - Avoid multiple full editors without a measured feature gap. Lottie and GSAP are reference technologies, not replacements for native frame-by-frame drawing.
 - Director workflow: understand genre/topic/script; identify characters/objects/environments/props; create model sheets/character bibles/style guides; break work into scenes/shots/actions/poses/timing; plan layers/cels/background reuse/camera; obtain references/assets with provenance; create actual artwork; validate continuity/audio/export.
 - Long-form 10–15 minute work must be resumable in scene/shot checkpoints (roughly five-minute segments where useful), then assembled without losing script, character, background-music and sound-effect timing continuity.
 
-## FlipaClip automation
-User has FlipaClip Premium; do not impose the free three-layer limit.
-- Discover live UI state after transitions. Use fresh (≤2 seconds), non-truncated FlipaClip-only snapshots and unique enabled ACTION_CLICK targets. Reject stale, ambiguous, foreign-package or duplicate controls.
-- OCR/icon detection may nominate controls but cannot authorize taps by itself.
-- Discover Studio/Classic dynamically. Layout button text is destination layout; verify after switching.
-- Distinguish layers, frames, cels, holds, groups, copy/paste and exposure stretching.
-- Brush, eraser, bucket, fill, color picker, brush presets, thickness, opacity, stabilizer, smudge/blur, lasso/transform, layers, timeline, multi-frame selection and audio need separate verified action contracts.
-- Parent panel rule: double-tap Brush/Bucket to open options; choose option; tap same parent again to close; verify closure. This is not More Tools.
-- Color picker: open semantically, select one unique verified swatch, verify selected state, close and verify baseline. No hard-coded coordinates or assumptions about hex entry.
-- Brush-painted interior coloring is preferred; bucket fill is opt-in fallback. Preserve linework.
-- Pixel-change checks prove only pixels changed, not semantic drawing accuracy. Add geometry/artwork quality gates.
-- Pause/resume/cancel safely and log outcomes. Fail closed when a custom control or gesture is not calibrated.
-- User screen recording (2m55s, 720×1600, ~79fps, 2 Dec 2026) showed brush presets, color wheel/presets/modes, eraser, lasso/transform, More Tools (Smudge/Blur), Studio/Classic, Classic timeline/layers/frame selection/context actions, Bucket threshold/color. It does not calibrate tap/drag/hold coordinates or timing.
+## Native editor automation only
+
+All automated drawing is performed inside Sflip's native KinetiFrame editor. The automation contract is defined by [SCRIPT_TO_NATIVE_DRAWING_SPEC.md](SCRIPT_TO_NATIVE_DRAWING_SPEC.md): script interpretation, character/environment construction, pose planning, native editable frame drawing, continuity checks and correction. FlipaClip is not an automation target or production route. The app must not rely on screen-coordinate automation of another drawing application.
 
 ## Drawing and color
 Legacy roles: `OUTLINE`, `SKY_BG`, `GROUND_PROP`, `CHARACTER`, `ACCENT`. Evolve toward per-material base/shadow/highlight intent (skin, hair, eyes, fabric, metal, wood, foliage, sky, water, glass, light, shadow, highlight). Keep parsing backward compatible and only automate colors when picker selection is verified. Choose brush texture/width/opacity/stabilizer intentionally for sketch, line, flats, shadows, highlights and detail. Test closed/concave contours, containment, stroke clipping, line preservation and temporal color consistency.
@@ -147,8 +139,17 @@ Target CMF Phone 1/6GB: bounded caches, memory-aware export, cancellable backgro
 - Preserve user commits and verify live GitHub state before every change.
 - After each source commit, wait for Actions completion; inspect all steps, full XML, logs, APK/test artifacts and emulator smoke; fix failures before another commit.
 - Never inspect, report or enforce APK size.
-- Emulator smoke is not physical-device validation; FlipaClip is not live-certified until exercised with calibrated UI state.
+- Emulator smoke is not physical-device validation. Native script-to-drawing and visual quality must be proven with rendered frames/contact sheets/playback, not UI smoke tests.
 - Keep [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) current.
 
 ## Decision: procedural preview removed
 The former startup generated a three-scene geometric sample and showed it as a preview. It was not useful animation-quality evidence and violated the no-placeholder principle. New projects now start empty; the procedural-preview action and its canvas preview player are removed. Genuine KinetiFrame drawing/playback, imported projects and AI vector drafts (explicitly labelled drafts) remain. Do not restore the procedural sample as default or call vector drafts finished anime art.
+
+
+## Script-to-native-drawing acceptance
+- A blank project plus a complete script can produce a complete editable 2D animation with original characters, environments, props and scene artwork.
+- Every frame contains appropriately authored native drawing content; repeated stills, image slideshows, transforms-only motion and geometric placeholders do not qualify.
+- Character identity, anatomy, silhouette, pose, timing, occlusion, props and backgrounds are checked across frames; safe errors are corrected and uncertain decisions are surfaced.
+- All output remains editable native project content and survives save/reopen.
+- No cloud image-generation provider is invoked and no reference/user artwork is sent to such a provider.
+- Text-only script analysis is distinct from image generation and cannot silently activate an image endpoint.
