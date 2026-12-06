@@ -83,10 +83,9 @@ object NativeScriptDrawingCompiler {
                 sceneSubjects.forEach { subject ->
                     val blueprint = subject.drawingBlueprint
                         ?: error("Subject '" + subject.name + "' has no native drawing blueprint.")
+                    // Hold the latest pose after an action's declared end instead of snapping to bind pose.
                     val activeActions = sceneActions.filter {
-                        it.subjectId == subject.id &&
-                            frameIndex >= it.startFrame &&
-                            frameIndex < it.endFrameExclusive
+                        it.subjectId == subject.id && frameIndex >= it.startFrame
                     }
                     val pose = evaluatePose(activeActions, frameIndex)
                     val joints = blueprint.joints.associateBy { it.id }

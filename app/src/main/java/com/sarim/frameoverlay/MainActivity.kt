@@ -92,6 +92,7 @@ import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LocalScriptBrain
 import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
+import com.sarim.frameoverlay.parser.RedBallBouncePlanFactory
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
@@ -596,7 +597,7 @@ private fun MainAppScreen() {
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
                         Button(
-                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && localScriptModelFile != null && scriptText.isNotBlank(),
+                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && scriptText.isNotBlank() && (localScriptModelFile != null || RedBallBouncePlanFactory.supports(scriptText)),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isGeneratingLocalDrawing = true
@@ -607,26 +608,42 @@ private fun MainAppScreen() {
                                 val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
                                 SflipDiagnostics.log("pipeline", "started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx, "modelFile" to localScriptModelFile?.name, "modelBytes" to localScriptModelFile?.length()))
                                 localTaskJob = scope.launch {
-                                    var diagnosticStage = "model_load"
+                                    var diagnosticStage = "scene_card"
                                     try {
-                                        val modelFile = localScriptModelFile
-                                            ?: error("Choose a local .litertlm text model first.")
-                                        localScriptBrainStatus = "Initializing the local model on the phone..."
-                                        LocalScriptBrain.loadModel(context, modelFile)
-
-                                        diagnosticStage = "planner_inference_parse_validate"
-                                        localScriptBrainStatus = "Interpreting the complete animation script..."
-                                        SflipDiagnostics.log("pipeline", "planner_started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
-                                        val semanticPlan = LocalScriptBrain.interpret(
+                                        val builtInPlan = RedBallBouncePlanFactory.createIfSupported(
                                             script = sourceScript,
                                             fps = fps,
-                                            stage = selectedStage,
+                                            stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.width, selectedStage.height),
                                             defaultDurationSec = defaultDurationSec,
                                         )
-                                        SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
-                                        withContext(NonCancellable) {
-                                            LocalScriptBrain.release()
+                                        val semanticPlan = if (builtInPlan != null) {
+                                            diagnosticStage = "deterministic_scene_card"
+                                            localScriptBrainStatus = "Building the supported red-ball animation locally..."
+                                            SflipDiagnostics.log("pipeline", "built_in_scene_card_succeeded", mapOf("totalFrames" to builtInPlan.totalFrames, "subjects" to builtInPlan.subjects.size, "actions" to builtInPlan.actions.size))
+                                            builtInPlan
+                                        } else {
+                                            val modelFile = localScriptModelFile
+                                                ?: error("This subject or action is not supported by the built-in drawing engine yet. Select a local .litertlm model for AI-assisted planning, or use the supported red-ball bounce example.")
+                                            diagnosticStage = "model_load"
+                                            localScriptBrainStatus = "Initializing the local model on the phone..."
+                                            LocalScriptBrain.loadModel(context, modelFile)
+                                            try {
+                                                diagnosticStage = "planner_inference_parse_validate"
+                                                localScriptBrainStatus = "Interpreting the animation description..."
+                                                SflipDiagnostics.log("pipeline", "planner_started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
+                                                LocalScriptBrain.interpret(
+                                                    script = sourceScript,
+                                                    fps = fps,
+                                                    stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.width, selectedStage.height),
+                                                    defaultDurationSec = defaultDurationSec,
+                                                )
+                                            } finally {
+                                                withContext(NonCancellable) {
+                                                    LocalScriptBrain.release()
+                                                }
+                                            }
                                         }
+                                        SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
 
                                         FrameLoader.setProductionPlan(semanticPlan)
                                         activeProductionPlan = semanticPlan
