@@ -34,6 +34,8 @@ import kotlinx.coroutines.ensureActive
  * Small adapter boundary so inference completion, timeout and cancellation can be tested
  * without loading a native model in JVM unit tests.
  */
+private const val LOCAL_SCRIPT_MAX_INFERENCE_OUTPUT_TOKENS = 16_384
+
 internal interface LocalScriptInferenceCallback {
     fun onChunk(text: String)
     fun onComplete()
@@ -132,7 +134,7 @@ private class LiteRtConversationSession(
                     callback.onFailure(throwable)
                 }
             },
-            maxOutputToken = MAX_INFERENCE_OUTPUT_TOKENS,
+            maxOutputToken = LOCAL_SCRIPT_MAX_INFERENCE_OUTPUT_TOKENS,
         )
     }
 
@@ -428,7 +430,6 @@ object LocalScriptBrain {
     private const val MAX_SCRIPT_CHARS = 30_000
     private const val MAX_RESPONSE_CHARS = 250_000
     private const val MAX_TOTAL_FRAMES = 10_000
-    private const val MAX_INFERENCE_OUTPUT_TOKENS = 16_384
     private const val INFERENCE_TIMEOUT_MS = 300_000L
     private const val MODEL_TEST_TIMEOUT_MS = 90_000L
     private const val MODEL_TEST_MAX_RESPONSE_CHARS = 2_000
