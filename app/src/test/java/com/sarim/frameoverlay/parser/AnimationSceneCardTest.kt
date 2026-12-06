@@ -1,0 +1,146 @@
+package com.sarim.frameoverlay.parser
+
+import com.sarim.frameoverlay.model.AnimationStage
+import com.sarim.frameoverlay.model.ColorRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AnimationSceneCardTest {
+    private val twoSceneCard = """
+        {
+          "schemaVersion": 1,
+          "title": "Box journey",
+          "scenes": [
+            {
+              "title": "The box slides",
+              "description": "A blue box slides across a flat floor.",
+              "durationSeconds": 1.0,
+              "background": {"skyColor": "SKY_BG", "groundColor": "STONE", "groundY": 0.78},
+              "subjects": [
+                {
+                  "id": "blue_box",
+                  "name": "Blue box",
+                  "description": "A solid blue rectangular box with a dark outline.",
+                  "shape": "RECTANGLE",
+                  "color": "WATER",
+                  "x": 0.2,
+                  "y": 0.7,
+                  "width": 0.18,
+                  "height": 0.18,
+                  "motionName": "slide",
+                  "motionIntent": "Slides smoothly from left to right.",
+                  "keyframes": [
+                    {"progress": 0.0, "x": 0.2, "y": 0.7},
+                    {"progress": 1.0, "x": 0.8, "y": 0.7}
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "The box stops",
+              "description": "The same box rests on the floor.",
+              "durationSeconds": 1.0,
+              "background": {"skyColor": "SKY_BG", "groundColor": "STONE", "groundY": 0.78},
+              "subjects": [
+                {
+                  "id": "blue_box",
+                  "name": "Blue box",
+                  "description": "A solid blue rectangular box with a dark outline.",
+                  "shape": "RECTANGLE",
+                  "color": "WATER",
+                  "x": 0.8,
+                  "y": 0.7,
+                  "width": 0.18,
+                  "height": 0.18,
+                  "motionName": "hold",
+                  "motionIntent": "Remains still at the final position."
+                }
+              ]
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun parsesCompactMultiSceneCardAndAssemblesValidatedPlan() {
+        val card = AnimationSceneCardParser.decode(twoSceneCard)
+        val plan = AnimationSceneCardPlanAssembler.assemble(card, 24, AnimationStage(1920, 1080))
+        assertEquals("Box journey", plan.name)
+        assertEquals(48, plan.totalFrames)
+        assertEquals(2, plan.scenes.size)
+        assertEquals(3, plan.subjects.size)
+        assertEquals(2, plan.actions.size)
+        assertEquals(2, plan.shots.size)
+        assertTrue(plan.scenes.all { scene -> scene.subjectIds.any { id -> plan.subjects.any { it.id == id && it.layerRole.name == "BACKGROUND" } } })
+        assertEquals(ColorRole.WATER, plan.subjects.single { it.id == "blue_box" }.drawingBlueprint!!.parts.single().fillRole)
+    }
+
+    @Test
+    fun compilesMovingBoxIntoSeparateEditableFrameLayers() {
+        val card = AnimationSceneCardParser.decode(twoSceneCard)
+        val plan = AnimationSceneCardPlanAssembler.assemble(card, 24, AnimationStage(1920, 1080))
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        assertEquals(48, project.frames.size)
+        val boxLayer = project.layerNames.entries.single { it.value.startsWith("Blue box") }.key
+        fun centerX(frameIndex: Int): Float {
+            val points = project.frames[frameIndex].foregroundStrokes.first { it.layerIndex == boxLayer }.points
+            return points.map { it.x }.average().toFloat()
+        }
+        assertTrue("The box should move from left to right.", centerX(23) > centerX(0))
+        assertEquals("The second scene should hold the final position.", centerX(47), centerX(46), 0.0001f)
+    }
+
+    @Test
+    fun circleConstructorPreservesPixelCircularityAcrossStageAspectRatios() {
+        val json = """
+            {
+              "schemaVersion": 1,
+              "title": "Circle",
+              "scenes": [{
+                "title": "Circle",
+                "durationSeconds": 1.0,
+                "background": {"skyColor": "SKY_BG"},
+                "subjects": [{
+                  "id": "circle",
+                  "name": "Blue circle",
+                  "description": "A simple blue circle.",
+                  "shape": "CIRCLE",
+                  "color": "WATER",
+                  "x": 0.5,
+                  "y": 0.5,
+                  "width": 0.2,
+                  "height": 0.2
+                }]
+              }]
+            }
+        """.trimIndent()
+        listOf(AnimationStage(1920, 1080), AnimationStage(1080, 1920), AnimationStage(1080, 1080)).forEach { stage ->
+            val plan = AnimationSceneCardPlanAssembler.assemble(AnimationSceneCardParser.decode(json), 24, stage)
+            val points = plan.subjects.single { it.id == "circle" }.drawingBlueprint!!.parts.single().points
+            val pixelWidth = (points.maxOf { it.x } - points.minOf { it.x }) * plan.subjects.single { it.id == "circle" }.drawingBlueprint!!.scaleX * stage.widthPx
+            val pixelHeight = (points.maxOf { it.y } - points.minOf { it.y }) * plan.subjects.single { it.id == "circle" }.drawingBlueprint!!.scaleY * stage.heightPx
+            assertEquals("Circle should remain round at " + stage.widthPx + "x" + stage.heightPx, pixelWidth, pixelHeight, pixelWidth * 0.01f)
+        }
+    }
+
+    @Test
+    fun rejectsUnknownShapesInsteadOfSubstitutingPlaceholderGeometry() {
+        val invalid = twoSceneCard.replace("\"RECTANGLE\"", "\"PERSON_SHAPE\"")
+        val error = runCatching { AnimationSceneCardParser.decode(invalid) }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("Unsupported drawing shape"))
+    }
+
+    @Test
+    fun rejectsUnorderedOrIncompleteMotionKeyframes() {
+        val invalid = twoSceneCard.replace(
+            "{\"progress\": 0.0, \"x\": 0.2, \"y\": 0.7},\n                    {\"progress\": 1.0, \"x\": 0.8, \"y\": 0.7}",
+            "{\"progress\": 1.0, \"x\": 0.8, \"y\": 0.7},\n                    {\"progress\": 0.0, \"x\": 0.2, \"y\": 0.7}"
+        )
+        val error = runCatching { AnimationSceneCardParser.decode(invalid) }.exceptionOrNull()
+        assertTrue(error != null)
+    }
+}
