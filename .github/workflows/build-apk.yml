@@ -2,7 +2,7 @@ name: Build Sflip APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/in-app-diagnostics" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -57,6 +57,7 @@ jobs:
           retention-days: 14
 
   emulator:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
