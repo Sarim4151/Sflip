@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/on-device-script-understanding" ]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.9.1'
+      - name: Prepare persistent Sflip debug signing key
+        shell: bash
+        env:
+          SFLIP_DEBUG_KEYSTORE_BASE64: ${{ secrets.SFLIP_DEBUG_KEYSTORE_BASE64 }}
+          SFLIP_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.SFLIP_DEBUG_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${SFLIP_DEBUG_KEYSTORE_BASE64:?Missing SFLIP_DEBUG_KEYSTORE_BASE64 repository secret}"
+          : "${SFLIP_DEBUG_KEYSTORE_PASSWORD:?Missing SFLIP_DEBUG_KEYSTORE_PASSWORD repository secret}"
+          printf '%s' "$SFLIP_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sflip-debug.keystore"
+          chmod 600 "$RUNNER_TEMP/sflip-debug.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/sflip-debug.keystore" -storepass "$SFLIP_DEBUG_KEYSTORE_PASSWORD" -alias sflip-debug > /dev/null
       - name: Run tests and build the combined APK
+        env:
+          SFLIP_DEBUG_KEYSTORE_PATH: ${{ runner.temp }}/sflip-debug.keystore
+          SFLIP_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.SFLIP_DEBUG_KEYSTORE_PASSWORD }}
+          SFLIP_DEBUG_KEY_PASSWORD: ${{ secrets.SFLIP_DEBUG_KEYSTORE_PASSWORD }}
         run: gradle verify :app:assembleDebug --stacktrace --no-daemon
       - name: Upload Sflip Debug APK
         if: success()
@@ -57,6 +73,7 @@ jobs:
           retention-days: 14
 
   emulator:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45

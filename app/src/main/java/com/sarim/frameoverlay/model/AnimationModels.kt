@@ -57,5 +57,7 @@ data class AnimationFrame(
 data class AnimationProject(
     val name: String,
     val fps: Int = 24,
-    val frames: List<AnimationFrame>
+    val frames: List<AnimationFrame>,
+    /** Stable names for explicitly routed native raster layers. */
+    val layerNames: Map<Int, String> = emptyMap(),
 )

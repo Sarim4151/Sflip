@@ -5,6 +5,7 @@ package com.sarim.frameoverlay.model
  * All frame ranges are half-open: [startFrame, endFrameExclusive).
  */
 enum class AnimationMethod { FRAME_BY_FRAME, RIGGED, HYBRID }
+enum class AnimationDrawingLayerRole { BACKGROUND, SUBJECT, FOREGROUND, EFFECT }
 enum class AnimationAssetOrigin { USER_CREATED, AI_GENERATED, IMPORTED, DOWNLOADED, REFERENCE }
 enum class AnimationPlanIssueSeverity { ERROR, WARNING }
 
@@ -39,6 +40,8 @@ data class AnimationScenePlan(
     val title: String,
     val startFrame: Int,
     val endFrameExclusive: Int,
+    /** Every subject visible in this scene, including static props and environment. */
+    val subjectIds: List<String> = emptyList(),
 )
 
 data class AnimationShotPlan(
@@ -61,7 +64,42 @@ data class AnimationSubjectPlan(
     val rigDefinitionAssetId: String? = null,
     val approvedModelSheetAssetIds: List<String> = emptyList(),
     val continuityLocks: List<String> = emptyList(),
+    val drawingOrder: Int = 0,
+    val layerRole: AnimationDrawingLayerRole = AnimationDrawingLayerRole.SUBJECT,
+    /** Local vector blueprint; the drawing engine turns it into editable per-frame raster cels. */
+    val drawingBlueprint: AnimationDrawingBlueprint? = null,
 )
+
+data class AnimationDrawingBlueprint(
+    val anchorX: Float,
+    val anchorY: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+    val joints: List<AnimationDrawingJointPlan>,
+    val parts: List<AnimationDrawingPartPlan>,
+)
+
+data class AnimationDrawingJointPlan(
+    val id: String,
+    val parentId: String? = null,
+    val bindX: Float,
+    val bindY: Float,
+)
+
+data class AnimationDrawingPartPlan(
+    val id: String,
+    val jointId: String? = null,
+    /** Organic contour points in subject-local normalized coordinates (0..1). */
+    val points: List<AnimationDrawingPoint>,
+    val closed: Boolean = true,
+    val strokeRole: ColorRole = ColorRole.OUTLINE,
+    val fillRole: ColorRole? = null,
+    /** Interior seed used by KinetiFrame's native raster fill importer. */
+    val fillSeed: AnimationDrawingPoint? = null,
+    val depthOrder: Int = 0,
+)
+
+data class AnimationDrawingPoint(val x: Float, val y: Float)
 
 data class AnimationAssetPlan(
     val id: String,
@@ -216,6 +254,10 @@ object AnimationProductionPlanValidator {
         plan.scenes.forEach { scene ->
             if (scene.title.isBlank()) error("BLANK_SCENE_TITLE", "Scene " + scene.id + " has no title.")
             validateRange(scene.startFrame, scene.endFrameExclusive, plan.totalFrames, "Scene " + scene.id, issues)
+            uniqueIds(scene.subjectIds, "scene subject", issues)
+            scene.subjectIds.forEach { subjectId ->
+                if (subjectId !in subjects) error("UNKNOWN_SCENE_SUBJECT", "Scene " + scene.id + " references unknown subject " + subjectId + ".")
+            }
         }
 
         plan.shots.forEach { shot ->
@@ -232,6 +274,7 @@ object AnimationProductionPlanValidator {
             if (subject.name.isBlank()) error("BLANK_SUBJECT_NAME", "Subject " + subject.id + " has no name.")
             if (subject.kind.isBlank()) error("BLANK_SUBJECT_KIND", "Subject " + subject.id + " has no kind.")
             if (subject.visualIdentity.isBlank()) error("MISSING_VISUAL_IDENTITY", "Subject " + subject.id + " needs an approved visual identity.")
+            subject.drawingBlueprint?.let { validateDrawingBlueprint(subject.id, it, issues) }
             subject.approvedModelSheetAssetIds.forEach { assetId ->
                 if (assetId !in assets) error("UNKNOWN_MODEL_SHEET_ASSET", "Subject " + subject.id + " references unknown model-sheet asset " + assetId + ".")
             }
@@ -329,6 +372,9 @@ object AnimationProductionPlanValidator {
             val subject = subjects[action.subjectId]
             if (scene == null) error("UNKNOWN_ACTION_SCENE", "Action " + action.id + " references unknown scene.")
             if (subject == null) error("UNKNOWN_ACTION_SUBJECT", "Action " + action.id + " references unknown subject.")
+            if (scene != null && scene.subjectIds.isNotEmpty() && action.subjectId !in scene.subjectIds) {
+                error("ACTION_SUBJECT_NOT_IN_SCENE", "Action " + action.id + " animates subject " + action.subjectId + " which is not listed in scene " + scene.id + ".")
+            }
             if (action.actionName.isBlank()) error("BLANK_ACTION_NAME", "Action " + action.id + " has no action name.")
             if (action.motionIntent.isBlank()) error("BLANK_MOTION_INTENT", "Action " + action.id + " has no motion intent.")
             validateRange(action.startFrame, action.endFrameExclusive, plan.totalFrames, "Action " + action.id, issues)
@@ -362,6 +408,9 @@ object AnimationProductionPlanValidator {
                     if (jointId.isBlank()) error("BLANK_JOINT_ID", "Action " + action.id + " contains a blank joint ID.")
                     if (!transform.isFinite()) error("INVALID_JOINT_TRANSFORM", "Action " + action.id + " has a non-finite transform.")
                     else if (transform.scaleX == 0f || transform.scaleY == 0f) error("ZERO_JOINT_SCALE", "Action " + action.id + " has a zero joint scale.")
+                    if (subject?.drawingBlueprint != null && subject.drawingBlueprint.joints.none { it.id == jointId }) {
+                        error("UNKNOWN_DRAWING_JOINT", "Action " + action.id + " references unknown drawing joint " + jointId + " on subject " + subject.id + ".")
+                    }
                 }
             }
             if (action.method == AnimationMethod.RIGGED && action.keyPoses.isNotEmpty() &&
@@ -397,6 +446,56 @@ object AnimationProductionPlanValidator {
         val errors = validate(plan).filter { it.severity == AnimationPlanIssueSeverity.ERROR }
         require(errors.isEmpty()) {
             "Animation production plan is invalid: " + errors.joinToString("; ") { it.code + ": " + it.message }
+        }
+    }
+
+    private fun validateDrawingBlueprint(
+        subjectId: String,
+        blueprint: AnimationDrawingBlueprint,
+        issues: MutableList<AnimationPlanIssue>,
+    ) {
+        fun error(code: String, message: String) {
+            issues += AnimationPlanIssue(AnimationPlanIssueSeverity.ERROR, code, message)
+        }
+        if (!blueprint.anchorX.isFinite() || blueprint.anchorX !in 0f..1f ||
+            !blueprint.anchorY.isFinite() || blueprint.anchorY !in 0f..1f
+        ) error("INVALID_DRAWING_ANCHOR", "Subject " + subjectId + " drawing anchor must be normalized.")
+        if (!blueprint.scaleX.isFinite() || blueprint.scaleX !in 0.02f..1.5f ||
+            !blueprint.scaleY.isFinite() || blueprint.scaleY !in 0.02f..1.5f
+        ) error("INVALID_DRAWING_SCALE", "Subject " + subjectId + " drawing scale must be finite and within 0.02..1.5.")
+        if (blueprint.joints.isEmpty() || blueprint.joints.size > 32) error("INVALID_DRAWING_JOINT_COUNT", "Subject " + subjectId + " needs 1..32 drawing joints.")
+        if (blueprint.parts.isEmpty() || blueprint.parts.size > 64) error("INVALID_DRAWING_PART_COUNT", "Subject " + subjectId + " needs 1..64 drawing parts.")
+        uniqueIds(blueprint.joints.map { it.id }, "drawing joint", issues)
+        uniqueIds(blueprint.parts.map { it.id }, "drawing part", issues)
+        val joints = blueprint.joints.associateBy { it.id }
+        if (blueprint.joints.count { it.parentId == null } != 1) error("DRAWING_ROOT_JOINT_COUNT", "Subject " + subjectId + " must have exactly one root drawing joint.")
+        if (blueprint.joints.none { it.id == "root" && it.parentId == null }) error("MISSING_DRAWING_ROOT", "Subject " + subjectId + " must name its root drawing joint 'root'.")
+        blueprint.joints.forEach { joint ->
+            if (!joint.bindX.isFinite() || joint.bindX !in 0f..1f || !joint.bindY.isFinite() || joint.bindY !in 0f..1f) {
+                error("INVALID_DRAWING_JOINT_BIND", "Subject " + subjectId + " joint " + joint.id + " has an invalid bind point.")
+            }
+            if (joint.parentId != null && joint.parentId !in joints) error("UNKNOWN_DRAWING_JOINT_PARENT", "Subject " + subjectId + " joint " + joint.id + " references unknown parent " + joint.parentId + ".")
+            val visited = mutableSetOf<String>()
+            var current: AnimationDrawingJointPlan? = joint
+            while (current != null) {
+                if (!visited.add(current.id)) {
+                    error("DRAWING_JOINT_CYCLE", "Subject " + subjectId + " drawing joints contain a parent cycle.")
+                    break
+                }
+                current = current.parentId?.let { joints[it] }
+            }
+        }
+        blueprint.parts.forEach { part ->
+            if (part.jointId != null && part.jointId !in joints) error("UNKNOWN_DRAWING_PART_JOINT", "Subject " + subjectId + " part " + part.id + " references unknown joint " + part.jointId + ".")
+            val minimum = if (part.closed) 4 else 2
+            if (part.points.size !in minimum..64) error("INVALID_DRAWING_PART_POINTS", "Subject " + subjectId + " part " + part.id + " needs " + minimum + "..64 points.")
+            part.points.forEach { point ->
+                if (!point.x.isFinite() || point.x !in 0f..1f || !point.y.isFinite() || point.y !in 0f..1f) error("INVALID_DRAWING_POINT", "Subject " + subjectId + " part " + part.id + " has a point outside normalized local coordinates.")
+            }
+            if (part.fillRole != null && (!part.closed || part.fillSeed == null)) error("DRAWING_FILL_SEED_MISSING", "Subject " + subjectId + " part " + part.id + " needs a closed contour and fill seed.")
+            part.fillSeed?.let { seed ->
+                if (!seed.x.isFinite() || seed.x !in 0f..1f || !seed.y.isFinite() || seed.y !in 0f..1f) error("INVALID_DRAWING_FILL_SEED", "Subject " + subjectId + " part " + part.id + " has an invalid fill seed.")
+            }
         }
     }
 
