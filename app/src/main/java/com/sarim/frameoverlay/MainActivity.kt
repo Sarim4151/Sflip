@@ -93,7 +93,6 @@ import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LocalScriptBrain
 import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
 import com.sarim.frameoverlay.parser.RedBallBouncePlanFactory
-import com.sarim.frameoverlay.parser.AnimationSceneCardPlanAssembler
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
@@ -645,18 +644,13 @@ private fun MainAppScreen() {
                                                     "compact_scene_card_started",
                                                     mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx),
                                                 )
-                                                val sceneCard = LocalScriptBrain.interpretSceneCard(
+                                                val assembledPlan = LocalScriptBrain.interpretSceneCardToPlan(
                                                     script = sourceScript,
                                                     fps = fps,
                                                     stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
                                                     defaultDurationSec = defaultDurationSec,
                                                 )
                                                 diagnosticStage = "scene_card_assembly"
-                                                val assembledPlan = AnimationSceneCardPlanAssembler.assemble(
-                                                    card = sceneCard,
-                                                    fps = fps,
-                                                    stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
-                                                )
                                                 SflipDiagnostics.log(
                                                     "pipeline",
                                                     "scene_card_assembled",

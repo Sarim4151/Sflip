@@ -303,12 +303,12 @@ object LocalScriptBrain {
      * Uses a compact semantic scene card rather than asking a small on-device model to invent
      * every contour point and per-frame drawing primitive.
      */
-    suspend fun interpretSceneCard(
+    suspend fun interpretSceneCardToPlan(
         script: String,
         fps: Int,
         stage: AnimationStage,
         defaultDurationSec: Float,
-    ): AnimationSceneCard = withContext(dispatcher) {
+    ): AnimationProductionPlan = withContext(dispatcher) {
         mutex.withLock {
             SflipDiagnostics.log(
                 "scene_card",
@@ -360,7 +360,7 @@ object LocalScriptBrain {
                 "validated",
                 mapOf("scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "frames" to plan.totalFrames),
             )
-            card
+            plan
         }
     }
 
@@ -378,7 +378,7 @@ object LocalScriptBrain {
         Do NOT output points, vertices, joints, full production-plan JSON, image files, URLs, assets,
         image prompts, narration, dialogue audio, voice-over, music or sound effects.
 
-        Fixed production settings: fps=$fps, stageWidth=\${stage.widthPx}, stageHeight=\${stage.heightPx}.
+        Fixed production settings: fps=$fps, stageWidth=${stage.widthPx}, stageHeight=${stage.heightPx}.
         Use $defaultDurationSec seconds for a scene whose duration is not specified.
         Split the script into chronological scenes. Preserve explicit timing and all important action beats.
 
