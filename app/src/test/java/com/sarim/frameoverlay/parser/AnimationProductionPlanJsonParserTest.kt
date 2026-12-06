@@ -43,6 +43,7 @@ class AnimationProductionPlanJsonParserTest {
                 visualIdentity = "Four amber-veined wings, brass thorax, glowing blue eyes.",
                 animationMethod = AnimationMethod.FRAME_BY_FRAME,
                 continuityLocks = listOf("wing pattern", "eye glow"),
+                sceneIds = listOf("scene-1"),
             )
         ),
         assets = listOf(
