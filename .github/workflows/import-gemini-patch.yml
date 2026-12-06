@@ -1,7 +1,10 @@
 name: Import Gemini Sflip patch
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [ "feature/in-app-diagnostics" ]
+    paths:
+      - "Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
 
 permissions:
   contents: write
@@ -47,8 +50,7 @@ jobs:
           python3 - <<'PY'
           import os, re, sys, zipfile
           archive = os.environ["ARCHIVE"]
-          expected_root = "Sflip-feature-in-app-diagnostics/"
-          expected_patch = expected_root + "sflip-fixes.patch"
+          expected_patch = "Sflip-feature-in-app-diagnostics/sflip-fixes.patch"
           allowed = {
               "app/src/main/java/com/sarim/frameoverlay/MainActivity.kt",
               "app/src/main/java/com/sarim/frameoverlay/model/AnimationModels.kt",
