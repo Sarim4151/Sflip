@@ -148,7 +148,8 @@ class NativeStudioStrokeDispatcherTest {
                     activeLayerIndex = saved.activeLayerIndex,
                 ),
             )
-            assertTrue(File(directory, "frame_v2_ink_frame_0.png").isFile)
+            val persistedFrameZeroCel = editor.cacheManager.exposures().getValue("ink").getValue(0)
+            assertTrue(File(directory, "frame_v2_ink_${persistedFrameZeroCel}.png").isFile)
             assertTrue(File(directory, "frame_v2_ink_frame_1.png").isFile)
             val reopened = newEditor(reopenedStore, "reopened", directory, dispatcher, reopenedState)
             reopened.prepareProjectSave()
