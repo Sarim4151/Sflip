@@ -344,8 +344,9 @@ object LocalScriptBrain {
                 SflipDiagnostics.log("scene_card", "decode_failed", mapOf("jsonChars" to json.length), error)
                 throw error
             }
+            val normalizedCard = AnimationSceneCardScriptNormalizer.normalize(card, script)
             val plan = try {
-                AnimationSceneCardPlanAssembler.assemble(card, fps, stage)
+                AnimationSceneCardPlanAssembler.assemble(normalizedCard, fps, stage)
             } catch (error: Throwable) {
                 SflipDiagnostics.log(
                     "scene_card",
@@ -424,6 +425,13 @@ object LocalScriptBrain {
           FABRIC, SHADOW, HIGHLIGHT, WOOD, METAL, WATER, FOLIAGE, STONE.
           Prefer RED for red, WATER for blue, FOLIAGE for green, STONE for grey, WOOD for brown,
           ACCENT for yellow/orange, and HIGHLIGHT for white.
+        - Match each subject's color field to its described appearance. A subject described as blue must use WATER,
+          red must use RED, green must use FOLIAGE, grey/gray must use STONE, brown must use WOOD.
+        - For a left-to-right slide, the first keyframe x MUST be smaller than the final keyframe x.
+          For a right-to-left slide, the first keyframe x MUST be larger. Never use identical x values for a slide.
+          If the subject stops at the end, include a late keyframe holding the final position.
+        - RECTANGLE must have a clearly rectangular silhouette; use visibly different width and height unless
+          the script explicitly describes a square box.
         - Subject x/y and keyframe x/y are normalized stage-center positions from 0.05 to 0.95.
           Width/height are normalized stage fractions from 0.02 to 0.85.
         - durationSeconds is 0.5..30.0. Use one to 32 scenes and one to 32 subjects per scene.

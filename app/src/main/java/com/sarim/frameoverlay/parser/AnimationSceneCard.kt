@@ -266,6 +266,62 @@ object AnimationSceneCardParser {
 }
 
 /**
+ * Repairs a narrow set of unambiguous semantic omissions using the user's original script.
+ * The small local model remains responsible for scene structure; explicit color words and
+ * a clearly stated left/right slide are deterministic constraints, not model guesses.
+ */
+object AnimationSceneCardScriptNormalizer {
+    private val colorRules = listOf(
+        Regex("\\bblue\\b", RegexOption.IGNORE_CASE) to ColorRole.WATER,
+        Regex("\\bred\\b", RegexOption.IGNORE_CASE) to ColorRole.RED,
+        Regex("\\bgreen\\b", RegexOption.IGNORE_CASE) to ColorRole.FOLIAGE,
+        Regex("\\b(gray|grey)\\b", RegexOption.IGNORE_CASE) to ColorRole.STONE,
+        Regex("\\bbrown\\b", RegexOption.IGNORE_CASE) to ColorRole.WOOD,
+        Regex("\\b(yellow|orange)\\b", RegexOption.IGNORE_CASE) to ColorRole.ACCENT,
+        Regex("\\bwhite\\b", RegexOption.IGNORE_CASE) to ColorRole.HIGHLIGHT,
+        Regex("\\bblack\\b", RegexOption.IGNORE_CASE) to ColorRole.SHADOW,
+    )
+
+    fun normalize(card: AnimationSceneCard, script: String): AnimationSceneCard {
+        val direction = when {
+            Regex("\\bleft\\b[\\s\\S]*\\bright\\b", RegexOption.IGNORE_CASE).containsMatchIn(script) -> 1
+            Regex("\\bright\\b[\\s\\S]*\\bleft\\b", RegexOption.IGNORE_CASE).containsMatchIn(script) -> -1
+            else -> 0
+        }
+        val scenes = card.scenes.map { scene ->
+            val subjects = scene.subjects.map { subject ->
+                val appearance = subject.name + " " + subject.description
+                val explicitColor = colorRules.firstOrNull { (pattern, _) -> pattern.containsMatchIn(appearance) }?.second
+                val motionText = subject.motionName + " " + subject.motionIntent
+                val isSlide = Regex("\\b(slide|sliding|move|moving|glide|gliding)\\b", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(motionText)
+                val staticHorizontalKeys = subject.keyframes.size >= 2 &&
+                    kotlin.math.abs(subject.keyframes.last().x - subject.keyframes.first().x) < 0.05f
+                if (direction != 0 && isSlide && staticHorizontalKeys) {
+                    val startX = if (direction > 0) 0.2f else 0.8f
+                    val endX = if (direction > 0) 0.8f else 0.2f
+                    val first = subject.keyframes.first()
+                    val last = subject.keyframes.last()
+                    subject.copy(
+                        color = explicitColor ?: subject.color,
+                        x = startX,
+                        keyframes = listOf(
+                            first.copy(progress = 0f, x = startX),
+                            first.copy(progress = 0.8f, x = endX),
+                            last.copy(progress = 1f, x = endX),
+                        ),
+                    )
+                } else {
+                    subject.copy(color = explicitColor ?: subject.color)
+                }
+            }
+            scene.copy(subjects = subjects)
+        }
+        return card.copy(scenes = scenes)
+    }
+}
+
+/**
  * Converts compact scene cards into the existing editor-independent production-plan contract.
  * Geometry is created locally by a small, explicit primitive constructor registry.
  */

@@ -383,9 +383,10 @@ object KinetiFrameProjectImporter {
     ) {
         val candidates = strokes.filter { it.layer == layer && it.points.size >= 4 }
         fills.filter { it.layer == layer }.forEach { fill ->
-            val match = candidates.firstOrNull { stroke ->
-                containsPoint(stroke.points, fill.point)
-            } ?: return@forEach
+            val match = candidates.asSequence()
+                .filter { stroke -> containsPoint(stroke.points, fill.point) }
+                .minByOrNull { stroke -> polygonArea(stroke.points) }
+                ?: return@forEach
             val points = match.points
             val minY = floor(points.minOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
             val maxY = ceil(points.maxOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
@@ -422,6 +423,18 @@ object KinetiFrameProjectImporter {
                 bitmap.setPixels(row, 0, width, 0, y, width, 1)
             }
         }
+    }
+
+    /** Absolute shoelace area; the smallest containing contour is the most specific fill target. */
+    private fun polygonArea(points: List<PointF>): Float {
+        if (points.size < 3) return Float.POSITIVE_INFINITY
+        var twiceArea = 0f
+        points.indices.forEach { index ->
+            val current = points[index]
+            val next = points[(index + 1) % points.size]
+            twiceArea += current.x * next.y - next.x * current.y
+        }
+        return kotlin.math.abs(twiceArea) * 0.5f
     }
 
     /** Ray-casting against the original normalised path; avoids Region's raster edge ambiguity. */

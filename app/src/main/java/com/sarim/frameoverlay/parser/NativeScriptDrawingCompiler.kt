@@ -224,6 +224,9 @@ object NativeScriptDrawingCompiler {
         if (input.size < 3) return if (closed) input + input.first() else input
         val points = if (closed && samePoint(input.first(), input.last())) input.dropLast(1) else input
         if (points.size < 3) return if (closed) points + points.first() else points
+        // Primitive triangles and rectangles are intentional straight-edged constructions.
+        // Smooth organic contours (for example circles) only when they have more than four vertices.
+        if (closed && points.size <= 4) return points + points.first()
         val output = ArrayList<PointF>(points.size * CURVE_STEPS + 1)
         if (closed) {
             for (index in points.indices) {

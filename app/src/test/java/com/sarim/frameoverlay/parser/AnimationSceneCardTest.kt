@@ -91,7 +91,46 @@ class AnimationSceneCardTest {
             return points.map { it.x }.average().toFloat()
         }
         assertTrue("The box should move from left to right.", centerX(23) > centerX(0))
+        assertEquals("A rectangle should retain four crisp corners plus its closing point.", 5,
+            project.frames.first().foregroundStrokes.first { it.layerIndex == boxLayer }.points.size)
         assertEquals("The second scene should hold the final position.", centerX(47), centerX(46), 0.0001f)
+    }
+
+    @Test
+    fun nestedGroundFillDoesNotPaintOverTheFullCanvasSky() {
+        val plan = AnimationSceneCardPlanAssembler.assemble(
+            AnimationSceneCardParser.decode(twoSceneCard), 24, AnimationStage(1920, 1080)
+        )
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        val backgroundLayer = project.layerNames.entries.single {
+            it.value.startsWith("The box slides background")
+        }.key
+        val bitmap = KinetiFrameProjectImporter.renderLayer(project.frames.first(), backgroundLayer, 640, 360)
+        try {
+            assertEquals(android.graphics.Color.rgb(151, 207, 239), bitmap.getPixel(320, 65))
+            assertEquals(android.graphics.Color.rgb(130, 132, 137), bitmap.getPixel(320, 320))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun explicitScriptColorAndLeftToRightSlideOverrideContradictoryStaticModelFields() {
+        val staticRedCard = twoSceneCard
+            .replace("\"color\": \"WATER\"", "\"color\": \"RED\"")
+            .replace("\"x\": 0.2", "\"x\": 0.5")
+            .replace("\"x\": 0.8", "\"x\": 0.5")
+        val decoded = AnimationSceneCardParser.decode(staticRedCard)
+        val corrected = AnimationSceneCardScriptNormalizer.normalize(
+            decoded,
+            "A blue rectangular box slides from the left to the right across a flat grey floor, then stops."
+        )
+        val box = corrected.scenes.first().subjects.single()
+        assertEquals(ColorRole.WATER, box.color)
+        assertEquals(3, box.keyframes.size)
+        assertEquals(0.2f, box.keyframes[0].x, 0.0001f)
+        assertEquals(0.8f, box.keyframes[1].x, 0.0001f)
+        assertEquals(0.8f, box.keyframes[2].x, 0.0001f)
     }
 
     @Test
