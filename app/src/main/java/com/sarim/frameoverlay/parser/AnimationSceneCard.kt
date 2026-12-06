@@ -6,7 +6,6 @@ import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
 import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
 import com.sarim.frameoverlay.model.AnimationDrawingPartPlan
 import com.sarim.frameoverlay.model.AnimationDrawingPoint
-import com.sarim.frameoverlay.model.AnimationKeyPosePlan
 import com.sarim.frameoverlay.model.AnimationMethod
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationProductionPlanValidator
@@ -14,20 +13,19 @@ import com.sarim.frameoverlay.model.AnimationScenePlan
 import com.sarim.frameoverlay.model.AnimationShotPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.AnimationSubjectPlan
-import com.sarim.frameoverlay.model.AnimationTransform2D
 import com.sarim.frameoverlay.model.ColorRole
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * Compact semantic description emitted by the local model.
  *
- * The model describes story structure, subject identity, primitive construction intent and
- * motion beats. It does not emit vertex lists, raster artwork, assets or editor-specific data.
+ * The model describes story structure, subject identity, construction intent and motion beats.
+ * Deterministic Kotlin registries construct geometry and sample frame-by-frame motion.
  */
 data class AnimationSceneCard(
     val schemaVersion: Int,
@@ -50,7 +48,55 @@ data class AnimationSceneCardBackground(
     val groundY: Float,
 )
 
-enum class AnimationSceneCardShape { CIRCLE, RECTANGLE, TRIANGLE }
+/**
+ * All shapes backed by real deterministic Kotlin constructors in [SubjectConstructorRegistry].
+ * Unknown names remain strictly rejected rather than silently downgraded to placeholder art.
+ */
+enum class AnimationSceneCardShape {
+    // Primitives
+    CIRCLE,
+    RECTANGLE,
+    ROUNDED_RECTANGLE,
+    TRIANGLE,
+    ELLIPSE,
+    LINE,
+    CURVE,
+    ARC,
+    PATH,
+    POLYGON,
+    // Stylized simple semantic constructors
+    BALL,
+    BOX,
+    HUMAN,
+    ANIMAL,
+    TREE,
+    VEHICLE,
+    FURNITURE,
+    ENVIRONMENT_OBJECT,
+    // Compositional builder for novel concepts assembled from primitive components
+    COMPOSITE,
+}
+
+/** Optional structured action beat inside a subject's sequential timeline within a scene. */
+data class AnimationSceneCardAction(
+    val action: String,
+    val startProgress: Float,
+    val endProgress: Float,
+    val fromX: Float? = null,
+    val fromY: Float? = null,
+    val toX: Float? = null,
+    val toY: Float? = null,
+    val direction: String? = null,
+    val easing: String? = null,
+    val speed: Float? = null,
+    val rotationDegrees: Float? = null,
+    val scaleX: Float? = null,
+    val scaleY: Float? = null,
+    val bounceCount: Int? = null,
+    val jumpHeight: Float? = null,
+    val holdAtEnd: Boolean = false,
+    val waypoints: List<AnimationDrawingPoint> = emptyList(),
+)
 
 data class AnimationSceneCardSubject(
     val id: String,
@@ -65,6 +111,18 @@ data class AnimationSceneCardSubject(
     val motionName: String,
     val motionIntent: String,
     val keyframes: List<AnimationSceneCardKeyframe>,
+    val sides: Int? = null,
+    val cornerRadius: Float? = null,
+    val customPoints: List<AnimationDrawingPoint> = emptyList(),
+    val easing: String? = null,
+    val direction: String? = null,
+    val holdAtEnd: Boolean? = null,
+    val actions: List<AnimationSceneCardAction> = emptyList(),
+    val styleHint: String? = null,
+    val depthPlane: String? = null,
+    val bounceCount: Int? = null,
+    val components: List<SubjectComponentSpec> = emptyList(),
+    val approximationNote: String? = null,
 )
 
 data class AnimationSceneCardKeyframe(
@@ -76,18 +134,131 @@ data class AnimationSceneCardKeyframe(
     val scaleY: Float,
 )
 
+/** Captures both the reconciled scene card and human-readable diagnostic repair notes. */
+data class SceneCardNormalizationResult(
+    val card: AnimationSceneCard,
+    val repairs: List<String>,
+)
+
 /**
- * Strict parser for the small model-facing scene-card contract.
- * Unknown shapes and colors are errors: the app must not substitute unrelated placeholder art.
+ * Strict parser for the compact model-facing scene-card contract.
+ * Accepts unambiguous color and shape aliases that map to real constructors/palette roles,
+ * while strictly rejecting unknown shapes and colors rather than inventing placeholder art.
  */
 object AnimationSceneCardParser {
     private const val SCHEMA_VERSION = 1
     private val SAFE_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
+    private val shapeAliases: Map<String, AnimationSceneCardShape> = mapOf(
+        "RECT" to AnimationSceneCardShape.RECTANGLE,
+        "SQUARE" to AnimationSceneCardShape.RECTANGLE,
+        "ROUNDED_RECT" to AnimationSceneCardShape.ROUNDED_RECTANGLE,
+        "ROUND_RECT" to AnimationSceneCardShape.ROUNDED_RECTANGLE,
+        "ROUND_RECTANGLE" to AnimationSceneCardShape.ROUNDED_RECTANGLE,
+        "CAPSULE" to AnimationSceneCardShape.ROUNDED_RECTANGLE,
+        "OVAL" to AnimationSceneCardShape.ELLIPSE,
+        "SEGMENT" to AnimationSceneCardShape.LINE,
+        "POLY" to AnimationSceneCardShape.POLYGON,
+        "PENTAGON" to AnimationSceneCardShape.POLYGON,
+        "HEXAGON" to AnimationSceneCardShape.POLYGON,
+        "OCTAGON" to AnimationSceneCardShape.POLYGON,
+        "DIAMOND" to AnimationSceneCardShape.POLYGON,
+        "STAR" to AnimationSceneCardShape.POLYGON,
+        "SPHERE" to AnimationSceneCardShape.BALL,
+        "ORB" to AnimationSceneCardShape.BALL,
+        "CRATE" to AnimationSceneCardShape.BOX,
+        "CUBE" to AnimationSceneCardShape.BOX,
+        "PACKAGE" to AnimationSceneCardShape.BOX,
+        "BLOCK" to AnimationSceneCardShape.BOX,
+        "CAT" to AnimationSceneCardShape.ANIMAL,
+        "DOG" to AnimationSceneCardShape.ANIMAL,
+        "BIRD" to AnimationSceneCardShape.ANIMAL,
+        "FISH" to AnimationSceneCardShape.ANIMAL,
+        "RABBIT" to AnimationSceneCardShape.ANIMAL,
+        "HORSE" to AnimationSceneCardShape.ANIMAL,
+        "FOX" to AnimationSceneCardShape.ANIMAL,
+        "CAR" to AnimationSceneCardShape.VEHICLE,
+        "TRUCK" to AnimationSceneCardShape.VEHICLE,
+        "BUS" to AnimationSceneCardShape.VEHICLE,
+        "VAN" to AnimationSceneCardShape.VEHICLE,
+        "ROCKET" to AnimationSceneCardShape.VEHICLE,
+        "CHAIR" to AnimationSceneCardShape.FURNITURE,
+        "TABLE" to AnimationSceneCardShape.FURNITURE,
+        "DESK" to AnimationSceneCardShape.FURNITURE,
+        "BENCH" to AnimationSceneCardShape.FURNITURE,
+        "CLOUD" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "SUN" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "MOON" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "ROCK" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "BOULDER" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "MOUNTAIN" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "HILL" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "HOUSE" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "BUILDING" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "ROOF" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "DOOR" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "WINDOW" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "ROAD" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "FLOWER" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "LEAF" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "ENV_OBJECT" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+    )
+
+    private val colorAliases: Map<String, ColorRole> = mapOf(
+        "BLUE" to ColorRole.WATER,
+        "COBALT" to ColorRole.WATER,
+        "AZURE" to ColorRole.WATER,
+        "ROYAL_BLUE" to ColorRole.WATER,
+        "NAVY" to ColorRole.FABRIC,
+        "DARK_BLUE" to ColorRole.FABRIC,
+        "INDIGO" to ColorRole.FABRIC,
+        "SKY" to ColorRole.SKY_BG,
+        "SKY_BLUE" to ColorRole.SKY_BG,
+        "LIGHT_BLUE" to ColorRole.SKY_BG,
+        "CYAN" to ColorRole.SKY_BG,
+        "CRIMSON" to ColorRole.RED,
+        "SCARLET" to ColorRole.RED,
+        "MAROON" to ColorRole.RED,
+        "GREY" to ColorRole.STONE,
+        "GRAY" to ColorRole.STONE,
+        "SLATE" to ColorRole.STONE,
+        "CONCRETE" to ColorRole.STONE,
+        "SILVER" to ColorRole.METAL,
+        "STEEL" to ColorRole.METAL,
+        "LIGHT_GREY" to ColorRole.METAL,
+        "LIGHT_GRAY" to ColorRole.METAL,
+        "GREEN" to ColorRole.FOLIAGE,
+        "FOREST_GREEN" to ColorRole.FOLIAGE,
+        "DARK_GREEN" to ColorRole.FOLIAGE,
+        "GRASS" to ColorRole.GROUND_PROP,
+        "GRASS_GREEN" to ColorRole.GROUND_PROP,
+        "LIGHT_GREEN" to ColorRole.GROUND_PROP,
+        "OLIVE" to ColorRole.GROUND_PROP,
+        "BROWN" to ColorRole.WOOD,
+        "TAN" to ColorRole.WOOD,
+        "OAK" to ColorRole.WOOD,
+        "CARDBOARD" to ColorRole.WOOD,
+        "DARK_BROWN" to ColorRole.HAIR,
+        "YELLOW" to ColorRole.ACCENT,
+        "ORANGE" to ColorRole.ACCENT,
+        "GOLD" to ColorRole.ACCENT,
+        "AMBER" to ColorRole.ACCENT,
+        "WHITE" to ColorRole.HIGHLIGHT,
+        "CREAM" to ColorRole.HIGHLIGHT,
+        "IVORY" to ColorRole.HIGHLIGHT,
+        "OFF_WHITE" to ColorRole.HIGHLIGHT,
+        "BLACK" to ColorRole.SHADOW,
+        "CHARCOAL" to ColorRole.SHADOW,
+        "DARK_GREY" to ColorRole.SHADOW,
+        "DARK_GRAY" to ColorRole.SHADOW,
+        "BEIGE" to ColorRole.SKIN,
+        "PEACH" to ColorRole.SKIN,
+    )
+
     fun decode(jsonText: String): AnimationSceneCard {
         val root = JSONObject(jsonText.trim())
         val version = root.optInt("schemaVersion", 0)
-        require(version == SCHEMA_VERSION) { "Unsupported scene-card schema version: " + version }
+        require(version == SCHEMA_VERSION) { "Unsupported scene-card schema version: $version" }
         val title = requiredString(root, "title")
         require(title.length <= 100) { "Scene-card title must not exceed 100 characters." }
         val unsupportedArray = root.optJSONArray("unsupportedSubjects")
@@ -104,7 +275,7 @@ object AnimationSceneCardParser {
         val scenes = (0 until sceneArray.length()).map { sceneIndex ->
             val scene = sceneArray.getJSONObject(sceneIndex)
             val backgroundObject = scene.optJSONObject("background")
-                ?: throw IllegalArgumentException("Scene " + (sceneIndex + 1) + " is missing its background.")
+                ?: throw IllegalArgumentException("Scene ${sceneIndex + 1} is missing its background.")
             val background = AnimationSceneCardBackground(
                 skyColor = parseColor(backgroundObject.optString("skyColor", "SKY_BG"), "background skyColor"),
                 groundColor = backgroundObject.optNullableString("groundColor")?.let {
@@ -113,19 +284,24 @@ object AnimationSceneCardParser {
                 groundY = backgroundObject.optDouble("groundY", 0.78).toFloat(),
             )
             val subjectArray = scene.optJSONArray("subjects")
-                ?: throw IllegalArgumentException("Scene " + (sceneIndex + 1) + " is missing its subjects array.")
+                ?: throw IllegalArgumentException("Scene ${sceneIndex + 1} is missing its subjects array.")
             require(subjectArray.length() in 1..32) {
-                "Scene " + (sceneIndex + 1) + " must contain 1..32 subjects."
+                "Scene ${sceneIndex + 1} must contain 1..32 subjects."
             }
             val subjects = (0 until subjectArray.length()).map { subjectIndex ->
                 val subject = subjectArray.getJSONObject(subjectIndex)
                 val id = requiredString(subject, "id")
                 require(SAFE_ID.matches(id) && id.length <= 100) {
-                    "Subject ID must use safe characters and be no longer than 100 characters: " + id
+                    "Subject ID must use safe characters and be no longer than 100 characters: $id"
                 }
                 require(!id.startsWith("scene_bg_")) {
                     "Subject ID prefix 'scene_bg_' is reserved for generated scene backgrounds."
                 }
+                val rawShape = requiredString(subject, "shape")
+                val parsedShape = parseShape(rawShape)
+                val normalizedRawShape = rawShape.trim().uppercase().replace('-', '_').replace(' ', '_')
+                val inferredHint = subject.optNullableString("styleHint")
+                    ?: normalizedRawShape.takeIf { it in shapeAliases && it != parsedShape.name }?.lowercase()
                 val motionArray = subject.optJSONArray("keyframes")
                 val keyframes = if (motionArray == null) emptyList() else {
                     (0 until motionArray.length()).map { keyIndex ->
@@ -140,11 +316,24 @@ object AnimationSceneCardParser {
                         )
                     }
                 }
+                val customPoints = parseOptionalPoints(subject.optJSONArray("points"))
+                val actions = parseOptionalActions(subject.optJSONArray("actions"), sceneIndex, subjectIndex)
+                val sides = if (subject.has("sides") && !subject.isNull("sides")) subject.optInt("sides", -1) else null
+                val cornerRadius = if (subject.has("cornerRadius") && !subject.isNull("cornerRadius")) {
+                    subject.optDouble("cornerRadius", Double.NaN).toFloat()
+                } else {
+                    null
+                }
+                val holdAtEnd = if (subject.has("holdAtEnd") && !subject.isNull("holdAtEnd")) {
+                    subject.optBoolean("holdAtEnd")
+                } else {
+                    null
+                }
                 AnimationSceneCardSubject(
                     id = id,
                     name = requiredString(subject, "name"),
                     description = requiredString(subject, "description"),
-                    shape = parseShape(requiredString(subject, "shape")),
+                    shape = parsedShape,
                     color = parseColor(requiredString(subject, "color"), "subject color"),
                     x = subject.optDouble("x", Double.NaN).toFloat(),
                     y = subject.optDouble("y", Double.NaN).toFloat(),
@@ -153,17 +342,29 @@ object AnimationSceneCardParser {
                     motionName = subject.optString("motionName", "scene_motion").trim(),
                     motionIntent = subject.optString("motionIntent", "Follow the described scene action.").trim(),
                     keyframes = keyframes,
+                    sides = sides,
+                    cornerRadius = cornerRadius,
+                    customPoints = customPoints,
+                    easing = subject.optNullableString("easing"),
+                    direction = subject.optNullableString("direction"),
+                    holdAtEnd = holdAtEnd,
+                    actions = actions,
+                    styleHint = inferredHint,
+                    depthPlane = subject.optNullableString("depthPlane"),
+                    bounceCount = if (subject.has("bounceCount") && !subject.isNull("bounceCount")) subject.optInt("bounceCount") else null,
+                    components = parseOptionalComponents(subject.optJSONArray("components")),
+                    approximationNote = subject.optNullableString("approximationNote"),
                 ).also { validateSubject(it, sceneIndex, subjectIndex) }
             }
             require(subjects.map { it.id }.distinct().size == subjects.size) {
-                "Scene " + (sceneIndex + 1) + " repeats a subject ID."
+                "Scene ${sceneIndex + 1} repeats a subject ID."
             }
             val duration = scene.optDouble("durationSeconds", Double.NaN).toFloat()
             require(duration.isFinite() && duration in 0.5f..30f) {
-                "Scene " + (sceneIndex + 1) + " duration must be between 0.5 and 30 seconds."
+                "Scene ${sceneIndex + 1} duration must be between 0.5 and 30 seconds."
             }
             require(background.groundY.isFinite() && background.groundY in 0.55f..0.95f) {
-                "Scene " + (sceneIndex + 1) + " groundY must be between 0.55 and 0.95."
+                "Scene ${sceneIndex + 1} groundY must be between 0.55 and 0.95."
             }
             AnimationSceneCardScene(
                 title = requiredString(scene, "title").also {
@@ -180,33 +381,120 @@ object AnimationSceneCardParser {
         return AnimationSceneCard(version, title, scenes, unsupportedSubjects).also { validateStableSubjects(it) }
     }
 
+    private fun parseOptionalComponents(array: JSONArray?): List<SubjectComponentSpec> {
+        if (array == null) return emptyList()
+        require(array.length() in 1..24) { "Composite subject components must contain 1..24 items." }
+        return (0 until array.length()).map { idx ->
+            val obj = array.getJSONObject(idx)
+            SubjectComponentSpec(
+                id = obj.optString("id", "comp_$idx").trim().ifBlank { "comp_$idx" },
+                primitive = obj.optString("primitive", "RECTANGLE").trim().ifBlank { "RECTANGLE" },
+                color = parseColor(obj.optString("color", "CHARACTER"), "component color"),
+                offsetX = obj.optDouble("offsetX", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                offsetY = obj.optDouble("offsetY", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                width = obj.optDouble("width", 0.4).toFloat().coerceIn(0.04f, 0.92f),
+                height = obj.optDouble("height", 0.4).toFloat().coerceIn(0.04f, 0.92f),
+                closed = obj.optBoolean("closed", true),
+                smooth = if (obj.has("smooth") && !obj.isNull("smooth")) obj.getBoolean("smooth") else null,
+                depthOrder = obj.optInt("depthOrder", idx),
+                sides = obj.optInt("sides", 6).coerceIn(3, 16),
+                filled = obj.optBoolean("filled", true),
+            )
+        }
+    }
+
+    private fun parseOptionalPoints(array: JSONArray?): List<AnimationDrawingPoint> {
+        if (array == null) return emptyList()
+        require(array.length() in 2..60) { "Custom subject points must contain 2..60 vertices." }
+        return (0 until array.length()).map { idx ->
+            val pt = array.getJSONObject(idx)
+            val x = pt.optDouble("x", Double.NaN).toFloat()
+            val y = pt.optDouble("y", Double.NaN).toFloat()
+            require(x.isFinite() && x in 0f..1f && y.isFinite() && y in 0f..1f) {
+                "Custom subject point $idx must have finite coordinates inside 0..1."
+            }
+            AnimationDrawingPoint(x, y)
+        }
+    }
+
+    private fun parseOptionalActions(
+        array: JSONArray?,
+        sceneIndex: Int,
+        subjectIndex: Int,
+    ): List<AnimationSceneCardAction> {
+        if (array == null) return emptyList()
+        require(array.length() in 1..16) {
+            "Scene ${sceneIndex + 1} subject ${subjectIndex + 1} actions must contain 1..16 entries."
+        }
+        val list = (0 until array.length()).map { idx ->
+            val obj = array.getJSONObject(idx)
+            val startP = obj.optDouble("startProgress", idx.toDouble() / array.length()).toFloat()
+            val endP = obj.optDouble("endProgress", (idx + 1).toDouble() / array.length()).toFloat()
+            require(startP.isFinite() && endP.isFinite() && startP in 0f..1f && endP in 0f..1f && endP > startP) {
+                "Scene ${sceneIndex + 1} subject ${subjectIndex + 1} action ${idx + 1} has invalid progress range."
+            }
+            AnimationSceneCardAction(
+                action = obj.optString("action", "move").trim().ifBlank { "move" },
+                startProgress = startP,
+                endProgress = endP,
+                fromX = obj.optNullableFloat("fromX"),
+                fromY = obj.optNullableFloat("fromY"),
+                toX = obj.optNullableFloat("toX"),
+                toY = obj.optNullableFloat("toY"),
+                direction = obj.optNullableString("direction"),
+                easing = obj.optNullableString("easing"),
+                speed = obj.optNullableFloat("speed"),
+                rotationDegrees = obj.optNullableFloat("rotationDegrees"),
+                scaleX = obj.optNullableFloat("scaleX"),
+                scaleY = obj.optNullableFloat("scaleY"),
+                bounceCount = if (obj.has("bounceCount") && !obj.isNull("bounceCount")) obj.optInt("bounceCount") else null,
+                jumpHeight = obj.optNullableFloat("jumpHeight"),
+                holdAtEnd = obj.optBoolean("holdAtEnd", false),
+                waypoints = parseOptionalPoints(obj.optJSONArray("waypoints")),
+            )
+        }
+        val sorted = list.sortedBy { it.startProgress }
+        sorted.zipWithNext().forEach { (prev, next) ->
+            require(next.startProgress >= prev.endProgress - 0.0001f) {
+                "Scene ${sceneIndex + 1} subject ${subjectIndex + 1} has overlapping sequential actions."
+            }
+        }
+        return sorted
+    }
+
     private fun validateSubject(subject: AnimationSceneCardSubject, sceneIndex: Int, subjectIndex: Int) {
-        val label = "Scene " + (sceneIndex + 1) + " subject " + (subjectIndex + 1)
+        val label = "Scene ${sceneIndex + 1} subject ${subjectIndex + 1}"
         require(subject.name.isNotBlank() && subject.description.isNotBlank()) {
-            label + " needs a name and visual description."
+            "$label needs a name and visual description."
         }
         require(subject.name.length <= 80 && subject.description.length <= 400) {
-            label + " name or visual description is too long."
+            "$label name or visual description is too long."
         }
         require(subject.motionName.length <= 80 && subject.motionIntent.length <= 400) {
-            label + " motion description is too long."
+            "$label motion description is too long."
         }
         require(subject.x.isFinite() && subject.x in 0.05f..0.95f &&
             subject.y.isFinite() && subject.y in 0.05f..0.95f
-        ) { label + " position must be normalized to 0.05..0.95." }
+        ) { "$label position must be normalized to 0.05..0.95." }
         require(subject.width.isFinite() && subject.width in 0.02f..0.85f &&
             subject.height.isFinite() && subject.height in 0.02f..0.85f
-        ) { label + " width and height must be normalized to 0.02..0.85." }
+        ) { "$label width and height must be normalized to 0.02..0.85." }
         require(subject.motionName.isNotBlank() && subject.motionIntent.isNotBlank()) {
-            label + " motion description must not be blank."
+            "$label motion description must not be blank."
+        }
+        subject.sides?.let { s ->
+            require(s in 3..16) { "$label polygon sides must be between 3 and 16." }
+        }
+        subject.cornerRadius?.let { r ->
+            require(r.isFinite() && r in 0.02f..0.45f) { "$label cornerRadius must be between 0.02 and 0.45." }
         }
         if (subject.keyframes.isNotEmpty()) {
-            require(subject.keyframes.size in 2..24) { label + " needs 2..24 keyframes for motion." }
-            require(kotlin.math.abs(subject.keyframes.first().progress) < 0.0001f &&
-                kotlin.math.abs(subject.keyframes.last().progress - 1f) < 0.0001f
-            ) { label + " keyframes must begin at progress 0 and end at progress 1." }
+            require(subject.keyframes.size in 2..24) { "$label needs 2..24 keyframes for motion." }
+            require(abs(subject.keyframes.first().progress) < 0.0001f &&
+                abs(subject.keyframes.last().progress - 1f) < 0.0001f
+            ) { "$label keyframes must begin at progress 0 and end at progress 1." }
             require(subject.keyframes.zipWithNext().all { (a, b) -> b.progress > a.progress }) {
-                label + " keyframe progress values must be strictly increasing."
+                "$label keyframe progress values must be strictly increasing."
             }
         }
         subject.keyframes.forEach { key ->
@@ -216,11 +504,11 @@ object AnimationSceneCardParser {
                 key.rotationDegrees.isFinite() &&
                 key.scaleX.isFinite() && key.scaleX in 0.1f..4f &&
                 key.scaleY.isFinite() && key.scaleY in 0.1f..4f
-            ) { label + " contains an invalid keyframe." }
+            ) { "$label contains an invalid keyframe." }
         }
     }
 
-    private fun validateStableSubjects(card: AnimationSceneCard) {
+    internal fun validateStableSubjects(card: AnimationSceneCard) {
         val identities = mutableMapOf<String, AnimationSceneCardSubject>()
         card.scenes.forEach { scene ->
             scene.subjects.forEach { subject ->
@@ -230,100 +518,748 @@ object AnimationSceneCardParser {
                         previous.description == subject.description &&
                         previous.shape == subject.shape &&
                         previous.color == subject.color &&
-                        previous.width == subject.width &&
-                        previous.height == subject.height
+                        abs(previous.width - subject.width) < 0.0001f &&
+                        abs(previous.height - subject.height) < 0.0001f
                     ) {
-                        "Recurring subject " + subject.id + " changes its visual identity between scenes."
+                        "Recurring subject ${subject.id} changes its visual identity between scenes."
                     }
                 }
             }
         }
     }
 
-    private fun parseShape(value: String): AnimationSceneCardShape =
-        runCatching { AnimationSceneCardShape.valueOf(value.trim().uppercase()) }
+    internal fun parseShape(value: String): AnimationSceneCardShape {
+        val key = value.trim().uppercase().replace('-', '_').replace(' ', '_')
+        shapeAliases[key]?.let { return it }
+        return runCatching { AnimationSceneCardShape.valueOf(key) }
             .getOrElse {
                 throw IllegalArgumentException(
-                    "Unsupported drawing shape '" + value + "'. Supported shapes: CIRCLE, RECTANGLE, TRIANGLE."
+                    "Unsupported drawing shape '$value'. Supported shapes: " +
+                        AnimationSceneCardShape.entries.joinToString(", ") { it.name } + "."
                 )
             }
+    }
 
-    private fun parseColor(value: String, field: String): ColorRole =
-        runCatching { ColorRole.valueOf(value.trim().uppercase()) }
+    internal fun parseColor(value: String, field: String): ColorRole {
+        val key = value.trim().uppercase().replace('-', '_').replace(' ', '_')
+        colorAliases[key]?.let { return it }
+        return runCatching { ColorRole.valueOf(key) }
             .getOrElse {
                 throw IllegalArgumentException(
-                    "Unsupported " + field + " role '" + value + "'. Use a ColorRole supported by Sflip."
+                    "Unsupported $field role '$value'. Use a ColorRole supported by Sflip."
                 )
             }
+    }
 
     private fun requiredString(objectValue: JSONObject, key: String): String =
         objectValue.optString(key, "").trim().also {
-            require(it.isNotBlank()) { "Scene-card field '" + key + "' must not be blank." }
+            require(it.isNotBlank()) { "Scene-card field '$key' must not be blank." }
         }
 
     private fun JSONObject.optNullableString(key: String): String? =
         if (!has(key) || isNull(key)) null else optString(key).trim().takeIf { it.isNotBlank() }
-}
 
-/**
- * Repairs a narrow set of unambiguous semantic omissions using the user's original script.
- * The small local model remains responsible for scene structure; explicit color words and
- * a clearly stated left/right slide are deterministic constraints, not model guesses.
- */
-object AnimationSceneCardScriptNormalizer {
-    private val colorRules = listOf(
-        Regex("\\bblue\\b", RegexOption.IGNORE_CASE) to ColorRole.WATER,
-        Regex("\\bred\\b", RegexOption.IGNORE_CASE) to ColorRole.RED,
-        Regex("\\bgreen\\b", RegexOption.IGNORE_CASE) to ColorRole.FOLIAGE,
-        Regex("\\b(gray|grey)\\b", RegexOption.IGNORE_CASE) to ColorRole.STONE,
-        Regex("\\bbrown\\b", RegexOption.IGNORE_CASE) to ColorRole.WOOD,
-        Regex("\\b(yellow|orange)\\b", RegexOption.IGNORE_CASE) to ColorRole.ACCENT,
-        Regex("\\bwhite\\b", RegexOption.IGNORE_CASE) to ColorRole.HIGHLIGHT,
-        Regex("\\bblack\\b", RegexOption.IGNORE_CASE) to ColorRole.SHADOW,
-    )
-
-    fun normalize(card: AnimationSceneCard, script: String): AnimationSceneCard {
-        val direction = when {
-            Regex("\\bleft\\b[\\s\\S]*\\bright\\b", RegexOption.IGNORE_CASE).containsMatchIn(script) -> 1
-            Regex("\\bright\\b[\\s\\S]*\\bleft\\b", RegexOption.IGNORE_CASE).containsMatchIn(script) -> -1
-            else -> 0
-        }
-        val scenes = card.scenes.map { scene ->
-            val subjects = scene.subjects.map { subject ->
-                val appearance = subject.name + " " + subject.description
-                val explicitColor = colorRules.firstOrNull { (pattern, _) -> pattern.containsMatchIn(appearance) }?.second
-                val motionText = subject.motionName + " " + subject.motionIntent
-                val isSlide = Regex("\\b(slide|sliding|move|moving|glide|gliding)\\b", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(motionText)
-                val staticHorizontalKeys = subject.keyframes.size >= 2 &&
-                    kotlin.math.abs(subject.keyframes.last().x - subject.keyframes.first().x) < 0.05f
-                if (direction != 0 && isSlide && staticHorizontalKeys) {
-                    val startX = if (direction > 0) 0.2f else 0.8f
-                    val endX = if (direction > 0) 0.8f else 0.2f
-                    val first = subject.keyframes.first()
-                    val last = subject.keyframes.last()
-                    subject.copy(
-                        color = explicitColor ?: subject.color,
-                        x = startX,
-                        keyframes = listOf(
-                            first.copy(progress = 0f, x = startX),
-                            first.copy(progress = 0.8f, x = endX),
-                            last.copy(progress = 1f, x = endX),
-                        ),
-                    )
-                } else {
-                    subject.copy(color = explicitColor ?: subject.color)
-                }
-            }
-            scene.copy(subjects = subjects)
-        }
-        return card.copy(scenes = scenes)
+    private fun JSONObject.optNullableFloat(key: String): Float? {
+        if (!has(key) || isNull(key)) return null
+        val v = optDouble(key, Double.NaN).toFloat()
+        require(v.isFinite()) { "Scene-card numeric field '$key' must be finite." }
+        return v
     }
 }
 
 /**
- * Converts compact scene cards into the existing editor-independent production-plan contract.
- * Geometry is created locally by a small, explicit primitive constructor registry.
+ * Reconciles deterministic semantic constraints from the user's natural-language script against
+ * a small local model's scene card output.
+ *
+ * The local model determines scene structure; explicit user constraints (subject colors,
+ * ground/background color separation, rectangular vs. square proportions, ground contact,
+ * travel direction, stopping holds, stationary preservation, and explicit durations) are
+ * strictly honored rather than silently overridden by stale template defaults.
+ */
+object AnimationSceneCardScriptNormalizer {
+    private val colorWordRules: List<Pair<Regex, ColorRole>> = listOf(
+        Regex("""\b(sky[\s-]?blue|light[\s-]?blue|cyan)\b""", RegexOption.IGNORE_CASE) to ColorRole.SKY_BG,
+        Regex("""\b(dark[\s-]?blue|navy|indigo)\b""", RegexOption.IGNORE_CASE) to ColorRole.FABRIC,
+        Regex("""\b(blue|cobalt|azure)\b""", RegexOption.IGNORE_CASE) to ColorRole.WATER,
+        Regex("""\b(red|crimson|scarlet|maroon)\b""", RegexOption.IGNORE_CASE) to ColorRole.RED,
+        Regex("""\b(grass[\s-]?green|light[\s-]?green|olive)\b""", RegexOption.IGNORE_CASE) to ColorRole.GROUND_PROP,
+        Regex("""\b(green|emerald|lime)\b""", RegexOption.IGNORE_CASE) to ColorRole.FOLIAGE,
+        Regex("""\b(silver|metallic|steel)\b""", RegexOption.IGNORE_CASE) to ColorRole.METAL,
+        Regex("""\b(gray|grey|slate|concrete)\b""", RegexOption.IGNORE_CASE) to ColorRole.STONE,
+        Regex("""\b(brown|wooden|wood|tan|cardboard)\b""", RegexOption.IGNORE_CASE) to ColorRole.WOOD,
+        Regex("""\b(yellow|orange|gold|golden|amber)\b""", RegexOption.IGNORE_CASE) to ColorRole.ACCENT,
+        Regex("""\b(white|cream|ivory)\b""", RegexOption.IGNORE_CASE) to ColorRole.HIGHLIGHT,
+        Regex("""\b(black|charcoal)\b""", RegexOption.IGNORE_CASE) to ColorRole.SHADOW,
+    )
+
+    private val durationSecPattern = Regex("""\b(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b""", RegexOption.IGNORE_CASE)
+    private val durationFramePattern = Regex("""\b(\d+)\s*frames?\b""", RegexOption.IGNORE_CASE)
+    private val groundMentionPattern = Regex(
+        """\b(?:flat\s+|level\s+|plain\s+|solid\s+|smooth\s+)?(?:(?:dark|light|sky|grass)\s+)?(?:[a-z]+\s+){0,2}(floor|ground|surface|road|pavement|platform|grass|lawn|sand|snow)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val skyMentionPattern = Regex(
+        """\b(?:(?:clear|bright|dark|light|night|evening|sunset|plain|solid)\s+)?(?:[a-z]+\s+){0,2}(sky|background|backdrop|wall)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val leftToRightPattern = Regex(
+        """\bleft\b[\s\S]{0,40}\bright\b|\bfrom\s+(?:the\s+)?left\b|\btowards?\s+(?:the\s+)?right\b|\brightward\b|\bto\s+(?:the\s+)?right\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val rightToLeftPattern = Regex(
+        """\bright\b[\s\S]{0,40}\bleft\b|\bfrom\s+(?:the\s+)?right\b|\btowards?\s+(?:the\s+)?left\b|\bleftward\b|\bto\s+(?:the\s+)?left\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val downwardPattern = Regex(
+        """\b(fall|falls|falling|drop|drops|dropping|downward|from\s+above|top\s+to\s+bottom)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val upwardPattern = Regex(
+        """\b(rise|rises|rising|ascend|ascends|upward|bottom\s+to\s+top|floats?\s+up)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val horizontalTravelPattern = Regex(
+        """\b(slide|slides|sliding|move|moves|moving|glide|glides|gliding|roll|rolls|rolling|walk|walks|walking|run|runs|running|drive|drives|driving|cross|crosses|crossing|travel|travels|shift|shifts|skid|skids|push|pushes|drag|drags|fly|flies|flying|drift|drifts)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val stopHoldPattern = Regex(
+        """\b(then\s+stops?|and\s+stops?|comes?\s+to\s+a\s+(?:stop|halt|rest)|halts?|settles?|holds?\s+(?:at|its|the\s+final)|stops?\s+(?:at|on)\s+the|rests?\s+(?:at|on)\s+the|freezes?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val pureStationaryPattern = Regex(
+        """\b(stays?\s+still|remains?\s+(?:still|stationary|motionless)|is\s+stationary|does\s+not\s+move|doesn't\s+move|never\s+moves|completely\s+still|static\s+hold)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val holdSceneMotionPattern = Regex(
+        """\b(hold|holds|holding|stop|stops|stopped|rest|rests|resting|still|stationary|idle|motionless|wait|freeze)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val groundContactPattern = Regex(
+        """\b(across|along|on|over|upon)\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+){0,3}(floor|ground|surface|road|pavement|platform|grass|lawn)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val squarePattern = Regex("""\b(square|cube)\b""", RegexOption.IGNORE_CASE)
+    private val rectangularPattern = Regex("""\b(rectangular|rectangle|oblong|wide|long|flat|horizontal)\b""", RegexOption.IGNORE_CASE)
+    private val roundedPattern = Regex("""\b(rounded[\s-]?(?:rectangle|rect|box|square|corners?))\b""", RegexOption.IGNORE_CASE)
+    private val tallPattern = Regex("""\b(tall|vertical|upright|pillar|tower|slender)\b""", RegexOption.IGNORE_CASE)
+
+    /** Backwards-compatible entry point returning the reconciled [AnimationSceneCard]. */
+    fun normalize(card: AnimationSceneCard, script: String): AnimationSceneCard =
+        reconcile(card, script).card
+
+    /** Reconciles [card] against [script] and returns both the updated card and a list of repairs. */
+    fun reconcile(
+        card: AnimationSceneCard,
+        script: String,
+        fps: Int? = null,
+    ): SceneCardNormalizationResult {
+        val repairs = mutableListOf<String>()
+        val scriptTrimmed = script.trim()
+
+        // Step 1: Canonical visual identity per recurring subject ID so multi-scene continuity holds.
+        val singleUniqueSubject = card.scenes.flatMap { it.subjects }.map { it.id }.distinct().size == 1
+        val canonicalIdentity = LinkedHashMap<String, CanonicalVisualIdentity>()
+        card.scenes.forEach { scene ->
+            scene.subjects.forEach { subject ->
+                if (subject.id !in canonicalIdentity) {
+                    canonicalIdentity[subject.id] = reconcileIdentity(
+                        subject = subject,
+                        script = scriptTrimmed,
+                        allowSingleSubjectScriptScan = singleUniqueSubject || scene.subjects.size == 1,
+                        repairs = repairs,
+                    )
+                }
+            }
+        }
+
+        // Step 2: Explicit duration reconciliation for single-scene scripts.
+        val explicitDurationSec = extractExplicitDurationSeconds(scriptTrimmed, fps)
+
+        // Step 3: Explicit background/ground cues from the script.
+        val scriptGroundMention = groundMentionPattern.find(scriptTrimmed)?.value
+        val scriptGroundColor = scriptGroundMention?.let { matchFirstColor(it) }
+        val scriptSkyMention = skyMentionPattern.find(scriptTrimmed)?.value
+        val scriptSkyColor = scriptSkyMention?.let { matchSkyColor(it) }
+
+        val scriptHasLeftToRight = leftToRightPattern.containsMatchIn(scriptTrimmed)
+        val scriptHasRightToLeft = rightToLeftPattern.containsMatchIn(scriptTrimmed)
+        val scriptDirection = when {
+            scriptHasLeftToRight && !scriptHasRightToLeft -> 1
+            scriptHasRightToLeft && !scriptHasLeftToRight -> -1
+            scriptHasLeftToRight && scriptHasRightToLeft -> {
+                val lrIndex = leftToRightPattern.find(scriptTrimmed)?.range?.first ?: Int.MAX_VALUE
+                val rlIndex = rightToLeftPattern.find(scriptTrimmed)?.range?.first ?: Int.MAX_VALUE
+                if (lrIndex <= rlIndex) 1 else -1
+            }
+            else -> 0
+        }
+        val scriptWantsStopHold = stopHoldPattern.containsMatchIn(scriptTrimmed)
+        val scriptHasGroundContact = groundContactPattern.containsMatchIn(scriptTrimmed)
+        val scriptPureStationary = pureStationaryPattern.containsMatchIn(scriptTrimmed) &&
+            !horizontalTravelPattern.containsMatchIn(scriptTrimmed) &&
+            !downwardPattern.containsMatchIn(scriptTrimmed) &&
+            !upwardPattern.containsMatchIn(scriptTrimmed) &&
+            !Regex("""\b(bounce|bounces|jump|jumps|rotate|rotates|spin|spins|scale|grow|shrink)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(scriptTrimmed)
+
+        // Track last raw and repaired positions across scenes for clean multi-scene hold continuity.
+        val lastRawEndX = mutableMapOf<String, Float>()
+        val lastRepairedEndX = mutableMapOf<String, Float>()
+        val lastRepairedEndY = mutableMapOf<String, Float>()
+
+        val reconciledScenes = card.scenes.mapIndexed { sceneIndex, scene ->
+            val duration = if (card.scenes.size == 1 && explicitDurationSec != null &&
+                explicitDurationSec in 0.5f..30f &&
+                abs(scene.durationSeconds - explicitDurationSec) > 0.05f
+            ) {
+                repairs += "scene ${sceneIndex + 1}: durationSeconds ${scene.durationSeconds} -> $explicitDurationSec (matched explicit script timing)"
+                explicitDurationSec
+            } else {
+                scene.durationSeconds
+            }
+
+            val background = reconcileBackground(
+                bg = scene.background,
+                sceneIndex = sceneIndex,
+                hasGroundMention = scriptGroundMention != null,
+                scriptGroundColor = scriptGroundColor,
+                scriptSkyColor = scriptSkyColor,
+                repairs = repairs,
+            )
+
+            val subjects = scene.subjects.map { rawSubject ->
+                val identity = canonicalIdentity.getValue(rawSubject.id)
+                val baseSubject = rawSubject.copy(
+                    shape = identity.shape,
+                    color = identity.color,
+                    width = identity.width,
+                    height = identity.height,
+                )
+                val isSingleInScene = scene.subjects.size == 1
+                val motionText = "${baseSubject.motionName} ${baseSubject.motionIntent}"
+                val isExplicitHoldScene = holdSceneMotionPattern.containsMatchIn(baseSubject.motionName) &&
+                    !horizontalTravelPattern.containsMatchIn(baseSubject.motionName) &&
+                    (baseSubject.keyframes.isEmpty() || isStaticKeyframes(baseSubject.keyframes))
+                val subjectIsPureStationary = scriptPureStationary ||
+                    (isExplicitHoldScene && card.scenes.size > 1 && sceneIndex > 0) ||
+                    (pureStationaryPattern.containsMatchIn(motionText) && !horizontalTravelPattern.containsMatchIn(motionText))
+
+                val rawStartX = rawSubject.keyframes.firstOrNull()?.x ?: rawSubject.x
+                val rawEndX = rawSubject.keyframes.lastOrNull()?.x ?: rawSubject.x
+
+                val hasExplicitActions = baseSubject.actions.isNotEmpty()
+                val updated = if (hasExplicitActions) {
+                    baseSubject
+                } else if (subjectIsPureStationary) {
+                    // Preserve stationary object; if this is a later hold scene whose model X was stale,
+                    // inherit continuity from the previous scene's repaired end position.
+                    val prevRaw = lastRawEndX[rawSubject.id]
+                    val prevRepairedX = lastRepairedEndX[rawSubject.id]
+                    val prevRepairedY = lastRepairedEndY[rawSubject.id]
+                    val inheritedX = if (sceneIndex > 0 && prevRaw != null && prevRepairedX != null &&
+                        abs(rawStartX - prevRaw) < 0.02f && abs(prevRepairedX - rawStartX) >= 0.05f
+                    ) {
+                        repairs += "subject '${rawSubject.id}' scene ${sceneIndex + 1}: hold x $rawStartX -> $prevRepairedX (continuity from previous scene)"
+                        prevRepairedX
+                    } else {
+                        baseSubject.x
+                    }
+                    val groundY = background.groundColor?.let { background.groundY }
+                    val inheritedY = if (sceneIndex > 0 && prevRepairedY != null &&
+                        abs(rawSubject.y - prevRepairedY) > 0.02f && scriptHasGroundContact
+                    ) {
+                        prevRepairedY
+                    } else if (groundY != null && scriptHasGroundContact &&
+                        shouldSnapToGround(baseSubject, groundY)
+                    ) {
+                        computeRestY(baseSubject, groundY)
+                    } else {
+                        baseSubject.y
+                    }
+                    val keys = if (baseSubject.keyframes.isEmpty()) {
+                        emptyList()
+                    } else {
+                        listOf(
+                            baseSubject.keyframes.first().copy(progress = 0f, x = inheritedX, y = inheritedY),
+                            baseSubject.keyframes.last().copy(progress = 1f, x = inheritedX, y = inheritedY),
+                        )
+                    }
+                    baseSubject.copy(x = inheritedX, y = inheritedY, keyframes = keys)
+                } else {
+                    reconcileMotion(
+                        subject = baseSubject,
+                        sceneIndex = sceneIndex,
+                        background = background,
+                        script = scriptTrimmed,
+                        isSingleInScene = isSingleInScene,
+                        scriptDirection = scriptDirection,
+                        scriptWantsStopHold = scriptWantsStopHold,
+                        scriptHasGroundContact = scriptHasGroundContact,
+                        repairs = repairs,
+                    )
+                }
+
+                lastRawEndX[rawSubject.id] = rawEndX
+                lastRepairedEndX[rawSubject.id] = updated.keyframes.lastOrNull()?.x ?: updated.x
+                lastRepairedEndY[rawSubject.id] = updated.keyframes.lastOrNull()?.y ?: updated.y
+                updated
+            }
+
+            scene.copy(
+                durationSeconds = duration,
+                background = background,
+                subjects = subjects,
+            )
+        }
+
+        val resultCard = card.copy(scenes = reconciledScenes)
+        return SceneCardNormalizationResult(resultCard, repairs)
+    }
+
+    private data class CanonicalVisualIdentity(
+        val shape: AnimationSceneCardShape,
+        val color: ColorRole,
+        val width: Float,
+        val height: Float,
+    )
+
+    private fun reconcileIdentity(
+        subject: AnimationSceneCardSubject,
+        script: String,
+        allowSingleSubjectScriptScan: Boolean,
+        repairs: MutableList<String>,
+    ): CanonicalVisualIdentity {
+        val appearance = stripEnvironmentClauses("${subject.name} ${subject.description}")
+
+        // 1. Shape refinement (e.g. rounded rectangle when explicitly asked).
+        val shapeText = if (allowSingleSubjectScriptScan) "$appearance $script" else appearance
+        val shape = if (subject.shape == AnimationSceneCardShape.RECTANGLE &&
+            roundedPattern.containsMatchIn(shapeText)
+        ) {
+            repairs += "subject '${subject.id}': shape RECTANGLE -> ROUNDED_RECTANGLE (explicitly requested rounded corners)"
+            AnimationSceneCardShape.ROUNDED_RECTANGLE
+        } else {
+            subject.shape
+        }
+
+        // 2. Color reconciliation: appearance -> subject-scoped script phrase -> single-subject stripped script.
+        val appearanceColor = matchFirstColor(appearance)
+        val scopedScriptColor = matchSubjectScopedColor(subject, script)
+        val fallbackSingleColor = if (allowSingleSubjectScriptScan && appearanceColor == null && scopedScriptColor == null) {
+            val stripped = stripEnvironmentClauses(script)
+            val distinctMatches = colorWordRules
+                .filter { (pattern, _) -> pattern.containsMatchIn(stripped) }
+                .map { it.second }
+                .distinct()
+            if (distinctMatches.size == 1) distinctMatches.single() else null
+        } else {
+            null
+        }
+        val reconciledColor = appearanceColor ?: scopedScriptColor ?: fallbackSingleColor ?: subject.color
+        if (reconciledColor != subject.color) {
+            repairs += "subject '${subject.id}': color ${subject.color.name} -> ${reconciledColor.name} (matched script/description)"
+        }
+
+        // 3. Aspect-ratio / proportion reconciliation.
+        var width = subject.width
+        var height = subject.height
+        val proportionText = if (allowSingleSubjectScriptScan) {
+            "${subject.name} ${subject.description} ${stripEnvironmentClauses(script)}"
+        } else {
+            "${subject.name} ${subject.description}"
+        }
+        val explicitlySquare = squarePattern.containsMatchIn(proportionText) && !rectangularPattern.containsMatchIn(proportionText)
+        val explicitlyRectangular = rectangularPattern.containsMatchIn(proportionText)
+        val explicitlyTall = tallPattern.containsMatchIn(proportionText)
+
+        when (shape) {
+            AnimationSceneCardShape.RECTANGLE,
+            AnimationSceneCardShape.ROUNDED_RECTANGLE,
+            AnimationSceneCardShape.BOX -> {
+                if (!explicitlySquare) {
+                    if (explicitlyTall && height <= width + 0.03f) {
+                        val nextW = min(width, 0.14f).coerceIn(0.06f, 0.35f)
+                        val nextH = max(height, 0.26f).coerceIn(0.18f, 0.60f)
+                        repairs += "subject '${subject.id}': dimensions ${width}x$height -> ${nextW}x$nextH (tall proportion)"
+                        width = nextW
+                        height = nextH
+                    } else if ((explicitlyRectangular && width <= height + 0.04f) ||
+                        abs(width - height) < 0.03f
+                    ) {
+                        val nextW = max(width, 0.24f).coerceIn(0.16f, 0.65f)
+                        val nextH = min(height, 0.15f).coerceIn(0.08f, (nextW * 0.65f).coerceAtLeast(0.08f))
+                        repairs += "subject '${subject.id}': dimensions ${width}x$height -> ${nextW}x$nextH (rectangular proportion)"
+                        width = nextW
+                        height = nextH
+                    }
+                }
+            }
+            AnimationSceneCardShape.VEHICLE -> {
+                if (width <= height + 0.04f) {
+                    val nextW = max(width, 0.28f).coerceIn(0.18f, 0.60f)
+                    val nextH = min(height, 0.16f).coerceIn(0.09f, 0.35f)
+                    repairs += "subject '${subject.id}': dimensions ${width}x$height -> ${nextW}x$nextH (vehicle landscape proportion)"
+                    width = nextW
+                    height = nextH
+                }
+            }
+            AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.TREE -> {
+                if (height <= width + 0.02f) {
+                    val nextW = min(width, 0.18f).coerceIn(0.08f, 0.40f)
+                    val nextH = max(height, 0.32f).coerceIn(0.20f, 0.70f)
+                    repairs += "subject '${subject.id}': dimensions ${width}x$height -> ${nextW}x$nextH (upright proportion)"
+                    width = nextW
+                    height = nextH
+                }
+            }
+            else -> Unit
+        }
+
+        return CanonicalVisualIdentity(shape, reconciledColor, width, height)
+    }
+
+    private fun reconcileBackground(
+        bg: AnimationSceneCardBackground,
+        sceneIndex: Int,
+        hasGroundMention: Boolean,
+        scriptGroundColor: ColorRole?,
+        scriptSkyColor: ColorRole?,
+        repairs: MutableList<String>,
+    ): AnimationSceneCardBackground {
+        var sky = scriptSkyColor ?: bg.skyColor
+        if (scriptSkyColor != null && scriptSkyColor != bg.skyColor) {
+            repairs += "scene ${sceneIndex + 1} background: skyColor ${bg.skyColor.name} -> ${scriptSkyColor.name}"
+        }
+        var ground = bg.groundColor
+        if (ground == null && hasGroundMention) {
+            ground = scriptGroundColor ?: ColorRole.STONE
+            repairs += "scene ${sceneIndex + 1} background: added missing groundColor ${ground.name}"
+        } else if (ground != null && scriptGroundColor != null && ground != scriptGroundColor) {
+            repairs += "scene ${sceneIndex + 1} background: groundColor ${ground.name} -> ${scriptGroundColor.name}"
+            ground = scriptGroundColor
+        }
+        // Prevent sky and floor from collapsing into the exact same solid fill color.
+        if (ground != null && sky == ground && scriptSkyColor != ground) {
+            val replacement = if (ground == ColorRole.SKY_BG) ColorRole.HIGHLIGHT else ColorRole.SKY_BG
+            repairs += "scene ${sceneIndex + 1} background: separated skyColor ${sky.name} -> ${replacement.name} to contrast with groundColor ${ground.name}"
+            sky = replacement
+        }
+        return bg.copy(skyColor = sky, groundColor = ground)
+    }
+
+    private fun reconcileMotion(
+        subject: AnimationSceneCardSubject,
+        sceneIndex: Int,
+        background: AnimationSceneCardBackground,
+        script: String,
+        isSingleInScene: Boolean,
+        scriptDirection: Int,
+        scriptWantsStopHold: Boolean,
+        scriptHasGroundContact: Boolean,
+        repairs: MutableList<String>,
+    ): AnimationSceneCardSubject {
+        val motionText = "${subject.motionName} ${subject.motionIntent}"
+        val combinedMotionText = if (isSingleInScene) "$motionText $script" else motionText
+        val inferredKind = MotionKind.infer(combinedMotionText)
+        val explicitDir = MotionDirection.parseOrNull(subject.direction)
+
+        val localDir = when {
+            explicitDir == MotionDirection.LEFT_TO_RIGHT -> 1
+            explicitDir == MotionDirection.RIGHT_TO_LEFT -> -1
+            leftToRightPattern.containsMatchIn(motionText) -> 1
+            rightToLeftPattern.containsMatchIn(motionText) -> -1
+            isSingleInScene -> scriptDirection
+            else -> 0
+        }
+
+        val isHorizontalTravel = inferredKind in setOf(MotionKind.SLIDE, MotionKind.MOVE, MotionKind.ROLL) ||
+            horizontalTravelPattern.containsMatchIn(combinedMotionText) ||
+            (inferredKind == MotionKind.JUMP && localDir != 0)
+        val wantsHold = subject.holdAtEnd == true ||
+            stopHoldPattern.containsMatchIn(motionText) ||
+            (isSingleInScene && scriptWantsStopHold)
+
+        val groundY = background.groundColor?.let { background.groundY }
+        val restY = groundY?.let { computeRestY(subject, it) }
+
+        // Keep horizontal ground motion seated cleanly on the floor surface instead of floating at y=0.5.
+        val snapFloor = restY != null &&
+            (scriptHasGroundContact || groundContactPattern.containsMatchIn(motionText)) &&
+            inferredKind !in setOf(MotionKind.FALL, MotionKind.BOUNCE) &&
+            shouldSnapToGround(subject, groundY)
+
+        if (localDir != 0 && isHorizontalTravel) {
+            val halfW = subject.width * 0.45f
+            val leftX = if (subject.width <= 0.34f) 0.2f else (halfW + 0.05f).coerceIn(0.2f, 0.42f)
+            val rightX = if (subject.width <= 0.34f) 0.8f else (1f - halfW - 0.05f).coerceIn(0.58f, 0.8f)
+            val startX = if (localDir > 0) leftX else rightX
+            val endX = if (localDir > 0) rightX else leftX
+
+            val keys = subject.keyframes
+            val missingKeys = keys.size < 2
+            val staticKeys = keys.size >= 2 && abs(keys.last().x - keys.first().x) < 0.05f
+            val reversedKeys = keys.size >= 2 && (keys.last().x - keys.first().x) * localDir < -0.05f
+
+            if (missingKeys || staticKeys || reversedKeys) {
+                val baseFirst = keys.firstOrNull() ?: AnimationSceneCardKeyframe(0f, startX, subject.y, 0f, 1f, 1f)
+                val baseLast = keys.lastOrNull() ?: AnimationSceneCardKeyframe(1f, endX, subject.y, 0f, 1f, 1f)
+                val travelY = if (snapFloor && restY != null) restY else baseFirst.y
+                val repairedKeys = if (wantsHold || staticKeys) {
+                    listOf(
+                        baseFirst.copy(progress = 0f, x = startX, y = travelY),
+                        baseFirst.copy(progress = 0.8f, x = endX, y = travelY),
+                        baseLast.copy(progress = 1f, x = endX, y = travelY),
+                    )
+                } else {
+                    listOf(
+                        baseFirst.copy(progress = 0f, x = startX, y = travelY),
+                        baseLast.copy(progress = 1f, x = endX, y = travelY),
+                    )
+                }
+                val reason = when {
+                    missingKeys -> "missing keyframes"
+                    reversedKeys -> "reversed direction"
+                    else -> "static horizontal keyframes (${keys.first().x} -> ${keys.last().x})"
+                }
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: repaired horizontal $inferredKind ($reason -> $startX to $endX, y=$travelY)"
+                val repairedMotionName = if (holdSceneMotionPattern.containsMatchIn(subject.motionName)) {
+                    inferredKind.name.lowercase()
+                } else {
+                    subject.motionName
+                }
+                return subject.copy(
+                    x = startX,
+                    y = travelY,
+                    motionName = repairedMotionName,
+                    direction = if (localDir > 0) "LEFT_TO_RIGHT" else "RIGHT_TO_LEFT",
+                    holdAtEnd = wantsHold || subject.holdAtEnd == true,
+                    keyframes = repairedKeys,
+                )
+            }
+
+            // Direction already valid: still apply ground-contact seating and missing trailing hold if requested.
+            var adjustedKeys = keys
+            var adjustedY = subject.y
+            if (snapFloor && restY != null && keys.all { abs(it.y - keys.first().y) < 0.02f }) {
+                adjustedY = restY
+                adjustedKeys = adjustedKeys.map { it.copy(y = restY) }
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: seated onto floor y=${subject.y} -> $restY"
+            }
+            if (wantsHold && adjustedKeys.size == 2) {
+                val first = adjustedKeys.first()
+                val last = adjustedKeys.last()
+                adjustedKeys = listOf(
+                    first.copy(progress = 0f),
+                    last.copy(progress = 0.8f),
+                    last.copy(progress = 1f),
+                )
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: added trailing stop/hold beat at progress 0.8..1.0"
+            }
+            return subject.copy(y = adjustedY, keyframes = adjustedKeys, holdAtEnd = wantsHold || subject.holdAtEnd == true)
+        }
+
+        // Vertical fall / bounce repair when static or missing keyframes.
+        if (inferredKind in setOf(MotionKind.FALL, MotionKind.BOUNCE) || downwardPattern.containsMatchIn(combinedMotionText)) {
+            val keys = subject.keyframes
+            val staticY = keys.size < 2 || abs(keys.last().y - keys.first().y) < 0.05f
+            if (staticY) {
+                val targetY = restY ?: 0.72f
+                val startY = min(subject.y, 0.22f).coerceIn(0.10f, max(0.12f, targetY - 0.15f))
+                val repairedKeys = listOf(
+                    AnimationSceneCardKeyframe(0f, subject.x, startY, 0f, 1f, 1f),
+                    AnimationSceneCardKeyframe(1f, subject.x, targetY, 0f, 1f, 1f),
+                )
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: repaired vertical $inferredKind ($startY -> $targetY)"
+                return subject.copy(
+                    y = startY,
+                    motionName = inferredKind.name.lowercase(),
+                    holdAtEnd = wantsHold || inferredKind == MotionKind.BOUNCE,
+                    keyframes = repairedKeys,
+                )
+            }
+        }
+
+        // Upward rise repair when static or missing keyframes.
+        if (upwardPattern.containsMatchIn(combinedMotionText)) {
+            val keys = subject.keyframes
+            val staticY = keys.size < 2 || abs(keys.last().y - keys.first().y) < 0.05f
+            if (staticY) {
+                val startY = restY ?: max(subject.y, 0.72f).coerceIn(0.45f, 0.88f)
+                val endY = 0.22f
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: repaired upward rise ($startY -> $endY)"
+                return subject.copy(
+                    y = startY,
+                    keyframes = listOf(
+                        AnimationSceneCardKeyframe(0f, subject.x, startY, 0f, 1f, 1f),
+                        AnimationSceneCardKeyframe(1f, subject.x, endY, 0f, 1f, 1f),
+                    ),
+                )
+            }
+        }
+
+        // Rotation repair when static rotation keyframes.
+        if (inferredKind == MotionKind.ROTATE) {
+            val keys = subject.keyframes
+            val staticRot = keys.size < 2 || abs(keys.last().rotationDegrees - keys.first().rotationDegrees) < 1f
+            if (staticRot) {
+                val ccw = Regex("""\b(counter[\s-]?clockwise|anticlockwise|ccw)\b""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(combinedMotionText)
+                val endRot = if (ccw) -360f else 360f
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: repaired rotation (0 -> $endRot deg)"
+                return subject.copy(
+                    keyframes = listOf(
+                        AnimationSceneCardKeyframe(0f, subject.x, subject.y, 0f, 1f, 1f),
+                        AnimationSceneCardKeyframe(1f, subject.x, subject.y, endRot, 1f, 1f),
+                    ),
+                )
+            }
+        }
+
+        // Scale repair when static scale keyframes.
+        if (inferredKind == MotionKind.SCALE) {
+            val keys = subject.keyframes
+            val staticScale = keys.size < 2 ||
+                (abs(keys.last().scaleX - keys.first().scaleX) < 0.02f && abs(keys.last().scaleY - keys.first().scaleY) < 0.02f)
+            if (staticScale) {
+                val shrink = Regex("""\b(shrink|shrinks|shrinking|smaller|contract)\b""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(combinedMotionText)
+                val targetScale = if (shrink) 0.55f else 1.45f
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: repaired scale (1.0 -> $targetScale)"
+                return subject.copy(
+                    keyframes = listOf(
+                        AnimationSceneCardKeyframe(0f, subject.x, subject.y, 0f, 1f, 1f),
+                        AnimationSceneCardKeyframe(1f, subject.x, subject.y, 0f, targetScale, targetScale),
+                    ),
+                )
+            }
+        }
+
+        // Otherwise ground-snap if floating on a floor-grounded non-falling action (e.g. jump in place).
+        if (snapFloor && restY != null) {
+            val nextKeys = if (subject.keyframes.isEmpty()) {
+                emptyList()
+            } else {
+                subject.keyframes.map { it.copy(y = restY) }
+            }
+            repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: seated onto floor y=${subject.y} -> $restY"
+            return subject.copy(y = restY, keyframes = nextKeys)
+        }
+
+        return subject
+    }
+
+    private fun shouldSnapToGround(subject: AnimationSceneCardSubject, groundY: Float): Boolean {
+        val restY = computeRestY(subject, groundY)
+        return abs(subject.y - restY) > 0.06f
+    }
+
+    private fun computeRestY(subject: AnimationSceneCardSubject, groundY: Float): Float {
+        val bottomLocal = SubjectConstructorRegistry.bottomLocalYFor(subject.shape)
+        val halfBelow = (bottomLocal - 0.5f) * subject.height
+        return (groundY - halfBelow).coerceIn(0.10f, 0.92f)
+    }
+
+    private fun isStaticKeyframes(keys: List<AnimationSceneCardKeyframe>): Boolean {
+        if (keys.size < 2) return true
+        val first = keys.first()
+        return keys.all {
+            abs(it.x - first.x) < 0.01f &&
+                abs(it.y - first.y) < 0.01f &&
+                abs(it.rotationDegrees - first.rotationDegrees) < 0.5f &&
+                abs(it.scaleX - first.scaleX) < 0.01f &&
+                abs(it.scaleY - first.scaleY) < 0.01f
+        }
+    }
+
+    private fun matchFirstColor(text: String): ColorRole? =
+        colorWordRules.firstOrNull { (pattern, _) -> pattern.containsMatchIn(text) }?.second
+
+    private fun matchSkyColor(text: String): ColorRole? {
+        val lower = text.lowercase()
+        return when {
+            Regex("""\b(night|dark|midnight|black)\b""").containsMatchIn(lower) -> ColorRole.SHADOW
+            Regex("""\b(sunset|orange|golden|yellow)\b""").containsMatchIn(lower) -> ColorRole.ACCENT
+            Regex("""\b(white|blank|plain|cream)\b""").containsMatchIn(lower) -> ColorRole.HIGHLIGHT
+            Regex("""\b(blue|clear|day|bright)\b""").containsMatchIn(lower) -> ColorRole.SKY_BG
+            Regex("""\b(grey|gray|overcast|cloudy)\b""").containsMatchIn(lower) -> ColorRole.STONE
+            else -> matchFirstColor(text)
+        }
+    }
+
+    private fun matchSubjectScopedColor(subject: AnimationSceneCardSubject, script: String): ColorRole? {
+        val nouns = buildSet {
+            addAll(
+                subject.name.lowercase()
+                    .split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 3 && it !in STOP_WORDS },
+            )
+            addAll(shapeKeywords(subject.shape))
+        }
+        if (nouns.isEmpty()) return null
+        val nounAlternation = nouns.joinToString("|") { Regex.escape(it) }
+        val phrasePattern = Regex(
+            """\b([a-z-]+(?:\s+[a-z-]+){0,3})\s+(?:$nounAlternation)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        for (match in phrasePattern.findAll(script)) {
+            val prefix = match.groupValues[1]
+            val found = matchFirstColor(prefix)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun stripEnvironmentClauses(text: String): String {
+        var cleaned = text
+        cleaned = groundMentionPattern.replace(cleaned, " ")
+        cleaned = skyMentionPattern.replace(cleaned, " ")
+        return cleaned
+    }
+
+    private fun shapeKeywords(shape: AnimationSceneCardShape): List<String> = when (shape) {
+        AnimationSceneCardShape.CIRCLE -> listOf("circle", "disc", "dot", "ring")
+        AnimationSceneCardShape.RECTANGLE -> listOf("rectangle", "rectangular", "box", "block", "bar", "crate", "square", "brick")
+        AnimationSceneCardShape.ROUNDED_RECTANGLE -> listOf("rectangle", "box", "card", "pill", "capsule", "button")
+        AnimationSceneCardShape.TRIANGLE -> listOf("triangle", "wedge", "pyramid", "cone")
+        AnimationSceneCardShape.ELLIPSE -> listOf("ellipse", "oval", "egg")
+        AnimationSceneCardShape.LINE -> listOf("line", "bar", "stick", "rod")
+        AnimationSceneCardShape.CURVE -> listOf("curve", "wave", "ribbon")
+        AnimationSceneCardShape.ARC -> listOf("arc", "arch", "rainbow")
+        AnimationSceneCardShape.PATH -> listOf("path", "trail", "contour")
+        AnimationSceneCardShape.POLYGON -> listOf("polygon", "pentagon", "hexagon", "octagon", "diamond", "star")
+        AnimationSceneCardShape.BALL -> listOf("ball", "sphere", "orb")
+        AnimationSceneCardShape.BOX -> listOf("box", "crate", "cube", "package", "parcel", "block", "rectangle")
+        AnimationSceneCardShape.HUMAN -> listOf("person", "human", "character", "boy", "girl", "man", "woman", "figure")
+        AnimationSceneCardShape.ANIMAL -> listOf("animal", "cat", "dog", "fox", "pet", "rabbit", "bunny", "wolf", "horse", "bird", "fish")
+        AnimationSceneCardShape.TREE -> listOf("tree", "pine", "oak", "sapling")
+        AnimationSceneCardShape.VEHICLE -> listOf("car", "truck", "bus", "van", "vehicle")
+        AnimationSceneCardShape.FURNITURE -> listOf("table", "chair", "desk", "bench", "stool")
+        AnimationSceneCardShape.ENVIRONMENT_OBJECT -> listOf("cloud", "sun", "moon", "rock", "mountain", "hill", "house", "building", "roof", "door", "window", "road", "flower", "leaf")
+        AnimationSceneCardShape.COMPOSITE -> listOf("object", "item", "prop", "composite")
+    }
+
+    private fun extractExplicitDurationSeconds(script: String, fps: Int?): Float? {
+        durationSecPattern.find(script)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { sec ->
+            if (sec.isFinite() && sec in 0.5f..30f) return sec
+        }
+        if (fps != null && fps in 1..60) {
+            durationFramePattern.find(script)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { frames ->
+                val sec = frames.toFloat() / fps.toFloat()
+                if (sec.isFinite() && sec in 0.5f..30f) return sec
+            }
+        }
+        return null
+    }
+
+    private val STOP_WORDS = setOf(
+        "the", "and", "with", "from", "that", "this", "simple", "small", "large", "big", "solid",
+        "red", "blue", "green", "grey", "gray", "brown", "yellow", "orange", "white", "black",
+    )
+}
+
+/**
+ * Converts compact scene cards into the editor-independent [AnimationProductionPlan] contract.
+ * Geometry is created locally via [SubjectConstructorRegistry] and motion via [MotionGeneratorRegistry].
  */
 object AnimationSceneCardPlanAssembler {
     private const val MAX_PROJECT_FRAMES = 10_000
@@ -337,7 +1273,7 @@ object AnimationSceneCardPlanAssembler {
         require(stage.widthPx in 1..8192 && stage.heightPx in 1..8192) {
             "Stage dimensions must be between 1 and 8192 pixels."
         }
-        require(card.schemaVersion == 1) { "Unsupported scene-card schema version: " + card.schemaVersion }
+        require(card.schemaVersion == 1) { "Unsupported scene-card schema version: ${card.schemaVersion}" }
         require(card.scenes.isNotEmpty()) { "The scene card contains no scenes." }
         require(card.unsupportedSubjects.isEmpty()) {
             "These subjects are not yet supported by the current local drawing constructors: " +
@@ -352,6 +1288,7 @@ object AnimationSceneCardPlanAssembler {
         }
 
         val subjectsById = linkedMapOf<String, AnimationSubjectPlan>()
+        val geometryMetaById = linkedMapOf<String, Pair<Float, List<String>>>()
         val scenes = mutableListOf<AnimationScenePlan>()
         val shots = mutableListOf<AnimationShotPlan>()
         val actions = mutableListOf<AnimationActionPlan>()
@@ -360,45 +1297,39 @@ object AnimationSceneCardPlanAssembler {
         card.scenes.forEachIndexed { sceneIndex, scene ->
             val frameCount = sceneFrameCounts[sceneIndex]
             val sceneEnd = sceneStart + frameCount
-            val sceneId = "scene_" + (sceneIndex + 1)
-            val backgroundId = "scene_bg_" + (sceneIndex + 1)
+            val sceneId = "scene_${sceneIndex + 1}"
+            val backgroundId = "scene_bg_${sceneIndex + 1}"
             subjectsById[backgroundId] = createBackgroundSubject(backgroundId, scene)
             val visibleSubjectIds = mutableListOf(backgroundId)
 
             scene.subjects.forEachIndexed { subjectIndex, subject ->
                 val existing = subjectsById[subject.id]
-                val productionSubject = existing ?: createSubject(subject, subjectIndex, stage).also {
-                    subjectsById[subject.id] = it
+                val productionSubject = if (existing != null) {
+                    existing
+                } else {
+                    val constructed = SubjectConstructorRegistry.constructorFor(subject.shape).construct(subject, stage)
+                    geometryMetaById[subject.id] = constructed.bottomLocalY to constructed.secondaryJointIds
+                    SubjectConstructorRegistry.buildSubjectPlan(subject, subjectIndex, stage).also {
+                        subjectsById[subject.id] = it
+                    }
                 }
                 visibleSubjectIds += subject.id
                 val blueprint = requireNotNull(productionSubject.drawingBlueprint)
-                val suppliedKeys = subject.keyframes.ifEmpty {
-                    listOf(
-                        AnimationSceneCardKeyframe(0f, subject.x, subject.y, 0f, 1f, 1f),
-                        AnimationSceneCardKeyframe(1f, subject.x, subject.y, 0f, 1f, 1f),
-                    )
-                }
-                val keyPoses = suppliedKeys.map { key ->
-                    val frameOffset = (key.progress * (frameCount - 1)).roundToInt()
-                    AnimationKeyPosePlan(
-                        frameIndex = sceneStart + frameOffset,
-                        description = subject.motionIntent,
-                        jointTransforms = mapOf(
-                            "root" to AnimationTransform2D(
-                                x = (key.x - blueprint.anchorX) / blueprint.scaleX,
-                                y = (key.y - blueprint.anchorY) / blueprint.scaleY,
-                                rotationDegrees = key.rotationDegrees,
-                                scaleX = key.scaleX,
-                                scaleY = key.scaleY,
-                            ),
-                        ),
-                    )
-                }
-                require(keyPoses.map { it.frameIndex }.distinct().size == keyPoses.size) {
-                    "Subject " + subject.name + " has keyframes too close together for the selected scene duration and FPS."
-                }
+                val (bottomLocalY, secondaryJointIds) = geometryMetaById[subject.id]
+                    ?: (SubjectConstructorRegistry.bottomLocalYFor(subject.shape) to emptyList())
+                val keyPoses = MotionGeneratorRegistry.buildSubjectKeyPoses(
+                    subject = subject,
+                    blueprint = blueprint,
+                    sceneStartFrame = sceneStart,
+                    frameCount = frameCount,
+                    fps = fps,
+                    groundY = scene.background.groundColor?.let { scene.background.groundY },
+                    stage = stage,
+                    bottomLocalY = bottomLocalY,
+                    secondaryJointIds = secondaryJointIds,
+                )
                 actions += AnimationActionPlan(
-                    id = "action_" + (sceneIndex + 1) + "_" + subject.id,
+                    id = "action_${sceneIndex + 1}_${subject.id}",
                     sceneId = sceneId,
                     subjectId = subject.id,
                     startFrame = sceneStart,
@@ -418,7 +1349,7 @@ object AnimationSceneCardPlanAssembler {
                 subjectIds = visibleSubjectIds,
             )
             shots += AnimationShotPlan(
-                id = "shot_" + (sceneIndex + 1),
+                id = "shot_${sceneIndex + 1}",
                 sceneId = sceneId,
                 startFrame = sceneStart,
                 endFrameExclusive = sceneEnd,
@@ -450,36 +1381,44 @@ object AnimationSceneCardPlanAssembler {
         id: String,
         scene: AnimationSceneCardScene,
     ): AnimationSubjectPlan {
+        val groundColor = scene.background.groundColor
+        val groundY = scene.background.groundY
+        // Keep sky and ground non-overlapping when ground is present so fills never collide
+        // and the bottom region is not rasterized twice per frame on mobile CPU.
+        val skyBottom = if (groundColor != null) groundY else 1f
         val parts = mutableListOf(
             AnimationDrawingPartPlan(
                 id = "sky",
                 jointId = "root",
-                points = rectanglePoints(0f, 0f, 1f, 1f),
+                points = SubjectConstructorRegistry.rectanglePoints(0f, 0f, 1f, skyBottom),
                 closed = true,
                 strokeRole = ColorRole.OUTLINE,
                 fillRole = scene.background.skyColor,
-                fillSeed = AnimationDrawingPoint(0.25f, 0.25f),
+                fillSeed = AnimationDrawingPoint(0.5f, (skyBottom * 0.5f).coerceIn(0.05f, 0.95f)),
                 depthOrder = 0,
+                smooth = false,
             ),
         )
-        scene.background.groundColor?.let { groundColor ->
+        if (groundColor != null) {
             parts += AnimationDrawingPartPlan(
                 id = "ground",
                 jointId = "root",
-                points = rectanglePoints(0f, scene.background.groundY, 1f, 1f),
+                points = SubjectConstructorRegistry.rectanglePoints(0f, groundY, 1f, 1f),
                 closed = true,
                 strokeRole = ColorRole.OUTLINE,
                 fillRole = groundColor,
-                fillSeed = AnimationDrawingPoint(0.5f, (scene.background.groundY + 1f) / 2f),
+                fillSeed = AnimationDrawingPoint(0.5f, ((groundY + 1f) * 0.5f).coerceIn(0.05f, 0.98f)),
                 depthOrder = 1,
+                smooth = false,
             )
         }
         return AnimationSubjectPlan(
             id = id,
-            name = scene.title + " background",
+            name = "${scene.title} background",
             kind = "environment",
             species = "scene background",
-            visualIdentity = "A locally constructed scene background with a " + scene.background.skyColor.name + " sky.",
+            visualIdentity = "A locally constructed scene background with a ${scene.background.skyColor.name} sky" +
+                if (groundColor != null) " and a ${groundColor.name} ground." else ".",
             animationMethod = AnimationMethod.FRAME_BY_FRAME,
             drawingOrder = 0,
             layerRole = AnimationDrawingLayerRole.BACKGROUND,
@@ -494,77 +1433,4 @@ object AnimationSceneCardPlanAssembler {
             ),
         )
     }
-
-    private fun createSubject(
-        subject: AnimationSceneCardSubject,
-        drawingOrder: Int,
-        stage: AnimationStage,
-    ): AnimationSubjectPlan {
-        val width: Float
-        val height: Float
-        if (subject.shape == AnimationSceneCardShape.CIRCLE) {
-            val diameterPx = minOf(subject.width * stage.widthPx, subject.height * stage.heightPx)
-            width = diameterPx / stage.widthPx
-            height = diameterPx / stage.heightPx
-        } else {
-            width = subject.width
-            height = subject.height
-        }
-        val points = when (subject.shape) {
-            AnimationSceneCardShape.CIRCLE -> (0..24).map { index ->
-                val angle = 2f * PI.toFloat() * index / 24f
-                AnimationDrawingPoint(0.5f + 0.46f * cos(angle), 0.5f + 0.46f * sin(angle))
-            }
-            AnimationSceneCardShape.RECTANGLE -> rectanglePoints(0.05f, 0.05f, 0.95f, 0.95f)
-            AnimationSceneCardShape.TRIANGLE -> listOf(
-                AnimationDrawingPoint(0.5f, 0.04f),
-                AnimationDrawingPoint(0.96f, 0.94f),
-                AnimationDrawingPoint(0.04f, 0.94f),
-                AnimationDrawingPoint(0.5f, 0.04f),
-            )
-        }
-        val blueprint = AnimationDrawingBlueprint(
-            anchorX = subject.x,
-            anchorY = subject.y,
-            scaleX = width,
-            scaleY = height,
-            joints = listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)),
-            parts = listOf(
-                AnimationDrawingPartPlan(
-                    id = "body",
-                    jointId = "root",
-                    points = points,
-                    closed = true,
-                    strokeRole = ColorRole.OUTLINE,
-                    fillRole = subject.color,
-                    fillSeed = AnimationDrawingPoint(0.5f, 0.5f),
-                    depthOrder = 0,
-                ),
-            ),
-        )
-        return AnimationSubjectPlan(
-            id = subject.id,
-            name = subject.name,
-            kind = subject.shape.name.lowercase(),
-            species = subject.description,
-            visualIdentity = subject.description,
-            animationMethod = AnimationMethod.FRAME_BY_FRAME,
-            drawingOrder = drawingOrder + 1,
-            layerRole = AnimationDrawingLayerRole.SUBJECT,
-            continuityLocks = listOf(subject.shape.name, subject.color.name, subject.description),
-            drawingBlueprint = blueprint,
-        )
-    }
-
-    private fun rectanglePoints(
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-    ): List<AnimationDrawingPoint> = listOf(
-        AnimationDrawingPoint(left, top),
-        AnimationDrawingPoint(right, top),
-        AnimationDrawingPoint(right, bottom),
-        AnimationDrawingPoint(left, bottom),
-    )
 }

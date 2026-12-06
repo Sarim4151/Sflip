@@ -38,13 +38,17 @@ data class NormalizedStroke(
     val durationMs: Long = 200L,
     val layer: StrokeLayer = StrokeLayer.FOREGROUND,
     val colorRole: ColorRole = ColorRole.OUTLINE,
-    val layerIndex: Int? = null
+    val layerIndex: Int? = null,
+    /** Stable per-part contour identifier used to bind fills 1-to-1 to their own polygon. */
+    val contourId: String? = null
 )
 data class FillTarget(
     val point: PointF,
     val layer: StrokeLayer = StrokeLayer.FOREGROUND,
     val colorRole: ColorRole = ColorRole.CHARACTER,
-    val layerIndex: Int? = null
+    val layerIndex: Int? = null,
+    /** Optional 1-to-1 link to [NormalizedStroke.contourId] preventing wrong nested-polygon fills. */
+    val targetContourId: String? = null
 )
 data class AnimationFrame(
     val sceneIndex: Int = 0,

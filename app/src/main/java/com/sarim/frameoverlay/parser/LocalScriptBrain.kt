@@ -332,37 +332,109 @@ object LocalScriptBrain {
             SflipDiagnostics.logModelOutput(response)
             SflipDiagnostics.log("scene_card", "inference_completed", mapOf("responseChars" to response.length))
             currentCoroutineContext().ensureActive()
-            val json = try {
-                extractJsonObject(response)
-            } catch (error: Throwable) {
-                SflipDiagnostics.log("scene_card", "json_extraction_failed", mapOf("responseChars" to response.length), error)
-                throw error
-            }
-            val card = try {
-                AnimationSceneCardParser.decode(json)
-            } catch (error: Throwable) {
-                SflipDiagnostics.log("scene_card", "decode_failed", mapOf("jsonChars" to json.length), error)
-                throw error
-            }
-            val normalizedCard = AnimationSceneCardScriptNormalizer.normalize(card, script)
-            val plan = try {
-                AnimationSceneCardPlanAssembler.assemble(normalizedCard, fps, stage)
-            } catch (error: Throwable) {
-                SflipDiagnostics.log(
-                    "scene_card",
-                    "assembly_validation_failed",
-                    mapOf("scenes" to card.scenes.size, "subjects" to card.scenes.sumOf { it.subjects.size }),
-                    error,
-                )
-                throw error
-            }
+            buildPlanFromSceneCardResponse(
+                rawResponse = response,
+                script = script,
+                fps = fps,
+                stage = stage,
+                defaultDurationSec = defaultDurationSec,
+            )
+        }
+    }
+
+    /**
+     * Pure decode -> semantic reconcile -> deterministic assembly pipeline.
+     * Separated from JNI session locking so real on-device model responses can be regression-tested on JVM.
+     */
+    internal fun buildPlanFromSceneCardResponse(
+        rawResponse: String,
+        script: String,
+        fps: Int,
+        stage: AnimationStage,
+        defaultDurationSec: Float,
+    ): AnimationProductionPlan {
+        val parsedCard = try {
+            val json = extractJsonObject(rawResponse)
+            AnimationSceneCardParser.decode(json)
+        } catch (error: Throwable) {
             SflipDiagnostics.log(
                 "scene_card",
-                "validated",
-                mapOf("scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "frames" to plan.totalFrames),
+                "decode_or_extract_failed",
+                mapOf("responseChars" to rawResponse.length),
+                error,
             )
-            plan
+            val recovered = DeterministicSceneCardFallback.tryBuildPlan(script, fps, stage, defaultDurationSec)
+            if (recovered != null) {
+                SflipDiagnostics.log(
+                    "scene_card",
+                    "deterministic_recovery_used",
+                    mapOf(
+                        "reason" to (error.message ?: error.javaClass.simpleName),
+                        "frames" to recovered.totalFrames,
+                        "subjects" to recovered.subjects.size,
+                    ),
+                )
+                return recovered
+            }
+            throw error
         }
+
+        SflipDiagnostics.log(
+            "scene_card",
+            "decoded",
+            mapOf(
+                "scenes" to parsedCard.scenes.size,
+                "unsupportedCount" to parsedCard.unsupportedSubjects.size,
+                "subjects" to parsedCard.scenes.flatMap { s ->
+                    s.subjects.map { sub ->
+                        "${sub.id}:${sub.shape.name}:${sub.color.name}:${sub.width}x${sub.height}:x=${sub.x}->${sub.keyframes.lastOrNull()?.x ?: sub.x}"
+                    }
+                },
+            ),
+        )
+
+        if (parsedCard.unsupportedSubjects.isNotEmpty()) {
+            // Never bypass explicit unsupportedSubjects reported by the model.
+            return AnimationSceneCardPlanAssembler.assemble(parsedCard, fps, stage)
+        }
+
+        val normalized = AnimationSceneCardScriptNormalizer.reconcile(parsedCard, script, fps)
+        SflipDiagnostics.log(
+            "scene_card",
+            "reconciled",
+            mapOf(
+                "repairCount" to normalized.repairs.size,
+                "repairs" to normalized.repairs,
+                "subjects" to normalized.card.scenes.flatMap { s ->
+                    s.subjects.map { sub ->
+                        "${sub.id}:${sub.shape.name}:${sub.color.name}:${sub.width}x${sub.height}:x=${sub.keyframes.firstOrNull()?.x ?: sub.x}->${sub.keyframes.lastOrNull()?.x ?: sub.x}"
+                    }
+                },
+            ),
+        )
+
+        val plan = try {
+            AnimationSceneCardPlanAssembler.assemble(normalized.card, fps, stage)
+        } catch (error: Throwable) {
+            SflipDiagnostics.log(
+                "scene_card",
+                "assembly_validation_failed",
+                mapOf("scenes" to parsedCard.scenes.size, "subjects" to parsedCard.scenes.sumOf { it.subjects.size }),
+                error,
+            )
+            throw error
+        }
+        SflipDiagnostics.log(
+            "scene_card",
+            "validated",
+            mapOf(
+                "scenes" to plan.scenes.size,
+                "subjects" to plan.subjects.size,
+                "frames" to plan.totalFrames,
+                "repairsApplied" to normalized.repairs.size,
+            ),
+        )
+        return plan
     }
 
     private fun buildSceneCardPrompt(
@@ -383,69 +455,69 @@ object LocalScriptBrain {
         Use $defaultDurationSec seconds for a scene whose duration is not specified.
         Split the script into chronological scenes. Preserve explicit timing and all important action beats.
 
-        Exact JSON shape:
+        JSON schema (replace EVERY placeholder with values derived from the script — NEVER copy generic defaults):
         {
           "schemaVersion": 1,
-          "title": "short project title",
+          "title": "<short project title>",
           "unsupportedSubjects": [],
           "scenes": [{
-            "title": "short scene title",
-            "description": "brief visual scene summary",
-            "durationSeconds": 2.0,
-            "background": {"skyColor": "SKY_BG", "groundColor": "STONE", "groundY": 0.78},
+            "title": "<short scene title>",
+            "description": "<brief visual summary>",
+            "durationSeconds": <number 0.5..30.0>,
+            "background": {"skyColor": "<color>", "groundColor": "<color or null>", "groundY": <0.55..0.95>},
             "subjects": [{
-              "id": "stable_subject_id",
-              "name": "subject name",
-              "description": "concise visible identity and appearance",
-              "shape": "CIRCLE",
-              "color": "RED",
-              "x": 0.5,
-              "y": 0.5,
-              "width": 0.18,
-              "height": 0.18,
-              "motionName": "short action name",
-              "motionIntent": "what changes over time",
+              "id": "<snake_case_id>",
+              "name": "<subject name with its color/shape>",
+              "description": "<visible color, shape and proportions>",
+              "shape": "<SUPPORTED_SHAPE>",
+              "color": "<COLOR_FROM_SCRIPT>",
+              "x": <start_x 0.05..0.95>,
+              "y": <start_y 0.05..0.95>,
+              "width": <width 0.02..0.85>,
+              "height": <height 0.02..0.85>,
+              "motionName": "<move|slide|fall|bounce|roll|rotate|scale|jump|follow_path|stop_and_hold|squash_and_stretch>",
+              "motionIntent": "<what changes and direction>",
+              "direction": "<LEFT_TO_RIGHT|RIGHT_TO_LEFT|UP|DOWN|CLOCKWISE|COUNTER_CLOCKWISE|STATIONARY>",
+              "easing": "<LINEAR|EASE_IN|EASE_OUT|EASE_IN_OUT|GRAVITY>",
+              "holdAtEnd": <true or false>,
               "keyframes": [
-                {"progress": 0.0, "x": 0.5, "y": 0.2, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1},
-                {"progress": 1.0, "x": 0.5, "y": 0.8, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1}
+                {"progress": 0.0, "x": <start_x>, "y": <start_y>, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1},
+                {"progress": 1.0, "x": <end_x>, "y": <end_y>, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1}
               ]
             }]
           }]
         }
 
-        Construction limits are strict:
-        - Only use CIRCLE for genuinely round simple subjects, RECTANGLE for simple box-like subjects,
-          and TRIANGLE for simple triangular subjects. Do not approximate people, animals, vehicles,
-          detailed props, trees, buildings, furniture or complex silhouettes with primitive placeholders.
-        - If any important visible subject or environment element cannot be faithfully built from those
-          three shapes, list its name in unsupportedSubjects and do not invent substitute artwork.
-        - The only supported scene background is a simple sky plus optional flat ground.
-          If the script requires a detailed location/background, list that missing environment in unsupportedSubjects.
-        - Use ColorRole values: OUTLINE, SKY_BG, GROUND_PROP, CHARACTER, ACCENT, RED, SKIN, HAIR,
-          FABRIC, SHADOW, HIGHLIGHT, WOOD, METAL, WATER, FOLIAGE, STONE.
-          Prefer RED for red, WATER for blue, FOLIAGE for green, STONE for grey, WOOD for brown,
-          ACCENT for yellow/orange, and HIGHLIGHT for white.
-        - Match each subject's color field to its described appearance. A subject described as blue must use WATER,
-          red must use RED, green must use FOLIAGE, grey/gray must use STONE, brown must use WOOD.
-        - For a left-to-right slide, the first keyframe x MUST be smaller than the final keyframe x.
-          For a right-to-left slide, the first keyframe x MUST be larger. Never use identical x values for a slide.
-          If the subject stops at the end, include a late keyframe holding the final position.
-        - RECTANGLE must have a clearly rectangular silhouette; use visibly different width and height unless
-          the script explicitly describes a square box.
-        - Subject x/y and keyframe x/y are normalized stage-center positions from 0.05 to 0.95.
-          Width/height are normalized stage fractions from 0.02 to 0.85.
-        - durationSeconds is 0.5..30.0. Use one to 32 scenes and one to 32 subjects per scene.
-        - Each subject may have one motion sequence with 2..24 keyframes. Keyframe progress must start
-          at 0, end at 1, and strictly increase. Include intermediate beats such as anticipation,
-          contact, squash/stretch, rebound, follow-through and settling when relevant.
-        - keyframe scaleX/scaleY are multipliers; rotationDegrees is degrees. Omit keyframes for a static subject.
-        - Keep the same subject ID, name, description, shape, color, width and height across recurring appearances.
-          Only its position and keyframes may change between scenes.
-        - IDs must be simple letters, numbers, underscores, dots or hyphens; no generated ID may start with scene_bg_.
-        - Camera is fixed in this version. If the script requires camera movement, list "camera movement"
-          in unsupportedSubjects.
-        - Do not omit subjects. If unsupportedSubjects is non-empty, the app will explain the gap and stop.
-        - Return valid JSON only, with no trailing commas.
+        Supported shapes (exact enum names; Kotlin builds the actual geometry):
+        - Primitives: CIRCLE, RECTANGLE, ROUNDED_RECTANGLE, TRIANGLE, ELLIPSE, LINE, CURVE, ARC, PATH, POLYGON (optional "sides": 3..16).
+        - Simple stylized semantic objects: BALL, BOX, HUMAN, ANIMAL (styleHint: cat, dog, bird, fish, rabbit, horse),
+          TREE (round, pine), VEHICLE (car, truck, rocket), FURNITURE (table, chair),
+          ENVIRONMENT_OBJECT (door, window, road, house, roof, flower, leaf, cloud, sun, moon, hill, mountain, rock).
+        - Novel simple objects: COMPOSITE with a "components" array of positioned primitive specs
+          ({id, primitive, color, offsetX, offsetY, width, height, depthOrder}) plus "approximationNote".
+        - Optional "depthPlane": FAR_BACKGROUND, ENVIRONMENT, MIDGROUND, SUBJECT, FOREGROUND. Optional "bounceCount": 1..4.
+        - Motions: move, slide, walk, run, fall, bounce, roll, fly, swim, rotate, turn, scale, grow, jump,
+          wave, sway, open_close, follow_path, stop_and_hold, squash_and_stretch, anticipation_follow_through.
+        - If a script requires detailed character illustration or cannot be approximated faithfully,
+          list it in unsupportedSubjects instead of faking a placeholder.
+
+        Strict semantic rules:
+        - Color: use exact ColorRole (WATER=blue, RED=red, FOLIAGE=green, STONE=grey, WOOD=brown, ACCENT=yellow/orange,
+          HIGHLIGHT=white, SHADOW=black, SKY_BG=sky blue, GROUND_PROP=grass green, METAL=silver, FABRIC=dark blue,
+          SKIN=peach, HAIR=dark brown) OR plain color words (BLUE, RED, GREEN, GREY, BROWN, YELLOW, ORANGE, WHITE, BLACK).
+          ALWAYS match the exact color written in the script. Never default to RED for a non-red object.
+        - Background separation: skyColor and groundColor MUST be distinct (e.g. skyColor "SKY_BG", groundColor "STONE" for a grey floor).
+        - Proportions: for a rectangular box/RECTANGLE, width MUST be visibly larger than height (e.g. width 0.24, height 0.15)
+          unless the script explicitly says "square" or "tall". Use ROUNDED_RECTANGLE only when rounded corners are requested.
+        - Motion & direction:
+          - Left-to-right: start x near 0.20, end x near 0.80 (start x < end x). NEVER use equal x for a slide/move/roll.
+          - Right-to-left: start x near 0.80, end x near 0.20 (start x > end x).
+          - If the subject stops at the end, set holdAtEnd=true and add a holding keyframe (e.g. progress 0.8 at end x, progress 1.0 at end x).
+          - For a stationary subject, omit keyframes and set motionName "stop_and_hold".
+          - Optional "actions" array can chain multiple sequential beats with startProgress/endProgress (0..1).
+        - Keep identical id, name, description, shape, color, width and height for recurring subjects across scenes.
+        - No subject ID may start with scene_bg_. Camera is fixed; if camera moves, list "camera movement" in unsupportedSubjects.
+        - Output strictly valid JSON only, no markdown fences, no trailing commas.
 
         SCRIPT START
         $script
@@ -604,15 +676,18 @@ object LocalScriptBrain {
         SCRIPT END
     """.trimIndent()
 
-    private fun extractJsonObject(raw: String): String {
-        val text = raw.trim()
-        val start = text.indexOf('{')
+    internal fun extractJsonObject(raw: String): String {
+        val unfenced = raw.trim()
+            .replace(Regex("^```(?:json|JSON)?\s*"), "")
+            .replace(Regex("\s*```$"), "")
+            .trim()
+        val start = unfenced.indexOf('{')
         require(start >= 0) { "The local model did not return a JSON scene card or production plan." }
         var depth = 0
         var inString = false
         var escaped = false
-        for (index in start until text.length) {
-            val char = text[index]
+        for (index in start until unfenced.length) {
+            val char = unfenced[index]
             if (inString) {
                 when {
                     escaped -> escaped = false
@@ -625,12 +700,50 @@ object LocalScriptBrain {
                     '{' -> depth++
                     '}' -> {
                         depth--
-                        if (depth == 0) return text.substring(start, index + 1)
+                        if (depth == 0) return stripTrailingCommas(unfenced.substring(start, index + 1))
                     }
                 }
             }
         }
         throw IllegalArgumentException("The local model returned incomplete JSON. Try again with a shorter script.")
+    }
+
+    /** Safely removes trailing commas before `}` or `]` outside quoted JSON strings. */
+    private fun stripTrailingCommas(json: String): String {
+        val out = StringBuilder(json.length)
+        var inString = false
+        var escaped = false
+        var i = 0
+        while (i < json.length) {
+            val ch = json[i]
+            if (inString) {
+                out.append(ch)
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                i++
+            } else if (ch == '"') {
+                inString = true
+                out.append(ch)
+                i++
+            } else if (ch == ',') {
+                var look = i + 1
+                while (look < json.length && json[look].isWhitespace()) look++
+                if (look < json.length && (json[look] == '}' || json[look] == ']')) {
+                    // Drop the trailing comma before the closing delimiter.
+                    i++
+                } else {
+                    out.append(ch)
+                    i++
+                }
+            } else {
+                out.append(ch)
+                i++
+            }
+        }
+        return out.toString()
     }
 
     private const val MIN_MODEL_BYTES = 10L * 1024L * 1024L

@@ -61,6 +61,14 @@ object NativeScriptDrawingCompiler {
             (index + 1) to (subject.name + " • " + subject.layerRole.name.lowercase())
         }.toMap()
         val subjectsById = plan.subjects.associateBy { it.id }
+        val sortedPartsBySubjectId = plan.subjects.associate { subject ->
+            subject.id to (subject.drawingBlueprint?.parts?.sortedBy { it.depthOrder } ?: emptyList())
+        }
+        val jointsBySubjectId = plan.subjects.associate { subject ->
+            subject.id to (subject.drawingBlueprint?.joints?.associateBy { it.id } ?: emptyMap())
+        }
+        val stageWidthPx = plan.stage.widthPx.toFloat()
+        val stageHeightPx = plan.stage.heightPx.toFloat()
 
         val frames = ArrayList<AnimationFrame>(plan.totalFrames)
         var totalDrawingPoints = 0L
@@ -88,14 +96,18 @@ object NativeScriptDrawingCompiler {
                         it.subjectId == subject.id && frameIndex >= it.startFrame
                     }
                     val pose = evaluatePose(activeActions, frameIndex)
-                    val joints = blueprint.joints.associateBy { it.id }
+                    val joints = jointsBySubjectId.getValue(subject.id)
+                    val sortedParts = sortedPartsBySubjectId.getValue(subject.id)
                     val layerIndex = layerBySubjectId.getValue(subject.id)
+                    val pxPerLocalX = (blueprint.scaleX * stageWidthPx).coerceAtLeast(1f)
+                    val pxPerLocalY = (blueprint.scaleY * stageHeightPx).coerceAtLeast(1f)
 
-                    blueprint.parts.sortedBy { it.depthOrder }.forEach { part ->
+                    sortedParts.forEach { part ->
+                        val contourId = "${subject.id}:${part.id}"
                         val stagePoints = part.points.map { point ->
-                            toStagePoint(transformLocalPoint(point, part, joints, pose), blueprint)
+                            toStagePoint(transformLocalPoint(point, part, joints, pose, pxPerLocalX, pxPerLocalY), blueprint)
                         }
-                        val smoothed = smoothPath(stagePoints, part.closed)
+                        val smoothed = smoothPath(stagePoints, part.closed, part.smooth)
                         if (smoothed.size >= 2) {
                             require(strokes.size < MAX_STROKES_PER_FRAME) {
                                 "Frame " + frameIndex + " exceeds the $MAX_STROKES_PER_FRAME stroke limit. Simplify the drawing blueprint."
@@ -110,18 +122,20 @@ object NativeScriptDrawingCompiler {
                                 layer = StrokeLayer.FOREGROUND,
                                 colorRole = part.strokeRole,
                                 layerIndex = layerIndex,
+                                contourId = contourId,
                             )
                         }
                         if (part.fillRole != null && part.fillSeed != null) {
                             require(fills.size < MAX_FILLS_PER_FRAME) {
                                 "Frame " + frameIndex + " exceeds the $MAX_FILLS_PER_FRAME fill limit. Simplify the drawing blueprint."
                             }
-                            val localSeed = transformLocalPoint(part.fillSeed, part, joints, pose)
+                            val localSeed = transformLocalPoint(part.fillSeed, part, joints, pose, pxPerLocalX, pxPerLocalY)
                             fills += FillTarget(
                                 point = toStagePoint(localSeed, blueprint),
                                 layer = StrokeLayer.FOREGROUND,
                                 colorRole = part.fillRole,
                                 layerIndex = layerIndex,
+                                targetContourId = contourId,
                             )
                         }
                     }
@@ -175,11 +189,11 @@ object NativeScriptDrawingCompiler {
     }
 
     private fun interpolate(a: AnimationTransform2D, b: AnimationTransform2D, t: Float): AnimationTransform2D {
-        val rotationDelta = ((b.rotationDegrees - a.rotationDegrees + 540f) % 360f) - 180f
+        // Direct signed interpolation preserves multi-turn spins and rolling rotations (e.g. 0 -> 360/720 deg).
         return AnimationTransform2D(
             x = lerp(a.x, b.x, t),
             y = lerp(a.y, b.y, t),
-            rotationDegrees = a.rotationDegrees + rotationDelta * t,
+            rotationDegrees = lerp(a.rotationDegrees, b.rotationDegrees, t),
             scaleX = lerp(a.scaleX, b.scaleX, t),
             scaleY = lerp(a.scaleY, b.scaleY, t),
         )
@@ -190,6 +204,8 @@ object NativeScriptDrawingCompiler {
         part: AnimationDrawingPartPlan,
         joints: Map<String, AnimationDrawingJointPlan>,
         pose: Map<String, AnimationTransform2D>,
+        pxPerLocalX: Float,
+        pxPerLocalY: Float,
     ): AnimationDrawingPoint {
         var x = point.x
         var y = point.y
@@ -204,9 +220,21 @@ object NativeScriptDrawingCompiler {
             val transform = pose[joint.id] ?: IDENTITY
             val dx = (x - joint.bindX) * transform.scaleX
             val dy = (y - joint.bindY) * transform.scaleY
-            val angle = transform.rotationDegrees * (PI.toFloat() / 180f)
-            val rx = dx * cos(angle) - dy * sin(angle)
-            val ry = dx * sin(angle) + dy * cos(angle)
+            val rx: Float
+            val ry: Float
+            if (kotlin.math.abs(transform.rotationDegrees) < 0.0001f) {
+                rx = dx
+                ry = dy
+            } else {
+                // Rotate in pixel-isotropic coordinates so non-square shapes do not shear when spinning.
+                val angle = transform.rotationDegrees * (PI.toFloat() / 180f)
+                val cosA = cos(angle)
+                val sinA = sin(angle)
+                val px = dx * pxPerLocalX
+                val py = dy * pxPerLocalY
+                rx = (px * cosA - py * sinA) / pxPerLocalX
+                ry = (px * sinA + py * cosA) / pxPerLocalY
+            }
             x = joint.bindX + rx + transform.x
             y = joint.bindY + ry + transform.y
         }
@@ -219,14 +247,17 @@ object NativeScriptDrawingCompiler {
             (blueprint.anchorY + (point.y - 0.5f) * blueprint.scaleY).coerceIn(0f, 1f),
         )
 
-    /** Catmull-Rom sampling keeps model-authored contours organic instead of polygonal. */
-    private fun smoothPath(input: List<PointF>, closed: Boolean): List<PointF> {
-        if (input.size < 3) return if (closed) input + input.first() else input
+    /**
+     * Catmull-Rom sampling keeps organic contours smooth while preserving sharp corners on
+     * straight-edged primitives and polygons ([smoothOverride] == false or legacy <=4-vertex closed parts).
+     */
+    private fun smoothPath(input: List<PointF>, closed: Boolean, smoothOverride: Boolean? = null): List<PointF> {
+        if (input.size < 3) return if (closed && input.isNotEmpty()) input + input.first() else input
         val points = if (closed && samePoint(input.first(), input.last())) input.dropLast(1) else input
-        if (points.size < 3) return if (closed) points + points.first() else points
-        // Primitive triangles and rectangles are intentional straight-edged constructions.
-        // Smooth organic contours (for example circles) only when they have more than four vertices.
-        if (closed && points.size <= 4) return points + points.first()
+        if (points.size < 3) return if (closed && points.isNotEmpty()) points + points.first() else points
+        if (smoothOverride == false) return if (closed) points + points.first() else points
+        // Legacy heuristic when smoothOverride is null: keep triangles and rectangles sharp-cornered.
+        if (smoothOverride == null && closed && points.size <= 4) return points + points.first()
         val output = ArrayList<PointF>(points.size * CURVE_STEPS + 1)
         if (closed) {
             for (index in points.indices) {

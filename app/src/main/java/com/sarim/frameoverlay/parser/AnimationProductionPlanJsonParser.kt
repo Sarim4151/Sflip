@@ -423,6 +423,7 @@ object AnimationProductionPlanJsonParser {
                 fillSeed = part.optJSONObject("fillSeed")?.let { seed -> AnimationDrawingPoint(
                     seed.optDouble("x", Double.NaN).toFloat(), seed.optDouble("y", Double.NaN).toFloat()) },
                 depthOrder = part.optInt("depthOrder", 0),
+                smooth = if (part.has("smooth") && !part.isNull("smooth")) part.getBoolean("smooth") else null,
             )
         }
         return AnimationDrawingBlueprint(
@@ -452,7 +453,8 @@ object AnimationProductionPlanJsonParser {
                 .put("closed", part.closed).put("strokeRole", part.strokeRole.name)
                 .put("fillRole", part.fillRole?.name ?: JSONObject.NULL)
                 .put("fillSeed", part.fillSeed?.let { JSONObject().put("x", it.x.toDouble()).put("y", it.y.toDouble()) } ?: JSONObject.NULL)
-                .put("depthOrder", part.depthOrder)) } })
+                .put("depthOrder", part.depthOrder)
+                .apply { if (part.smooth != null) put("smooth", part.smooth) }) } })
     }
 
     private fun parseColorRole(raw: String): ColorRole = runCatching {

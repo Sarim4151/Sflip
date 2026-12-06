@@ -97,6 +97,8 @@ data class AnimationDrawingPartPlan(
     /** Interior seed used by KinetiFrame's native raster fill importer. */
     val fillSeed: AnimationDrawingPoint? = null,
     val depthOrder: Int = 0,
+    /** Explicit smoothing override: false preserves sharp corners on any polygon/polyline; null keeps legacy heuristic. */
+    val smooth: Boolean? = null,
 )
 
 data class AnimationDrawingPoint(val x: Float, val y: Float)

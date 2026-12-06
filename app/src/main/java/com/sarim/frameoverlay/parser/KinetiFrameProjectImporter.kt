@@ -28,6 +28,7 @@ import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.StrokeLayer
+import com.sarim.frameoverlay.SflipDiagnostics
 import com.sarim.frameoverlay.model.AnimationLayerRouting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,35 +86,78 @@ object KinetiFrameProjectImporter {
             val layerIds = layers.map { it.id }
             val hasExplicitLayers = AnimationLayerRouting.hasExplicitLayerRouting(project.frames)
 
-            project.frames.forEachIndexed { frameIndex, frame ->
-                if (!hasExplicitLayers) {
-                    val bitmap = withContext(Dispatchers.Default) {
-                        renderFrame(frame, width, height)
-                    }
-                    // Preserve the original one-layer import path for older Sflip projects.
-                    frameCache.putFrame("main", frameIndex, bitmap)
-                } else {
-                    // Keep the white drawing paper separate so every imported artwork layer
-                    // remains independently editable and transparent outside its own pixels.
-                    val paper = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    paper.eraseColor(android.graphics.Color.WHITE)
-                    frameCache.putFrame("main", frameIndex, paper)
+            // Cache only the immediately previous frame's rendered bitmap per layer so static
+            // backgrounds and trailing holds copy cleanly without re-running scanline/stroke math.
+            // Every frame still receives its own distinct owned Bitmap for independent cel editing.
+            val lastContentByLayer = HashMap<String, AnimationLayerRouting.LayerContent>()
+            val lastBitmapByLayer = HashMap<String, Bitmap>()
+            var renderedCelCount = 0
+            var reusedStaticCelCount = 0
+            try {
+                project.frames.forEachIndexed { frameIndex, frame ->
+                    if (!hasExplicitLayers) {
+                        val bitmap = withContext(Dispatchers.Default) {
+                            renderFrame(frame, width, height)
+                        }
+                        renderedCelCount++
+                        // Preserve the original one-layer import path for older Sflip projects.
+                        frameCache.putFrame("main", frameIndex, bitmap)
+                    } else {
+                        // Keep the white drawing paper separate so every imported artwork layer
+                        // remains independently editable and transparent outside its own pixels.
+                        val paper = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        paper.eraseColor(android.graphics.Color.WHITE)
+                        frameCache.putFrame("main", frameIndex, paper)
 
-                    layers.drop(1).forEach { layer ->
-                        val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
-                            ?: error("Invalid imported Sflip layer identity: ${layer.id}")
-                        val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
-                        if (content.strokes.isNotEmpty() || content.fills.isNotEmpty()) {
-                            val bitmap = withContext(Dispatchers.Default) {
-                                renderLayer(frame, layerIndex, width, height)
+                        layers.drop(1).forEach { layer ->
+                            val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
+                                ?: error("Invalid imported Sflip layer identity: ${layer.id}")
+                            val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
+                            if (content.strokes.isNotEmpty() || content.fills.isNotEmpty()) {
+                                val prevContent = lastContentByLayer[layer.id]
+                                val prevBitmap = lastBitmapByLayer[layer.id]
+                                val bitmap = if (prevContent != null && prevBitmap != null &&
+                                    !prevBitmap.isRecycled && sameLayerContent(prevContent, content)
+                                ) {
+                                    reusedStaticCelCount++
+                                    prevBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                } else {
+                                    renderedCelCount++
+                                    val freshlyRendered = withContext(Dispatchers.Default) {
+                                        renderLayerContent(content, width, height)
+                                    }
+                                    prevBitmap?.takeIf { !it.isRecycled }?.recycle()
+                                    lastContentByLayer[layer.id] = content
+                                    lastBitmapByLayer[layer.id] = freshlyRendered.copy(Bitmap.Config.ARGB_8888, true)
+                                    freshlyRendered
+                                }
+                                frameCache.putFrame(layer.id, frameIndex, bitmap)
                             }
-                            frameCache.putFrame(layer.id, frameIndex, bitmap)
                         }
                     }
+                    onProgress(frameIndex + 1, project.frames.size)
                 }
-                onProgress(frameIndex + 1, project.frames.size)
+            } finally {
+                lastBitmapByLayer.values.forEach { cached ->
+                    if (!cached.isRecycled) cached.recycle()
+                }
+                lastBitmapByLayer.clear()
+                lastContentByLayer.clear()
             }
             frameCache.persistAllToDisk(layerIds, project.frames.size)
+            SflipDiagnostics.log(
+                "importer",
+                "cels_rasterized",
+                mapOf(
+                    "frames" to project.frames.size,
+                    "layers" to layers.size,
+                    "fps" to fps,
+                    "stageWidth" to width,
+                    "stageHeight" to height,
+                    "renderedCels" to renderedCelCount,
+                    "copiedHoldCels" to reusedStaticCelCount,
+                ),
+            )
 
             val saveDocument = ProjectSaveDocument(
                 project = ProjectDocument(
@@ -353,23 +397,92 @@ object KinetiFrameProjectImporter {
         height: Int,
     ): Bitmap {
         require(layerIndex in 1..128) { "Sflip layer index must be between 1 and 128." }
-        val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
+        return renderLayerContent(AnimationLayerRouting.contentForLayer(frame, layerIndex), width, height)
+    }
+
+    private fun renderLayerContent(
+        content: AnimationLayerRouting.LayerContent,
+        width: Int,
+        height: Int,
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-        drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.BACKGROUND)
-        drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.FOREGROUND)
-        drawStrokes(bitmap, width, height, content.strokes)
+        val hasBoundContours = content.strokes.any { it.contourId != null } &&
+            content.fills.any { it.targetContourId != null }
+        if (hasBoundContours) {
+            renderPainterOrder(bitmap, width, height, content.strokes, content.fills)
+        } else {
+            drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.BACKGROUND)
+            drawFills(bitmap, width, height, content.strokes, content.fills, StrokeLayer.FOREGROUND)
+            drawStrokes(bitmap, width, height, content.strokes)
+        }
         return bitmap
     }
 
     internal fun renderFrame(frame: AnimationFrame, width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.WHITE)
-        drawFills(bitmap, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
-        drawFills(bitmap, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
-        drawStrokes(bitmap, width, height, frame.backgroundStrokes)
-        drawStrokes(bitmap, width, height, frame.foregroundStrokes)
+        val hasBoundBackground = frame.backgroundStrokes.any { it.contourId != null } &&
+            frame.backgroundFills.any { it.targetContourId != null }
+        val hasBoundForeground = frame.foregroundStrokes.any { it.contourId != null } &&
+            frame.foregroundFills.any { it.targetContourId != null }
+        if (hasBoundBackground) {
+            renderPainterOrder(bitmap, width, height, frame.backgroundStrokes, frame.backgroundFills)
+        } else {
+            drawFills(bitmap, width, height, frame.backgroundStrokes, frame.backgroundFills, StrokeLayer.BACKGROUND)
+            drawStrokes(bitmap, width, height, frame.backgroundStrokes)
+        }
+        if (hasBoundForeground) {
+            renderPainterOrder(bitmap, width, height, frame.foregroundStrokes, frame.foregroundFills)
+        } else {
+            drawFills(bitmap, width, height, frame.foregroundStrokes, frame.foregroundFills, StrokeLayer.FOREGROUND)
+            drawStrokes(bitmap, width, height, frame.foregroundStrokes)
+        }
         return bitmap
+    }
+
+    /**
+     * Paints each compiled blueprint part's fill immediately followed by its own outline stroke
+     * in depth order, preventing X-ray outline bleed across overlapping multi-part shapes and
+     * eliminating nested-polygon fill ambiguity.
+     */
+    private fun renderPainterOrder(
+        bitmap: Bitmap,
+        width: Int,
+        height: Int,
+        strokes: List<NormalizedStroke>,
+        fills: List<FillTarget>,
+    ) {
+        val fillsByContourId = LinkedHashMap<String, MutableList<FillTarget>>()
+        val unboundFills = mutableListOf<FillTarget>()
+        fills.forEach { fill ->
+            val targetId = fill.targetContourId
+            if (targetId != null) {
+                fillsByContourId.getOrPut(targetId) { mutableListOf() }.add(fill)
+            } else {
+                unboundFills += fill
+            }
+        }
+        val row = IntArray(width)
+        val intersections = ArrayList<Float>(32)
+        strokes.forEach { stroke ->
+            val cid = stroke.contourId
+            if (cid != null) {
+                val bound = fillsByContourId.remove(cid)
+                bound?.forEach { fill ->
+                    if (stroke.points.size >= 4) {
+                        scanlineFillPolygon(bitmap, width, height, stroke.points, colorFor(fill.colorRole), row, intersections)
+                    }
+                }
+            }
+            drawSingleStroke(bitmap, width, height, stroke)
+        }
+        // Any remaining unbound fills use the strict smallest-closed-contour fallback.
+        val leftovers = unboundFills + fillsByContourId.values.flatten()
+        if (leftovers.isNotEmpty()) {
+            drawFills(bitmap, width, height, strokes, leftovers, StrokeLayer.BACKGROUND)
+            drawFills(bitmap, width, height, strokes, leftovers, StrokeLayer.FOREGROUND)
+        }
     }
 
     /** Deterministic even-odd scanline fill; avoids platform Canvas clip/path fill differences. */
@@ -382,47 +495,100 @@ object KinetiFrameProjectImporter {
         layer: StrokeLayer,
     ) {
         val candidates = strokes.filter { it.layer == layer && it.points.size >= 4 }
-        fills.filter { it.layer == layer }.forEach { fill ->
-            val match = candidates.asSequence()
-                .filter { stroke -> containsPoint(stroke.points, fill.point) }
-                .minByOrNull { stroke -> polygonArea(stroke.points) }
-                ?: return@forEach
-            val points = match.points
-            val minY = floor(points.minOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
-            val maxY = ceil(points.maxOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
-            val color = colorFor(fill.colorRole)
-            val row = IntArray(width)
-            val intersections = ArrayList<Float>(points.size)
+        if (candidates.isEmpty()) return
+        val closedCandidates = candidates.filter { isClosedContour(it.points) }
+        val byContourId = candidates.mapNotNull { s -> s.contourId?.let { it to s } }.toMap()
+        val row = IntArray(width)
+        val intersections = ArrayList<Float>(32)
 
-            for (y in minY..maxY) {
-                val scanY = (y + 0.5f) / height
-                intersections.clear()
-                var previous = points.last()
-                for (current in points) {
-                    if ((current.y <= scanY && previous.y > scanY) ||
-                        (previous.y <= scanY && current.y > scanY)
-                    ) {
-                        val x = current.x + (scanY - current.y) *
-                            (previous.x - current.x) / (previous.y - current.y)
-                        intersections.add(x.coerceIn(0f, 1f) * width)
-                    }
-                    previous = current
+        fills.filter { it.layer == layer }.forEach { fill ->
+            val direct = fill.targetContourId?.let { byContourId[it] }
+            val match = direct
+                ?: closedCandidates.asSequence()
+                    .filter { stroke -> containsPoint(stroke.points, fill.point) }
+                    .minByOrNull { stroke -> polygonArea(stroke.points) }
+                ?: candidates.asSequence()
+                    .filter { stroke -> containsPoint(stroke.points, fill.point) }
+                    .minByOrNull { stroke -> polygonArea(stroke.points) }
+                ?: return@forEach
+            scanlineFillPolygon(bitmap, width, height, match.points, colorFor(fill.colorRole), row, intersections)
+        }
+    }
+
+    private fun scanlineFillPolygon(
+        bitmap: Bitmap,
+        width: Int,
+        height: Int,
+        points: List<PointF>,
+        color: Int,
+        row: IntArray,
+        intersections: ArrayList<Float>,
+    ) {
+        val minY = floor(points.minOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
+        val maxY = ceil(points.maxOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
+        for (y in minY..maxY) {
+            val scanY = (y + 0.5f) / height
+            intersections.clear()
+            var previous = points.last()
+            for (current in points) {
+                if ((current.y <= scanY && previous.y > scanY) ||
+                    (previous.y <= scanY && current.y > scanY)
+                ) {
+                    val x = current.x + (scanY - current.y) *
+                        (previous.x - current.x) / (previous.y - current.y)
+                    intersections.add(x.coerceIn(0f, 1f) * width)
                 }
-                if (intersections.size < 2) continue
-                intersections.sort()
-                bitmap.getPixels(row, 0, width, 0, y, width, 1)
-                var i = 0
-                while (i + 1 < intersections.size) {
-                    val left = ceil(intersections[i] - 0.5f).toInt().coerceIn(0, width - 1)
-                    val right = floor(intersections[i + 1] - 0.5f).toInt().coerceIn(0, width - 1)
-                    if (right >= left) {
-                        for (x in left..right) row[x] = color
-                    }
-                    i += 2
+                previous = current
+            }
+            if (intersections.size < 2) continue
+            intersections.sort()
+            bitmap.getPixels(row, 0, width, 0, y, width, 1)
+            var i = 0
+            while (i + 1 < intersections.size) {
+                val left = ceil(intersections[i] - 0.5f).toInt().coerceIn(0, width - 1)
+                val right = floor(intersections[i + 1] - 0.5f).toInt().coerceIn(0, width - 1)
+                if (right >= left) {
+                    for (x in left..right) row[x] = color
                 }
-                bitmap.setPixels(row, 0, width, 0, y, width, 1)
+                i += 2
+            }
+            bitmap.setPixels(row, 0, width, 0, y, width, 1)
+        }
+    }
+
+    internal fun isClosedContour(points: List<PointF>): Boolean {
+        if (points.size < 4) return false
+        val first = points.first()
+        val last = points.last()
+        return kotlin.math.abs(first.x - last.x) <= 0.035f &&
+            kotlin.math.abs(first.y - last.y) <= 0.035f
+    }
+
+    private fun sameLayerContent(
+        a: AnimationLayerRouting.LayerContent,
+        b: AnimationLayerRouting.LayerContent,
+    ): Boolean {
+        if (a.strokes.size != b.strokes.size || a.fills.size != b.fills.size) return false
+        for (i in a.strokes.indices) {
+            val sa = a.strokes[i]
+            val sb = b.strokes[i]
+            if (sa.layer != sb.layer || sa.colorRole != sb.colorRole ||
+                sa.layerIndex != sb.layerIndex || sa.contourId != sb.contourId ||
+                sa.points.size != sb.points.size
+            ) return false
+            for (p in sa.points.indices) {
+                if (sa.points[p].x != sb.points[p].x || sa.points[p].y != sb.points[p].y) return false
             }
         }
+        for (i in a.fills.indices) {
+            val fa = a.fills[i]
+            val fb = b.fills[i]
+            if (fa.layer != fb.layer || fa.colorRole != fb.colorRole ||
+                fa.layerIndex != fb.layerIndex || fa.targetContourId != fb.targetContourId ||
+                fa.point.x != fb.point.x || fa.point.y != fb.point.y
+            ) return false
+        }
+        return true
     }
 
     /** Absolute shoelace area; the smallest containing contour is the most specific fill target. */
@@ -457,33 +623,98 @@ object KinetiFrameProjectImporter {
     }
 
     private fun drawStrokes(bitmap: Bitmap, width: Int, height: Int, strokes: List<NormalizedStroke>) {
-        strokes.forEach { stroke ->
-            if (stroke.points.size < 2) return@forEach
-            val radius = (width * 0.0025f).coerceAtLeast(2.5f) / 2f
-            val color = colorFor(stroke.colorRole)
-            val points = stroke.points.map {
-                PointF(it.x.coerceIn(0f, 1f) * (width - 1), it.y.coerceIn(0f, 1f) * (height - 1))
-            }
-            for (segment in 0 until points.lastIndex) {
-                val a = points[segment]
-                val b = points[segment + 1]
-                val dx = b.x - a.x
-                val dy = b.y - a.y
-                val steps = ceil(kotlin.math.max(kotlin.math.abs(dx), kotlin.math.abs(dy)) * 2f).toInt().coerceAtLeast(1)
+        strokes.forEach { stroke -> drawSingleStroke(bitmap, width, height, stroke) }
+    }
+
+    /**
+     * Bounded chunked pixel-buffer stroke rasterizer matching exact circular dab semantics while
+     * eliminating millions of per-pixel JNI bitmap.setPixel calls on 1080p mobile frames.
+     */
+    private fun drawSingleStroke(bitmap: Bitmap, width: Int, height: Int, stroke: NormalizedStroke) {
+        if (stroke.points.size < 2) return
+        val radius = (width * 0.0025f).coerceAtLeast(2.5f) / 2f
+        val radiusSq = radius * radius
+        val r = ceil(radius).toInt()
+        val color = colorFor(stroke.colorRole)
+        val maxBufPixels = 65_536
+        val points = stroke.points.map {
+            PointF(it.x.coerceIn(0f, 1f) * (width - 1), it.y.coerceIn(0f, 1f) * (height - 1))
+        }
+        for (segment in 0 until points.lastIndex) {
+            val a = points[segment]
+            val b = points[segment + 1]
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val steps = ceil(kotlin.math.max(kotlin.math.abs(dx), kotlin.math.abs(dy)) * 2f).toInt().coerceAtLeast(1)
+            val minX = (kotlin.math.min(a.x, b.x).toInt() - r).coerceIn(0, width - 1)
+            val maxX = (kotlin.math.max(a.x, b.x).toInt() + r).coerceIn(0, width - 1)
+            val minY = (kotlin.math.min(a.y, b.y).toInt() - r).coerceIn(0, height - 1)
+            val maxY = (kotlin.math.max(a.y, b.y).toInt() + r).coerceIn(0, height - 1)
+            val boxW = maxX - minX + 1
+            val boxH = maxY - minY + 1
+            if (boxW.toLong() * boxH.toLong() <= maxBufPixels.toLong()) {
+                val buf = IntArray(boxW * boxH)
+                bitmap.getPixels(buf, 0, boxW, minX, minY, boxW, boxH)
                 for (step in 0..steps) {
                     val t = step.toFloat() / steps
                     val px = a.x + dx * t
                     val py = a.y + dy * t
                     val cx = px.toInt()
                     val cy = py.toInt()
-                    val r = ceil(radius).toInt()
-                    for (y in (cy - r).coerceAtLeast(0)..(cy + r).coerceAtMost(height - 1)) {
-                        for (x in (cx - r).coerceAtLeast(0)..(cx + r).coerceAtMost(width - 1)) {
+                    val y0 = (cy - r).coerceAtLeast(minY)
+                    val y1 = (cy + r).coerceAtMost(maxY)
+                    val x0 = (cx - r).coerceAtLeast(minX)
+                    val x1 = (cx + r).coerceAtMost(maxX)
+                    for (y in y0..y1) {
+                        val oy = y - py
+                        val oySq = oy * oy
+                        val rowOffset = (y - minY) * boxW
+                        for (x in x0..x1) {
                             val ox = x - px
-                            val oy = y - py
-                            if (ox * ox + oy * oy <= radius * radius) bitmap.setPixel(x, y, color)
+                            if (ox * ox + oySq <= radiusSq) buf[rowOffset + (x - minX)] = color
                         }
                     }
+                }
+                bitmap.setPixels(buf, 0, boxW, minX, minY, boxW, boxH)
+            } else {
+                // Subdivide long diagonal segments into small bounded chunks to keep peak RAM tiny.
+                val chunks = 8
+                for (c in 0 until chunks) {
+                    val s0 = c * steps / chunks
+                    val s1 = if (c == chunks - 1) steps else ((c + 1) * steps / chunks)
+                    val p0x = a.x + dx * (s0.toFloat() / steps)
+                    val p0y = a.y + dy * (s0.toFloat() / steps)
+                    val p1x = a.x + dx * (s1.toFloat() / steps)
+                    val p1y = a.y + dy * (s1.toFloat() / steps)
+                    val cMinX = (kotlin.math.min(p0x, p1x).toInt() - r).coerceIn(0, width - 1)
+                    val cMaxX = (kotlin.math.max(p0x, p1x).toInt() + r).coerceIn(0, width - 1)
+                    val cMinY = (kotlin.math.min(p0y, p1y).toInt() - r).coerceIn(0, height - 1)
+                    val cMaxY = (kotlin.math.max(p0y, p1y).toInt() + r).coerceIn(0, height - 1)
+                    val cW = cMaxX - cMinX + 1
+                    val cH = cMaxY - cMinY + 1
+                    val buf = IntArray(cW * cH)
+                    bitmap.getPixels(buf, 0, cW, cMinX, cMinY, cW, cH)
+                    for (step in s0..s1) {
+                        val t = step.toFloat() / steps
+                        val px = a.x + dx * t
+                        val py = a.y + dy * t
+                        val cx = px.toInt()
+                        val cy = py.toInt()
+                        val y0 = (cy - r).coerceAtLeast(cMinY)
+                        val y1 = (cy + r).coerceAtMost(cMaxY)
+                        val x0 = (cx - r).coerceAtLeast(cMinX)
+                        val x1 = (cx + r).coerceAtMost(cMaxX)
+                        for (y in y0..y1) {
+                            val oy = y - py
+                            val oySq = oy * oy
+                            val rowOffset = (y - cMinY) * cW
+                            for (x in x0..x1) {
+                                val ox = x - px
+                                if (ox * ox + oySq <= radiusSq) buf[rowOffset + (x - cMinX)] = color
+                            }
+                        }
+                    }
+                    bitmap.setPixels(buf, 0, cW, cMinX, cMinY, cW, cH)
                 }
             }
         }

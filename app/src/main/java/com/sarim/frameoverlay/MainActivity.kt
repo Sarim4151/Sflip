@@ -92,6 +92,8 @@ import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LocalScriptBrain
 import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
+import com.sarim.frameoverlay.parser.DeterministicSceneCardFallback
+import com.sarim.frameoverlay.parser.GeneratedAnimationVerifier
 import com.sarim.frameoverlay.parser.RedBallBouncePlanFactory
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
@@ -568,7 +570,7 @@ private fun MainAppScreen() {
                         )
 
                         Text(
-                            "General script planning uses the selected local model. The current drawing constructors support simple circles, rectangles and triangles with basic motion. Complex characters, animals, detailed environments and camera moves are reported as unsupported instead of being replaced with placeholders. Without a model selected, only the built-in red-ball test sample is available.",
+                            "General script planning uses the selected local model for semantic understanding while Kotlin deterministically builds geometry and motion. Supported constructors cover primitives (circle, rectangle, rounded rectangle, triangle, ellipse, line, polygon) and simple stylized 2D objects (ball, box, human figure, animal, tree, vehicle, furniture, basic environment props). Complex scenes and camera moves are reported as unsupported instead of being replaced with placeholders. Without a model selected, simple single-subject scripts (including the red-ball and blue-box tests) run deterministically.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -603,7 +605,7 @@ private fun MainAppScreen() {
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
                         Button(
-                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && scriptText.isNotBlank() && (localScriptModelFile != null || RedBallBouncePlanFactory.supports(scriptText)),
+                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && scriptText.isNotBlank() && (localScriptModelFile != null || RedBallBouncePlanFactory.supports(scriptText) || DeterministicSceneCardFallback.supports(scriptText, fps, defaultDurationSec)),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isGeneratingLocalDrawing = true
@@ -618,17 +620,28 @@ private fun MainAppScreen() {
                                     try {
                                         val selectedModelFile = localScriptModelFile
                                         val semanticPlan = if (selectedModelFile == null) {
-                                            val builtInPlan = RedBallBouncePlanFactory.createIfSupported(
+                                            val stageSpec = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
+                                            val redBallPlan = RedBallBouncePlanFactory.createIfSupported(
                                                 script = sourceScript,
                                                 fps = fps,
-                                                stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
+                                                stage = stageSpec,
                                                 defaultDurationSec = defaultDurationSec,
-                                            ) ?: error("Select a local .litertlm model for general script generation. Without a model, only the built-in red-ball test sample is available.")
+                                            )
+                                            val builtInPlan = redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                stage = stageSpec,
+                                                defaultDurationSec = defaultDurationSec,
+                                            ) ?: error("Select a local .litertlm model for multi-scene or complex scripts. Without a model, only supported single-subject deterministic scripts are available.")
                                             diagnosticStage = "deterministic_scene_card"
-                                            localScriptBrainStatus = "Building the built-in red-ball test sample..."
+                                            localScriptBrainStatus = if (redBallPlan != null) {
+                                                "Building the built-in red-ball test sample..."
+                                            } else {
+                                                "Building deterministic scene card locally (no model loaded)..."
+                                            }
                                             SflipDiagnostics.log(
                                                 "pipeline",
-                                                "built_in_regression_sample_selected",
+                                                if (redBallPlan != null) "built_in_regression_sample_selected" else "deterministic_scene_card_no_model",
                                                 mapOf("totalFrames" to builtInPlan.totalFrames, "subjects" to builtInPlan.subjects.size),
                                             )
                                             builtInPlan
@@ -685,7 +698,20 @@ private fun MainAppScreen() {
                                         }) {
                                             "At least one frame has no drawing content. The animation was not imported."
                                         }
-                                        SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size))
+                                        val verification = GeneratedAnimationVerifier.verify(semanticPlan, generated)
+                                        SflipDiagnostics.log(
+                                            "pipeline",
+                                            "verification_report",
+                                            mapOf(
+                                                "passed" to verification.passed,
+                                                "checkCount" to verification.checks.size,
+                                                "warnings" to verification.warnings,
+                                                "failures" to verification.failures,
+                                                "distinctFramesByLayer" to verification.metrics.distinctFrameCountsByLayer.mapKeys { "L${it.key}" },
+                                                "displacements" to verification.metrics.subjectDisplacements,
+                                            ),
+                                        )
+                                        SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size, "qaPassed" to verification.passed))
                                         FrameLoader.setProject(generated)
                                         activeProject = generated
 
