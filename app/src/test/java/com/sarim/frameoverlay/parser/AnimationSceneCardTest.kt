@@ -135,11 +135,8 @@ class AnimationSceneCardTest {
     }
 
     @Test
-    fun rejectsUnorderedOrIncompleteMotionKeyframes() {
-        val invalid = twoSceneCard.replace(
-            "{\"progress\": 0.0, \"x\": 0.2, \"y\": 0.7},\n                    {\"progress\": 1.0, \"x\": 0.8, \"y\": 0.7}",
-            "{\"progress\": 1.0, \"x\": 0.8, \"y\": 0.7},\n                    {\"progress\": 0.0, \"x\": 0.2, \"y\": 0.7}"
-        )
+    fun rejectsMotionKeyframesThatDoNotStartAtZero() {
+        val invalid = twoSceneCard.replaceFirst("\"progress\": 0.0", "\"progress\": 0.5")
         val error = runCatching { AnimationSceneCardParser.decode(invalid) }.exceptionOrNull()
         assertTrue(error != null)
     }
