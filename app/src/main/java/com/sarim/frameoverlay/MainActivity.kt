@@ -89,6 +89,7 @@ import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
 import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import com.sarim.frameoverlay.parser.LocalScriptBrain
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
@@ -134,6 +135,9 @@ private fun MainAppScreen() {
     var activeProductionPlan by remember { mutableStateOf(FrameLoader.currentProductionPlan) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
+    var localScriptModelFile by remember { mutableStateOf(File(context.filesDir, "models/script-brain.litertlm").takeIf { it.isFile }) }
+    var isLoadingLocalModel by remember { mutableStateOf(false) }
+    var localScriptBrainStatus by remember { mutableStateOf(if (localScriptModelFile != null) "Local model file found; load it before drawing." else "No on-device script model selected.") }
     var pendingAudioImports by remember { mutableStateOf<List<AudioTrackImport>>(emptyList()) }
     var selectedAudioKind by remember { mutableStateOf(AudioTrackKind.BACKGROUND_MUSIC) }
     var selectedSoundEffectTrack by remember { mutableIntStateOf(1) }
@@ -175,6 +179,44 @@ private fun MainAppScreen() {
     
 
     
+
+    val localScriptModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isLoadingLocalModel = true
+                localScriptBrainStatus = "Copying and loading local model..."
+                val result = runCatching {
+                    val modelFile = withContext(Dispatchers.IO) {
+                        val directory = File(context.filesDir, "models").apply { mkdirs() }
+                        val temporary = File(directory, "script-brain.tmp")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            temporary.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Could not read the selected model file.")
+                        require(temporary.length() >= 10L * 1024L * 1024L) {
+                            "The selected model file is too small or incomplete."
+                        }
+                        val destination = File(directory, "script-brain.litertlm")
+                        if (destination.exists()) destination.delete()
+                        check(temporary.renameTo(destination)) {
+                            "Could not move the model into Sflip's private model folder."
+                        }
+                        destination
+                    }
+                    LocalScriptBrain.loadModel(context, modelFile)
+                    modelFile
+                }
+                isLoadingLocalModel = false
+                result.onSuccess { modelFile ->
+                    localScriptModelFile = modelFile
+                    localScriptBrainStatus = "On-device text model ready. Script interpretation stays on this phone."
+                    Toast.makeText(context, "Local script brain ready.", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    localScriptBrainStatus = error.message ?: "Could not load the local script model."
+                    Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -409,9 +451,25 @@ private fun MainAppScreen() {
                             ) { Text("Trace Reference Image") }
                         }
 
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("On-device script understanding", style = MaterialTheme.typography.titleSmall)
+                                Text(localScriptBrainStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(
+                                    enabled = !isLoadingLocalModel && !isGeneratingLocalDrawing && !isImportingToStudio,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { localScriptModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                                ) {
+                                    if (isLoadingLocalModel) CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                    else Text(if (localScriptModelFile == null) "Choose local .litertlm model" else "Replace local script model")
+                                }
+                                Text("Use a LiteRT-LM text model such as Qwen3-0.6B. Download the .litertlm file on your phone, then select it here. Model weights stay outside the APK; CPU inference works offline after loading.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
                         OutlinedTextField(
                             value = scriptText, onValueChange = { scriptText = it },
-                            label = { Text("Scene Script (use saved characters & 50+ objects)") },
+                            label = { Text("Write the complete animation script") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
 
@@ -445,7 +503,7 @@ private fun MainAppScreen() {
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
                         Button(
-                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && scriptText.isNotBlank(),
+                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && localScriptModelFile != null && scriptText.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 isGeneratingLocalDrawing = true
@@ -456,12 +514,18 @@ private fun MainAppScreen() {
                                 val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
                                 scope.launch {
                                     val result = runCatching {
+                                        val modelFile = localScriptModelFile ?: error("Choose a local .litertlm text model first.")
+                                        LocalScriptBrain.loadModel(context, modelFile)
+                                        val semanticPlan = LocalScriptBrain.interpret(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = selectedStage,
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                        FrameLoader.setProductionPlan(semanticPlan)
+                                        activeProductionPlan = semanticPlan
                                         val generated = withContext(Dispatchers.Default) {
-                                            ScriptSceneGenerator.generateFromScript(
-                                                script = sourceScript,
-                                                fps = fps,
-                                                defaultDurationSec = defaultDurationSec,
-                                            )
+                                            ScriptSceneGenerator.generateFromProductionPlan(semanticPlan)
                                         }
                                         require(generated.frames.isNotEmpty()) { "The script did not produce any animation frames." }
                                         require(generated.frames.size <= 10_000) {
@@ -550,12 +614,12 @@ private fun MainAppScreen() {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Native script drawing", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "The primary production route is local procedural drawing: Sflip interprets the scene text and authors separate vector strokes and fills for every frame, then imports them as editable raster cels in KinetiFrame. Cloud image-generation character/environment workflows are not exposed.",
+                                    "The primary route first interprets the complete script with a text-only model running locally on your phone. It builds a structured scene/subject/action/timing plan, then Sflip uses its own native drawing code to create editable frame artwork. No image-generation service creates the drawings.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    "The local scene interpreter currently recognizes a bounded vocabulary of actions, characters, objects and environments. Complex scripts still need broader semantic parsing and richer construction systems; generated frames must be visually reviewed.",
+                                    "The semantic planner is no longer limited to scanning the original script for a fixed list of words. The current procedural renderer still has limited character/prop construction and is not yet a general-purpose artist; inspect the output and expect further improvements to multi-character, species and pose drawing.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
