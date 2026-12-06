@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           EXPECTED_BASE="9013ef386ad54acebf717fae979347d5a8784f45"
-          ARCHIVE="gemini-import/Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
+          ARCHIVE="Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
           test "$(git branch --show-current)" = "feature/in-app-diagnostics"
           git merge-base --is-ancestor "$EXPECTED_BASE" HEAD
           test -f "$ARCHIVE"
@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git rm -- "gemini-import/Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
+          git rm -- "Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
           git diff --cached --check
           git diff --cached --stat
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "feat: import reviewed Gemini scene-generation patch"
