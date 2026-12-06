@@ -90,6 +90,7 @@ import com.sarim.frameoverlay.parser.FrameLoader
 import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LocalScriptBrain
+import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
@@ -525,7 +526,7 @@ private fun MainAppScreen() {
                                         FrameLoader.setProductionPlan(semanticPlan)
                                         activeProductionPlan = semanticPlan
                                         val generated = withContext(Dispatchers.Default) {
-                                            ScriptSceneGenerator.generateFromProductionPlan(semanticPlan)
+                                            NativeScriptDrawingCompiler.compile(semanticPlan)
                                         }
                                         require(generated.frames.isNotEmpty()) { "The script did not produce any animation frames." }
                                         require(generated.frames.size <= 10_000) {

@@ -123,6 +123,11 @@ object LocalScriptBrain {
             "The local model planned too many frames. Split the script into shorter scenes."
         }
         require(plan.scenes.isNotEmpty()) { "The local model did not identify any scenes." }
+        require(plan.scenes.all { it.subjectIds.isNotEmpty() }) { "Every scene must list the subjects visible in that scene." }
+        require(plan.subjects.all { it.drawingBlueprint != null }) { "Every subject needs a native vector drawing blueprint." }
+        require(plan.actions.all { it.keyPoses.size >= 2 && it.keyPoses.all { pose -> pose.jointTransforms.containsKey("root") } }) {
+            "Every animated action needs at least two root key poses so the drawing engine can create motion."
+        }
         require(plan.subjects.all { it.animationMethod == AnimationMethod.FRAME_BY_FRAME }) {
             "The local model returned a non-frame-by-frame subject. This route accepts drawn animation only."
         }
@@ -136,6 +141,9 @@ object LocalScriptBrain {
             "The semantic planner must not invent image files or cel assets. Sflip's drawing engine authors artwork."
         }
         require(plan.audioClips.isEmpty()) { "Audio is imported separately; the planner must not create narration or audio assets." }
+        require(plan.layers.isEmpty() && plan.cels.isEmpty()) {
+            "The semantic planner must provide drawing blueprints only; Sflip creates all layers, strokes and raster cels locally."
+        }
     }
 
     private fun buildPlanningPrompt(
@@ -158,15 +166,27 @@ object LocalScriptBrain {
         Required:
         - Divide the complete story into all meaningful scenes and shots in chronological order.
         - Identify every recurring and one-scene subject: humans, animals, creatures, vehicles,
-          objects and abstract entities. Give each a stable ID and preserve identity.
+          objects, environment elements and abstract entities. Give each a stable ID and preserve identity.
+        - Every scene must list all visible subject IDs in subjectIds, including static props and environment elements.
+        - Every subject must have a drawingBlueprint: normalized 2D vector construction from organic closed/open contours.
+          Include 1..32 joints (exactly one joint named root) and 1..64 parts. Each part has 2..64 normalized points,
+          a jointId when it moves with a joint, closed, strokeRole, optional fillRole plus an interior fillSeed, and depthOrder.
+          Use 8..20 contour points for rounded organic silhouettes, not crude rectangles. Include face, body, limbs,
+          clothing/surface details, appendages and distinctive marks appropriate to the subject kind/species.
+          Coordinates are subject-local 0..1; anchorX/anchorY are stage positions and scaleX/scaleY are stage fractions.
+          Use ColorRole values OUTLINE, SKY_BG, GROUND_PROP, CHARACTER, ACCENT, SKIN, HAIR, FABRIC, SHADOW,
+          HIGHLIGHT, WOOD, METAL, WATER, FOLIAGE or STONE. Assign layerRole BACKGROUND, SUBJECT, FOREGROUND or EFFECT,
+          and a stable drawingOrder. Each subject becomes its own editable native raster layer.
         - Describe each subject's visible appearance, species/kind, proportions, clothing/surface,
           colors, silhouette, distinguishing marks and continuity locks.
         - Resolve pronouns and references using context (he, she, it, they, the same character,
           the previously mentioned object); track who performs each action and on what.
         - Convert every visible event into timed actions with subject, direction, staging,
           interactions/contact and outcome. Do not omit intermediate story beats.
-        - Include multiple meaningful key poses with frame indices, visual descriptions and
-          expressions; capture anticipation, contact, follow-through and recovery where relevant.
+        - Include at least two meaningful key poses for every action with frame indices, visual descriptions and
+          expressions; capture anticipation, contact, follow-through and recovery where relevant. Each key pose must
+          include a root transform and any changed joint transforms. Transform x/y are local offsets from the joint bind
+          point in subject-local normalized coordinates; rotationDegrees is local rotation; scaleX/scaleY are multipliers.
         - Capture prop interactions, environment changes, entrances/exits, occlusion and camera intent.
         - Preserve explicit timing. Use the requested FPS and stage exactly.
         - Every subject and action must use FRAME_BY_FRAME.
@@ -177,12 +197,15 @@ object LocalScriptBrain {
           "schemaVersion":1,"id":"local_script_plan","name":"Script Animation","fps":$fps,
           "stage":{"widthPx":${stage.widthPx},"heightPx":${stage.heightPx}},
           "totalFrames":1,"styleProfile":"...",
-          "scenes":[{"id":"scene_1","title":"...","startFrame":0,"endFrameExclusive":1}],
+          "scenes":[{"id":"scene_1","title":"...","startFrame":0,"endFrameExclusive":1,"subjectIds":["subject_1"]}],
           "shots":[{"id":"shot_1","sceneId":"scene_1","startFrame":0,"endFrameExclusive":1,
                     "description":"...","cameraIntent":"..."}],
           "subjects":[{"id":"subject_1","name":"...","kind":"...","species":"...",
                        "visualIdentity":"...","animationMethod":"FRAME_BY_FRAME",
-                       "continuityLocks":["..."]}],
+                       "continuityLocks":["..."],"drawingOrder":0,"layerRole":"SUBJECT",
+                       "drawingBlueprint":{"anchorX":0.5,"anchorY":0.7,"scaleX":0.3,"scaleY":0.5,
+                         "joints":[{"id":"root","parentId":null,"bindX":0.5,"bindY":0.5}],
+                         "parts":[{"id":"body","jointId":"root","points":[{"x":0.3,"y":0.3},{"x":0.7,"y":0.3},{"x":0.75,"y":0.7},{"x":0.25,"y":0.7}],"closed":true,"strokeRole":"OUTLINE","fillRole":"FABRIC","fillSeed":{"x":0.5,"y":0.5},"depthOrder":0}]}}],
           "assets":[],"layers":[],"cels":[],
           "actions":[{"id":"action_1","sceneId":"scene_1","shotId":"shot_1",
                       "subjectId":"subject_1","startFrame":0,"endFrameExclusive":1,
@@ -194,8 +217,9 @@ object LocalScriptBrain {
 
         Ranges are half-open: startFrame included, endFrameExclusive excluded.
         IDs must be unique. All scene/shot/subject references must exist.
-        Do not create cels, assets, layers, image files or raster images. This is semantic intent;
-        Sflip's local drawing engine creates production artwork from the plan.
+        Do not create cels, assets, native layers, image files or raster images. Return semantic plans and
+        subject-local vector drawing blueprints. Sflip's local drawing compiler evaluates blueprints and joint
+        key poses, smooths contours, creates separate subject layers, and rasterizes editable native cels.
 
         SCRIPT START
         $script

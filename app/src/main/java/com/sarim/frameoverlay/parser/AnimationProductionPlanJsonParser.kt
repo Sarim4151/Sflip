@@ -1,6 +1,11 @@
 package com.sarim.frameoverlay.parser
 
 import com.sarim.frameoverlay.model.AnimationActionPlan
+import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
+import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
+import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
+import com.sarim.frameoverlay.model.AnimationDrawingPartPlan
+import com.sarim.frameoverlay.model.AnimationDrawingPoint
 import com.sarim.frameoverlay.model.AnimationAssetOrigin
 import com.sarim.frameoverlay.model.AnimationAssetPlan
 import com.sarim.frameoverlay.model.AnimationAudioClipPlan
@@ -17,6 +22,7 @@ import com.sarim.frameoverlay.model.AnimationShotPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.AnimationSubjectPlan
 import com.sarim.frameoverlay.model.AnimationTransform2D
+import com.sarim.frameoverlay.model.ColorRole
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -75,6 +81,7 @@ object AnimationProductionPlanJsonParser {
                 title = obj.optString("title", ""),
                 startFrame = obj.optInt("startFrame", -1),
                 endFrameExclusive = obj.optInt("endFrameExclusive", -1),
+                subjectIds = parseStringArray(obj.optJSONArray("subjectIds")),
             )
         }
         val shots = parseArray(root.optJSONArray("shots")) { obj ->
@@ -98,6 +105,9 @@ object AnimationProductionPlanJsonParser {
                 rigDefinitionAssetId = obj.optNullableString("rigDefinitionAssetId"),
                 approvedModelSheetAssetIds = parseStringArray(obj.optJSONArray("approvedModelSheetAssetIds")),
                 continuityLocks = parseStringArray(obj.optJSONArray("continuityLocks")),
+                drawingOrder = obj.optInt("drawingOrder", 0),
+                layerRole = parseDrawingLayerRole(obj.optString("layerRole", "SUBJECT")),
+                drawingBlueprint = parseDrawingBlueprint(obj.optJSONObject("drawingBlueprint")),
             )
         }
         val assets = parseArray(root.optJSONArray("assets")) { obj ->
@@ -220,6 +230,7 @@ object AnimationProductionPlanJsonParser {
                         .put("title", it.title)
                         .put("startFrame", it.startFrame)
                         .put("endFrameExclusive", it.endFrameExclusive)
+                        .put("subjectIds", JSONArray(it.subjectIds))
                 )
             }
         })
@@ -249,6 +260,9 @@ object AnimationProductionPlanJsonParser {
                         .put("rigDefinitionAssetId", it.rigDefinitionAssetId ?: JSONObject.NULL)
                         .put("approvedModelSheetAssetIds", JSONArray(it.approvedModelSheetAssetIds))
                         .put("continuityLocks", JSONArray(it.continuityLocks))
+                        .put("drawingOrder", it.drawingOrder)
+                        .put("layerRole", it.layerRole.name)
+                        .put("drawingBlueprint", drawingBlueprintToJson(it.drawingBlueprint))
                 )
             }
         })
@@ -379,6 +393,64 @@ object AnimationProductionPlanJsonParser {
             nativeImportBlockReason = readiness.exceptionOrNull()?.message,
         )
     }
+
+    private fun parseDrawingLayerRole(raw: String): AnimationDrawingLayerRole = runCatching {
+        AnimationDrawingLayerRole.valueOf(raw.trim().uppercase())
+    }.getOrElse { throw IllegalArgumentException("Unsupported drawing layer role: '$raw'.") }
+
+    private fun parseDrawingBlueprint(obj: JSONObject?): AnimationDrawingBlueprint? {
+        if (obj == null) return null
+        val joints = parseArray(obj.optJSONArray("joints")) { joint ->
+            AnimationDrawingJointPlan(joint.optString("id", ""), joint.optNullableString("parentId"),
+                joint.optDouble("bindX", Double.NaN).toFloat(), joint.optDouble("bindY", Double.NaN).toFloat())
+        }
+        val parts = parseArray(obj.optJSONArray("parts")) { part ->
+            AnimationDrawingPartPlan(
+                id = part.optString("id", ""),
+                jointId = part.optNullableString("jointId"),
+                points = parseArray(part.optJSONArray("points")) { point -> AnimationDrawingPoint(
+                    point.optDouble("x", Double.NaN).toFloat(), point.optDouble("y", Double.NaN).toFloat()) },
+                closed = part.optBoolean("closed", true),
+                strokeRole = parseColorRole(part.optString("strokeRole", "OUTLINE")),
+                fillRole = if (part.has("fillRole") && !part.isNull("fillRole")) parseColorRole(part.optString("fillRole")) else null,
+                fillSeed = part.optJSONObject("fillSeed")?.let { seed -> AnimationDrawingPoint(
+                    seed.optDouble("x", Double.NaN).toFloat(), seed.optDouble("y", Double.NaN).toFloat()) },
+                depthOrder = part.optInt("depthOrder", 0),
+            )
+        }
+        return AnimationDrawingBlueprint(
+            anchorX = obj.optDouble("anchorX", Double.NaN).toFloat(),
+            anchorY = obj.optDouble("anchorY", Double.NaN).toFloat(),
+            scaleX = obj.optDouble("scaleX", Double.NaN).toFloat(),
+            scaleY = obj.optDouble("scaleY", Double.NaN).toFloat(),
+            joints = joints,
+            parts = parts,
+        )
+    }
+
+    private fun drawingBlueprintToJson(blueprint: AnimationDrawingBlueprint?): Any {
+        if (blueprint == null) return JSONObject.NULL
+        return JSONObject()
+            .put("anchorX", blueprint.anchorX.toDouble())
+            .put("anchorY", blueprint.anchorY.toDouble())
+            .put("scaleX", blueprint.scaleX.toDouble())
+            .put("scaleY", blueprint.scaleY.toDouble())
+            .put("joints", JSONArray().apply { blueprint.joints.forEach { joint -> put(JSONObject()
+                .put("id", joint.id).put("parentId", joint.parentId ?: JSONObject.NULL)
+                .put("bindX", joint.bindX.toDouble()).put("bindY", joint.bindY.toDouble())) } })
+            .put("parts", JSONArray().apply { blueprint.parts.forEach { part -> put(JSONObject()
+                .put("id", part.id).put("jointId", part.jointId ?: JSONObject.NULL)
+                .put("points", JSONArray().apply { part.points.forEach { point -> put(JSONObject()
+                    .put("x", point.x.toDouble()).put("y", point.y.toDouble())) } })
+                .put("closed", part.closed).put("strokeRole", part.strokeRole.name)
+                .put("fillRole", part.fillRole?.name ?: JSONObject.NULL)
+                .put("fillSeed", part.fillSeed?.let { JSONObject().put("x", it.x.toDouble()).put("y", it.y.toDouble()) } ?: JSONObject.NULL)
+                .put("depthOrder", part.depthOrder)) } })
+    }
+
+    private fun parseColorRole(raw: String): ColorRole = runCatching {
+        ColorRole.valueOf(raw.trim().uppercase())
+    }.getOrElse { throw IllegalArgumentException("Unsupported drawing color role: '$raw'.") }
 
     private fun parseMethod(raw: String): AnimationMethod = runCatching {
         AnimationMethod.valueOf(raw.trim().uppercase())
