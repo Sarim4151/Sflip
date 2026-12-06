@@ -17,10 +17,8 @@ import com.donnclab.kinetiframe.studio.StudioDirectories
 import com.donnclab.kinetiframe.studio.StudioIntent
 import com.donnclab.kinetiframe.studio.StudioState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +35,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = KinetiFrameApplication::class, manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -64,9 +61,9 @@ class NativeStudioStrokeDispatcherTest {
     }
 
     @Test
-    fun nativeStrokeUsesEditorHistoryAndPersistsPixelsAcrossUndoRedoAndReopen() = runTest {
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+    fun nativeStrokeUsesEditorHistoryAndPersistsPixelsAcrossUndoRedoAndReopen() = runBlocking {
+        val dispatcher = Dispatchers.Default
+        Dispatchers.setMain(Dispatchers.Unconfined)
         val directory = temporary.newFolder("native-stroke-session")
         val editorStore = ViewModelStore()
         val reopenedStore = ViewModelStore()
