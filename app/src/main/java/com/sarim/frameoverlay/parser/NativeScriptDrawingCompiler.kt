@@ -8,6 +8,7 @@ import com.sarim.frameoverlay.model.AnimationDrawingPoint
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.model.AnimationProductionPlanValidator
 import com.sarim.frameoverlay.model.AnimationTransform2D
 import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
@@ -22,7 +23,10 @@ import kotlin.math.sin
  */
 object NativeScriptDrawingCompiler {
     private const val MAX_SUBJECTS = 128
+    private const val MAX_FRAMES = 10_000
     private const val MAX_STROKES_PER_FRAME = 512
+    private const val MAX_FILLS_PER_FRAME = 512
+    private const val MAX_TOTAL_POINTS = 1_000_000L
     private const val CURVE_STEPS = 4
 
     fun compile(plan: AnimationProductionPlan): AnimationProject {
@@ -30,6 +34,9 @@ object NativeScriptDrawingCompiler {
         require(plan.subjects.isNotEmpty()) { "The semantic plan contains no drawable subjects." }
         require(plan.subjects.size <= MAX_SUBJECTS) {
             "The script contains more than $MAX_SUBJECTS independently editable subjects. Split the production into smaller projects."
+        }
+        require(plan.totalFrames in 1..MAX_FRAMES) {
+            "The drawing compiler is limited to $MAX_FRAMES frames per project to protect phone memory. Split the script into smaller projects."
         }
 
         val orderedScenes = plan.scenes.sortedBy { it.startFrame }
@@ -54,6 +61,7 @@ object NativeScriptDrawingCompiler {
         val subjectsById = plan.subjects.associateBy { it.id }
 
         val frames = ArrayList<AnimationFrame>(plan.totalFrames)
+        var totalDrawingPoints = 0L
         orderedScenes.forEachIndexed { sceneIndex, scene ->
             val sceneSubjectIds = if (scene.subjectIds.isNotEmpty()) {
                 scene.subjectIds
@@ -87,6 +95,13 @@ object NativeScriptDrawingCompiler {
                         }
                         val smoothed = smoothPath(stagePoints, part.closed)
                         if (smoothed.size >= 2) {
+                            require(strokes.size < MAX_STROKES_PER_FRAME) {
+                                "Frame " + frameIndex + " exceeds the $MAX_STROKES_PER_FRAME stroke limit. Simplify the drawing blueprint."
+                            }
+                            totalDrawingPoints += smoothed.size.toLong()
+                            require(totalDrawingPoints <= MAX_TOTAL_POINTS) {
+                                "The animation exceeds the $MAX_TOTAL_POINTS point budget. Reduce frame count or contour detail."
+                            }
                             strokes += NormalizedStroke(
                                 points = smoothed,
                                 durationMs = 160L,
@@ -96,6 +111,9 @@ object NativeScriptDrawingCompiler {
                             )
                         }
                         if (part.fillRole != null && part.fillSeed != null) {
+                            require(fills.size < MAX_FILLS_PER_FRAME) {
+                                "Frame " + frameIndex + " exceeds the $MAX_FILLS_PER_FRAME fill limit. Simplify the drawing blueprint."
+                            }
                             val localSeed = transformLocalPoint(part.fillSeed, part, joints, pose)
                             fills += FillTarget(
                                 point = toStagePoint(localSeed, blueprint),

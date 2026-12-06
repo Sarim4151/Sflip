@@ -124,7 +124,12 @@ object LocalScriptBrain {
         }
         require(plan.scenes.isNotEmpty()) { "The local model did not identify any scenes." }
         require(plan.scenes.all { it.subjectIds.isNotEmpty() }) { "Every scene must list the subjects visible in that scene." }
-        require(plan.subjects.all { it.drawingBlueprint != null }) { "Every subject needs a native vector drawing blueprint." }
+        require(plan.subjects.all { subject ->
+            subject.drawingBlueprint?.joints?.any { it.id == "root" && it.parentId == null } == true
+        }) { "Every subject needs a native vector drawing blueprint with a root joint." }
+        require(plan.scenes.all { scene ->
+            scene.subjectIds.any { id -> plan.subjects.any { it.id == id && it.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.BACKGROUND } }
+        }) { "Every scene needs at least one BACKGROUND subject blueprint for its environment." }
         require(plan.actions.all { it.keyPoses.size >= 2 && it.keyPoses.all { pose -> pose.jointTransforms.containsKey("root") } }) {
             "Every animated action needs at least two root key poses so the drawing engine can create motion."
         }
@@ -168,9 +173,11 @@ object LocalScriptBrain {
         - Identify every recurring and one-scene subject: humans, animals, creatures, vehicles,
           objects, environment elements and abstract entities. Give each a stable ID and preserve identity.
         - Every scene must list all visible subject IDs in subjectIds, including static props and environment elements.
+          Include at least one subject with layerRole BACKGROUND whose blueprint draws the scene environment.
         - Every subject must have a drawingBlueprint: normalized 2D vector construction from organic closed/open contours.
-          Include 1..32 joints (exactly one joint named root) and 1..64 parts. Each part has 2..64 normalized points,
-          a jointId when it moves with a joint, closed, strokeRole, optional fillRole plus an interior fillSeed, and depthOrder.
+          Include 1..32 joints (exactly one root joint named root) and 1..64 parts. Closed parts need 4..64 normalized points;
+          open parts need 2..64 points. Each part has a jointId when it moves with a joint, closed, strokeRole,
+          optional fillRole plus an interior fillSeed, and depthOrder.
           Use 8..20 contour points for rounded organic silhouettes, not crude rectangles. Include face, body, limbs,
           clothing/surface details, appendages and distinctive marks appropriate to the subject kind/species.
           Coordinates are subject-local 0..1; anchorX/anchorY are stage positions and scaleX/scaleY are stage fractions.

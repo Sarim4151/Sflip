@@ -254,6 +254,7 @@ object AnimationProductionPlanValidator {
         plan.scenes.forEach { scene ->
             if (scene.title.isBlank()) error("BLANK_SCENE_TITLE", "Scene " + scene.id + " has no title.")
             validateRange(scene.startFrame, scene.endFrameExclusive, plan.totalFrames, "Scene " + scene.id, issues)
+            uniqueIds(scene.subjectIds, "scene subject", issues)
             scene.subjectIds.forEach { subjectId ->
                 if (subjectId !in subjects) error("UNKNOWN_SCENE_SUBJECT", "Scene " + scene.id + " references unknown subject " + subjectId + ".")
             }
@@ -371,6 +372,9 @@ object AnimationProductionPlanValidator {
             val subject = subjects[action.subjectId]
             if (scene == null) error("UNKNOWN_ACTION_SCENE", "Action " + action.id + " references unknown scene.")
             if (subject == null) error("UNKNOWN_ACTION_SUBJECT", "Action " + action.id + " references unknown subject.")
+            if (scene != null && scene.subjectIds.isNotEmpty() && action.subjectId !in scene.subjectIds) {
+                error("ACTION_SUBJECT_NOT_IN_SCENE", "Action " + action.id + " animates subject " + action.subjectId + " which is not listed in scene " + scene.id + ".")
+            }
             if (action.actionName.isBlank()) error("BLANK_ACTION_NAME", "Action " + action.id + " has no action name.")
             if (action.motionIntent.isBlank()) error("BLANK_MOTION_INTENT", "Action " + action.id + " has no motion intent.")
             validateRange(action.startFrame, action.endFrameExclusive, plan.totalFrames, "Action " + action.id, issues)
@@ -465,6 +469,7 @@ object AnimationProductionPlanValidator {
         uniqueIds(blueprint.parts.map { it.id }, "drawing part", issues)
         val joints = blueprint.joints.associateBy { it.id }
         if (blueprint.joints.count { it.parentId == null } != 1) error("DRAWING_ROOT_JOINT_COUNT", "Subject " + subjectId + " must have exactly one root drawing joint.")
+        if (blueprint.joints.none { it.id == "root" && it.parentId == null }) error("MISSING_DRAWING_ROOT", "Subject " + subjectId + " must name its root drawing joint 'root'.")
         blueprint.joints.forEach { joint ->
             if (!joint.bindX.isFinite() || joint.bindX !in 0f..1f || !joint.bindY.isFinite() || joint.bindY !in 0f..1f) {
                 error("INVALID_DRAWING_JOINT_BIND", "Subject " + subjectId + " joint " + joint.id + " has an invalid bind point.")
