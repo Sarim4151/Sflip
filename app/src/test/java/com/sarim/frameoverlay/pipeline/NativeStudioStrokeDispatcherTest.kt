@@ -2,6 +2,8 @@ package com.sarim.frameoverlay.pipeline
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import com.donnclab.kinetiframe.KinetiFrameApplication
 import com.donnclab.kinetiframe.core.document.Layer
@@ -28,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -59,7 +62,7 @@ class NativeStudioStrokeDispatcherTest {
     }
 
     @Test
-    fun nativeStrokeUsesEditorHistoryAndPreservesLinkedCelsThroughUndoRedoAndReopen() = runTest {
+    fun nativeStrokeUsesEditorHistoryAndPersistsPixelsAcrossUndoRedoAndReopen() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val directory = temporary.newFolder("native-stroke-session")
@@ -82,13 +85,7 @@ class NativeStudioStrokeDispatcherTest {
                     activeLayerIndex = 0,
                 ),
             )
-            val editor = StudioViewModel(
-                directories = StudioDirectories(directory),
-                engineDispatcher = dispatcher,
-                shouldInitialize = false,
-                initialEditorState = initialState,
-            )
-            editorStore.put("editor", editor)
+            val editor = newEditor(editorStore, "editor", directory, dispatcher, initialState, shouldInitialize = false)
 
             val first = NativeStudioStrokeDispatcher(editor).execute(
                 NativeStudioStrokeBatch(
@@ -152,12 +149,9 @@ class NativeStudioStrokeDispatcherTest {
                     activeLayerIndex = saved.activeLayerIndex,
                 ),
             )
-            val reopened = StudioViewModel(
-                directories = StudioDirectories(directory),
-                engineDispatcher = dispatcher,
-                initialEditorState = reopenedState,
-            )
-            reopenedStore.put("reopened", reopened)
+            assertTrue(File(directory, "frame_v2_ink_frame_0.png").isFile)
+            assertTrue(File(directory, "frame_v2_ink_frame_1.png").isFile)
+            val reopened = newEditor(reopenedStore, "reopened", directory, dispatcher, reopenedState)
             reopened.prepareProjectSave()
             val reopenedFrameZero = reopened.cacheManager.getFrame("ink", 0)
             val reopenedFrameOne = reopened.cacheManager.getFrame("ink", 1)
@@ -173,6 +167,28 @@ class NativeStudioStrokeDispatcherTest {
             reopenedStore.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    private fun newEditor(
+        store: ViewModelStore,
+        key: String,
+        directory: File,
+        dispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        initialState: StudioState,
+        shouldInitialize: Boolean = true,
+    ): StudioViewModel {
+        val factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return StudioViewModel(
+                    directories = StudioDirectories(directory),
+                    engineDispatcher = dispatcher,
+                    shouldInitialize = shouldInitialize,
+                    initialEditorState = initialState,
+                ) as T
+            }
+        }
+        return ViewModelProvider(store, factory).get(key, StudioViewModel::class.java)
     }
 
     private fun command(

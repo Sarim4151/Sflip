@@ -41,7 +41,7 @@ cd Sflip
 ./gradlew verify :app:assembleDebug
 ~~~
 
-The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs editor and Sflip unit tests, builds the combined debug APK, and uploads test reports. The project handoff and next-step checklist live in [docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md). The consolidated requirements and decisions are in [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md), and the external research/source index is in [docs/REFERENCES.md](docs/REFERENCES.md).
+The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs editor and Sflip unit tests, builds the combined debug APK, then runs Android Emulator UI smoke tests for app launch and workspace navigation. Test reports are uploaded separately for host and emulator runs. Emulator coverage does not replace physical CMF Phone 1 validation. The project handoff and next-step checklist live in [docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md). The consolidated requirements and decisions are in [docs/PROJECT_REQUIREMENTS.md](docs/PROJECT_REQUIREMENTS.md), and the external research/source index is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
 ## Roadmap and references
 

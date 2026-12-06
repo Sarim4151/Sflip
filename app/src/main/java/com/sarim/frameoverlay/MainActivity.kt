@@ -30,15 +30,24 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +65,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import com.donnclab.kinetiframe.core.document.StageDimensions
 import com.sarim.frameoverlay.model.AiModelProvider
 import com.sarim.frameoverlay.model.AnimationCelPlan
@@ -132,6 +144,7 @@ private fun MainAppScreen() {
 
     var selectedProvider by remember { mutableStateOf(AiModelProvider.GEMINI) }
     var apiKeyOrUrl by remember { mutableStateOf("") }
+    var showApiKey by remember { mutableStateOf(false) }
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
     var isGeneratingPlan by remember { mutableStateOf(false) }
@@ -275,7 +288,56 @@ private fun MainAppScreen() {
 
     Scaffold(
         containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onBackground
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        bottomBar = {
+            NavigationBar(
+                containerColor = Color(0xF0171D2B),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 8.dp,
+            ) {
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    enabled = canNavigateAway,
+                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = "Create") },
+                    label = { Text("Create") },
+                    colors = navColors,
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    enabled = canNavigateAway,
+                    icon = { Icon(Icons.Default.Collections, contentDescription = "Assets") },
+                    label = { Text("Assets") },
+                    colors = navColors,
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    enabled = canNavigateAway,
+                    icon = { Icon(Icons.Default.GraphicEq, contentDescription = "Audio") },
+                    label = { Text("Audio") },
+                    colors = navColors,
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = {
+                        context.startActivity(Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
+                    },
+                    enabled = canNavigateAway,
+                    icon = { Icon(Icons.Default.Brush, contentDescription = "Full editor") },
+                    label = { Text("Editor") },
+                    colors = navColors,
+                )
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier.fillMaxSize()
@@ -283,31 +345,55 @@ private fun MainAppScreen() {
                 .padding(innerPadding)
         ) {
             SflipGlassSurface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(26.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                shape = RoundedCornerShape(24.dp),
             ) {
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTab,
-                    edgePadding = 8.dp,
-                    containerColor = Color.Transparent,
-                    divider = {},
-                    indicator = {}
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Tab(selected = selectedTab == 0, enabled = canNavigateAway, onClick = { selectedTab = 0 }, text = { Text("Studio", maxLines = 1, softWrap = false) })
-                    Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
-                    Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("Audio", maxLines = 1, softWrap = false) })
-                    Tab(selected = false, enabled = canNavigateAway, onClick = {
-                        context.startActivity(Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
-                    }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
+                    Box(
+                        modifier = Modifier.size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("Sflip", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            when (selectedTab) {
+                                1 -> "Your characters, props and reusable artwork"
+                                2 -> "Music and sound effects for your animation"
+                                else -> "Create scenes and build your next 2D animation"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text("2D", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
             }
-
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (selectedTab) {
                     0 -> {
+                        Text("Create an animation", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "Start with a scene script, choose your stage, then review the editable production plan before opening the full editor.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
@@ -707,8 +793,26 @@ private fun MainAppScreen() {
                             }
                         }
                         OutlinedTextField(
-                            value = apiKeyOrUrl, onValueChange = { apiKeyOrUrl = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            label = { Text(if (selectedProvider == AiModelProvider.LOCAL_OLLAMA) "PC Ollama URL" else "${selectedProvider.displayName} API Key") }
+                            value = apiKeyOrUrl,
+                            onValueChange = { apiKeyOrUrl = it },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (selectedProvider == AiModelProvider.LOCAL_OLLAMA) "Ollama URL" else "${selectedProvider.displayName} API Key") },
+                            visualTransformation = if (selectedProvider == AiModelProvider.LOCAL_OLLAMA || showApiKey) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = if (selectedProvider != AiModelProvider.LOCAL_OLLAMA) {
+                                {
+                                    IconButton(onClick = { showApiKey = !showApiKey }) {
+                                        Icon(
+                                            if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = if (showApiKey) "Hide API key" else "Show API key",
+                                        )
+                                    }
+                                }
+                            } else null,
                         )
                         OutlinedTextField(value = modelName, onValueChange = { modelName = it }, label = { Text("Model Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }

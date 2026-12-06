@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -211,6 +215,7 @@ private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 EditorScreen(
                     projectId = projectId,
+                    initialEditorState = initialState,
                     onHomeClick = onExit,
                     onBackClick = onExit,
                 )
@@ -228,25 +233,44 @@ private fun NativeStudioAutomationPanel(editor: StudioViewModel, modifier: Modif
     val state by editor.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var showConfirmation by remember { mutableStateOf(false) }
+    var showSheet by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Connected to the visible native editor session.") }
 
-    Card(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Sflip automation", style = MaterialTheme.typography.titleSmall)
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                Text("Frame ${state.animation.currentFrame + 1}", style = MaterialTheme.typography.labelMedium)
-            }
-            Text(message, style = MaterialTheme.typography.bodySmall)
-            Button(
-                onClick = { showConfirmation = true },
-                enabled = !running && state.scene.studioMode == StudioMode.RASTER_DRAWING && !state.animation.isPlaying,
+    FloatingActionButton(
+        onClick = { showSheet = true },
+        modifier = modifier.padding(16.dp),
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Icon(Icons.Default.AutoAwesome, contentDescription = "Open Sflip automation tools")
+    }
+
+    if (showSheet) {
+        ModalBottomSheet(onDismissRequest = { showSheet = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (running) CircularProgressIndicator() else Text("Test editable native stroke")
+                Text("Sflip automation", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Connected to the visible native editor • Frame ${state.animation.currentFrame + 1}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(message, style = MaterialTheme.typography.bodyMedium)
+                Button(
+                    onClick = { showConfirmation = true },
+                    enabled = !running && state.scene.studioMode == StudioMode.RASTER_DRAWING && !state.animation.isPlaying,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (running) CircularProgressIndicator() else Text("Test editable native stroke")
+                }
+                Text(
+                    "The test creates a separate raster layer and uses the editor's native undo history.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

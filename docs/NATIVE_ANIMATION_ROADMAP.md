@@ -79,7 +79,7 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 - [ ] Separate statuses for command accepted, command executed, rasterization completed, pixels changed, intended artwork produced and visual acceptance.
 - [ ] Add deterministic golden projects for line tests, simple character motion, occlusion changes, color cleanup and held exposures.
 - [ ] Test interruption, cancellation, process recreation, save failure and checkpoint resume.
-- [ ] Report CI, Robolectric, screenshot review and physical-device evidence separately.
+- [ ] Report CI, Robolectric, Android Emulator instrumentation, screenshot review and physical-device evidence separately.
 - [ ] Validate on the user's CMF Phone 1 only through the user's own phone workflow; do not substitute an emulator or remote control.
 
 **Phase 1 exit gate:** all five sections have verified acceptance evidence; native automated strokes use the visible editor's history/session path; at least one multi-frame original drawing test is visually accepted; CI passes; device-only claims are separately validated. Only then announce Phase 1 completion.
@@ -100,6 +100,17 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 - [ ] Verify native MP4 export, audio synchronization for user-selected music/SFX and recovery on the target phone.
 - [ ] Extend rigged/mesh actor workflows only as optional 2D production support; hand-drawn animation remains first-class.
 
+## Gaps found in the 2026-12-06 review
+
+- The #341 report artifact contained 303 XML files and 1,213 tests; 1,212 passed and the new native-stroke integration test failed at runtime because it called the removed `ViewModelStore.put(String, ViewModel)` API. The test must use `ViewModelProvider` and pass before the dispatcher behavior is accepted.
+- The first native-stroke integration test's "reopen" path rebuilds a ViewModel from the saved editor snapshot while relying on the disk-backed frame cache. This proves raster-cache persistence, not a full `ProjectSaver` / `ProjectOpener` round-trip; that stronger storage lifecycle still needs coverage.
+- `NativeEditorActivity` was loading the project before composing `EditorScreen`, while `EditorScreen` also opens it. Pass the preloaded `initialEditorState` into `EditorScreen` so the same keyed ViewModel is used without a second project read.
+- The persistent automation card covered the editor's top controls. Replace it with a floating entry point and a temporary bottom sheet.
+- The main workspace used a horizontally scrolling top tab strip and exposed API keys as plain text. Replace navigation with a clear bottom bar and mask remote-provider keys by default; local Ollama URLs remain readable.
+- The dispatcher currently configures only brush color, size and opacity. Brush preset identity, tip/texture, flow, spacing, stabilization, taper and pressure-aware samples are not yet part of its command contract.
+- The native host still needs emulator runtime verification that imported projects open in the visible editor and that the automation panel references the exact same editor ViewModel. The new emulator smoke test covers app launch and workspace navigation only.
+- Manual brush quality, distinct multi-frame original artwork, cancellation recovery, full project save/reopen, stylus telemetry, and physical CMF Phone 1 behavior remain open acceptance gates.
+
 ## Current engineering checkpoint
 
 **Live source baseline before this combined integration update:** `316bd3f0f03096333ab16cd1c318aa10e3883a6a` on `main`.
@@ -110,6 +121,8 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 - Actions #340 exposed compile errors in the editor-host wiring: the import-success callback used the wrong launch expression, and Sflip lacked a direct `:designsystem` dependency for `KinetiFrameTheme`. The run produced 274 XML reports with 1,080 tests and no reported test failures/errors/skips, but the app build failed before APK creation. The corrections are included in this combined integration update; the next CI run must verify them.
 - This update removes the full-project `prepareProjectSave()` from each automation batch. Batches now wait for native drawing operations to settle and restore tool/frame/layer selection; durable persistence remains with the editor's normal save lifecycle.
 - New Robolectric integration coverage exercises bounded batch validation, native stroke dispatch, linked-cel copy-on-write, undo/redo and save/reopen. These assertions remain pending the next CI result.
+- Actions #341 failed one app unit test at runtime (the obsolete `ViewModelStore.put` call); the report archive is valid, with 1,212/1,213 tests passing. The failure is corrected in the follow-up test implementation.
+- This follow-up adds Android Emulator instrumentation for launcher startup and workspace navigation. Emulator results will be reported separately from physical-device validation.
 - No physical CMF Phone 1 validation or visual acceptance of intended character artwork has been performed.
 
 The editor-host and stroke-dispatch seam is therefore **implemented but not yet accepted**. Do not mark Phase 1 complete based on source code or CI alone.
@@ -125,5 +138,5 @@ The editor-host and stroke-dispatch seam is therefore **implemented but not yet 
 
 ## Change log
 
-- **2026-12-06:** Added the Sflip-owned editor host and direct imported-project launch route; added the native stroke dispatcher through the shared editor ViewModel. The combined follow-up removes per-batch full-project save preparation, fixes host compile wiring, and adds tests for native stroke/history/linked-cel/save-reopen behavior. Verification is pending the next Actions run.
+- **2026-12-06:** Added the Sflip-owned editor host and direct imported-project launch route; added the native stroke dispatcher through the shared editor ViewModel. The combined follow-up removes per-batch full-project save preparation, fixes host compile wiring, and adds native stroke/history/linked-cel/disk-cache tests. A subsequent audit found one lifecycle test API mismatch and UI/navigation gaps; this follow-up corrects the test, removes duplicate project loading, refreshes navigation/automation UI, masks API keys and adds Android Emulator smoke testing. Verification is pending CI.
 - **2026-12-06:** Established this native-only roadmap; incorporated selective Krita, Pencil2D and OpenToonz workflow lessons; explicitly excluded Mesh2Motion and 3D-first or motion-graphics scope.
