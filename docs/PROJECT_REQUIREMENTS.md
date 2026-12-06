@@ -30,18 +30,8 @@ Not primary scope: kinetic typography, title cards, infographic animation, gener
 - Long-form 10–15 minute work must be resumable in scene/shot checkpoints (roughly five-minute segments where useful), then assembled without losing script, character, background-music and sound-effect timing continuity.
 
 ## Native editor automation only
-All animation automation must operate inside Sflip's native KinetiFrame editor and share its renderer, drawing/session APIs, cel persistence, compositing and undo/redo history. Do not revive FlipaClip companion automation as a production route.
-- Discover live UI state after transitions. Use fresh (≤2 seconds), non-truncated FlipaClip-only snapshots and unique enabled ACTION_CLICK targets. Reject stale, ambiguous, foreign-package or duplicate controls.
-- OCR/icon detection may nominate controls but cannot authorize taps by itself.
-- Discover Studio/Classic dynamically. Layout button text is destination layout; verify after switching.
-- Distinguish layers, frames, cels, holds, groups, copy/paste and exposure stretching.
-- Brush, eraser, bucket, fill, color picker, brush presets, thickness, opacity, stabilizer, smudge/blur, lasso/transform, layers, timeline, multi-frame selection and audio need separate verified action contracts.
-- Parent panel rule: double-tap Brush/Bucket to open options; choose option; tap same parent again to close; verify closure. This is not More Tools.
-- Color picker: open semantically, select one unique verified swatch, verify selected state, close and verify baseline. No hard-coded coordinates or assumptions about hex entry.
-- Brush-painted interior coloring is preferred; bucket fill is opt-in fallback. Preserve linework.
-- Pixel-change checks prove only pixels changed, not semantic drawing accuracy. Add geometry/artwork quality gates.
-- Pause/resume/cancel safely and log outcomes. Fail closed when a custom control or gesture is not calibrated.
-- User screen recording (2m55s, 720×1600, ~79fps, 2 Dec 2026) showed brush presets, color wheel/presets/modes, eraser, lasso/transform, More Tools (Smudge/Blur), Studio/Classic, Classic timeline/layers/frame selection/context actions, Bucket threshold/color. It does not calibrate tap/drag/hold coordinates or timing.
+
+All automated drawing is performed inside Sflip's native KinetiFrame editor. The automation contract is defined by [SCRIPT_TO_NATIVE_DRAWING_SPEC.md](SCRIPT_TO_NATIVE_DRAWING_SPEC.md): script interpretation, character/environment construction, pose planning, native editable frame drawing, continuity checks and correction. FlipaClip is not an automation target or production route. The app must not rely on screen-coordinate automation of another drawing application.
 
 ## Drawing and color
 Legacy roles: `OUTLINE`, `SKY_BG`, `GROUND_PROP`, `CHARACTER`, `ACCENT`. Evolve toward per-material base/shadow/highlight intent (skin, hair, eyes, fabric, metal, wood, foliage, sky, water, glass, light, shadow, highlight). Keep parsing backward compatible and only automate colors when picker selection is verified. Choose brush texture/width/opacity/stabilizer intentionally for sketch, line, flats, shadows, highlights and detail. Test closed/concave contours, containment, stroke clipping, line preservation and temporal color consistency.
