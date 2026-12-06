@@ -3,18 +3,51 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// GitHub Actions supplies a repository-managed key so every distributed debug APK
+// can update the previously installed Sflip app without changing its app data.
+val persistentDebugKeystorePath = providers.environmentVariable("SFLIP_DEBUG_KEYSTORE_PATH").orNull
+val persistentDebugStorePassword = providers.environmentVariable("SFLIP_DEBUG_KEYSTORE_PASSWORD").orNull
+val persistentDebugKeyPassword = providers.environmentVariable("SFLIP_DEBUG_KEY_PASSWORD").orNull
+
+// A monotonically increasing workflow run number gives each CI APK an installable
+// versionCode. Local builds retain a safe version above the original v10 install.
+val sflipVersionCode = providers.environmentVariable("GITHUB_RUN_NUMBER")
+    .orNull
+    ?.toIntOrNull()
+    ?.coerceAtLeast(11)
+    ?: 11
+
 android {
+    signingConfigs {
+        if (persistentDebugKeystorePath != null) {
+            create("persistentDebug") {
+                storeFile = file(persistentDebugKeystorePath)
+                storePassword = requireNotNull(persistentDebugStorePassword) {
+                    "SFLIP_DEBUG_KEYSTORE_PASSWORD is required with SFLIP_DEBUG_KEYSTORE_PATH"
+                }
+                keyAlias = "sflip-debug"
+                keyPassword = requireNotNull(persistentDebugKeyPassword) {
+                    "SFLIP_DEBUG_KEY_PASSWORD is required with SFLIP_DEBUG_KEYSTORE_PATH"
+                }
+            }
+        }
+    }
     namespace = "com.sarim.frameoverlay"
     compileSdk = 37
     defaultConfig {
         applicationId = "com.sarim.frameoverlay"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10
-        versionName = "10.0"
+        versionCode = sflipVersionCode
+        versionName = "10.0.$sflipVersionCode"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
+        getByName("debug") {
+            if (persistentDebugKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("persistentDebug")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
