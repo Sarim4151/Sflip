@@ -12,7 +12,9 @@ import com.google.ai.edge.litertlm.MessageCallback
 import com.sarim.frameoverlay.model.AnimationAssetOrigin
 import com.sarim.frameoverlay.model.AnimationMethod
 import com.sarim.frameoverlay.model.AnimationProductionPlan
+import com.sarim.frameoverlay.model.AnimationProductionPlanValidator
 import com.sarim.frameoverlay.model.AnimationStage
+import com.sarim.frameoverlay.SflipDiagnostics
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
@@ -65,6 +67,7 @@ internal suspend fun collectLocalScriptResponse(
     val failure = AtomicReference<Throwable?>(null)
 
     try {
+        SflipDiagnostics.log("inference", "started", mapOf("promptChars" to prompt.length, "timeoutMs" to timeoutMs, "maxResponseChars" to maxResponseChars))
         session.send(prompt, object : LocalScriptInferenceCallback {
             override fun onChunk(text: String) {
                 val accepted = synchronized(response) {
@@ -80,21 +83,25 @@ internal suspend fun collectLocalScriptResponse(
                         null,
                         IllegalStateException("The local model produced an oversized response. Shorten the script and try again."),
                     )
+                    SflipDiagnostics.log("inference", "response_limit_exceeded", mapOf("maxResponseChars" to maxResponseChars))
                     runCatching { session.cancel() }
                 }
             }
 
             override fun onComplete() {
+                SflipDiagnostics.log("inference", "callback_completed", mapOf("responseChars" to synchronized(response) { response.length }))
                 terminal.complete(Unit)
             }
 
             override fun onFailure(error: Throwable) {
+                SflipDiagnostics.log("inference", "callback_failed", error = error)
                 failure.compareAndSet(null, error)
                 terminal.complete(Unit)
             }
         })
         withTimeout(timeoutMs) { terminal.await() }
     } catch (timeout: TimeoutCancellationException) {
+        SflipDiagnostics.log("inference", "timed_out", mapOf("timeoutMs" to timeoutMs), timeout)
         withContext(NonCancellable) {
             runCatching { session.cancel() }
             withTimeoutOrNull(cancelSettleMs) { terminal.await() }
@@ -104,6 +111,7 @@ internal suspend fun collectLocalScriptResponse(
             timeout,
         )
     } catch (cancelled: CancellationException) {
+        SflipDiagnostics.log("inference", "cancelled", mapOf("responseChars" to synchronized(response) { response.length }))
         withContext(NonCancellable) {
             runCatching { session.cancel() }
             withTimeoutOrNull(cancelSettleMs) { terminal.await() }
@@ -112,7 +120,9 @@ internal suspend fun collectLocalScriptResponse(
     }
 
     failure.get()?.let { throw it }
-    return synchronized(response) { response.toString() }
+    val completed = synchronized(response) { response.toString() }
+    SflipDiagnostics.log("inference", "completed", mapOf("responseChars" to completed.length))
+    return completed
 }
 
 private class LiteRtConversationSession(
@@ -172,7 +182,13 @@ object LocalScriptBrain {
 
     suspend fun loadModel(context: Context, modelFile: File): String = withContext(dispatcher) {
         mutex.withLock {
-            validateModelFile(modelFile)
+            SflipDiagnostics.log("model", "load_started", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length(), "isFile" to modelFile.isFile))
+            try {
+                validateModelFile(modelFile)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("model", "file_validation_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
+                throw error
+            }
             val path = modelFile.canonicalPath
             if (loadedPath == path && engine != null && conversation != null) {
                 return@withLock "On-device script brain is ready."
@@ -196,7 +212,9 @@ object LocalScriptBrain {
                 engine = candidate
                 conversation = nextConversation
                 loadedPath = path
+                SflipDiagnostics.log("model", "load_succeeded", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length(), "backend" to "CPU"))
             } catch (error: Throwable) {
+                SflipDiagnostics.log("model", "load_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
                 if (candidate.isInitialized()) {
                     runCatching { candidate.close() }
                 }
@@ -210,6 +228,7 @@ object LocalScriptBrain {
         mutex.withLock {
             val activeConversation = conversation
                 ?: error("Load a local .litertlm model before testing it.")
+            SflipDiagnostics.log("model", "self_test_started")
             val response = collectLocalScriptResponse(
                 session = LiteRtConversationSession(activeConversation),
                 prompt = "Reply with exactly the single word READY. Do not explain.",
@@ -219,6 +238,7 @@ object LocalScriptBrain {
             require(response.contains("READY", ignoreCase = true)) {
                 "The model initialized, but its test response was unexpected: ${response.take(120)}"
             }
+            SflipDiagnostics.log("model", "self_test_succeeded", mapOf("responseChars" to response.length))
             "Local model test passed. The model initialized and returned a response."
         }
     }
@@ -230,6 +250,7 @@ object LocalScriptBrain {
         defaultDurationSec: Float,
     ): AnimationProductionPlan = withContext(dispatcher) {
         mutex.withLock {
+            SflipDiagnostics.log("planner", "interpretation_started", mapOf("scriptChars" to script.length, "fps" to fps, "stageWidth" to stage.widthPx, "stageHeight" to stage.heightPx, "defaultDurationSec" to defaultDurationSec))
             require(script.isNotBlank()) { "Write an animation script first." }
             require(script.length <= MAX_SCRIPT_CHARS) {
                 "This script is too long for one planning pass. Split it into scenes and try again."
@@ -244,9 +265,36 @@ object LocalScriptBrain {
                 timeoutMs = INFERENCE_TIMEOUT_MS,
                 maxResponseChars = MAX_RESPONSE_CHARS,
             )
+            SflipDiagnostics.logModelOutput(response)
+            SflipDiagnostics.log("planner", "inference_completed", mapOf("responseChars" to response.length))
             currentCoroutineContext().ensureActive()
-            val plan = AnimationProductionPlanJsonParser.parse(extractJsonObject(response))
-            validateModelPlan(plan, fps, stage)
+            val json = try {
+                extractJsonObject(response)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "json_extraction_failed", mapOf("responseChars" to response.length), error)
+                throw error
+            }
+            val plan = try {
+                AnimationProductionPlanJsonParser.decode(json)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "json_decode_failed", mapOf("jsonChars" to json.length), error)
+                throw error
+            }
+            SflipDiagnostics.log("planner", "json_decode_succeeded", mapOf("planId" to plan.id, "scenes" to plan.scenes.size))
+            try {
+                AnimationProductionPlanValidator.requireValid(plan)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "schema_validation_failed", mapOf("planId" to plan.id, "scenes" to plan.scenes.size, "shots" to plan.shots.size, "subjects" to plan.subjects.size, "actions" to plan.actions.size), error)
+                throw error
+            }
+            SflipDiagnostics.log("planner", "plan_schema_validation_succeeded", mapOf("planId" to plan.id, "fps" to plan.fps, "totalFrames" to plan.totalFrames))
+            try {
+                validateModelPlan(plan, fps, stage)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "model_plan_validation_failed", mapOf("planId" to plan.id, "scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "actions" to plan.actions.size), error)
+                throw error
+            }
+            SflipDiagnostics.log("planner", "plan_validation_succeeded", mapOf("planId" to plan.id, "totalFrames" to plan.totalFrames))
             plan
         }
     }
@@ -363,18 +411,34 @@ object LocalScriptBrain {
         - Every subject and action must use FRAME_BY_FRAME.
         - Do not create dialogue audio, narration, voice-over, music or sound effects.
 
-        Output contract (follow the required fields above; do not copy a minimal example):
-        - Return one JSON object with schemaVersion, id, name, fps, stage, totalFrames,
-          scenes, shots, subjects, assets, layers, cels, actions and audioClips.
-        - Each scene must reference all visible subjects, including a BACKGROUND environment subject.
-        - Every subject must include a complete drawingBlueprint with exactly one root joint
-          (id "root", parentId null), and valid drawable parts.
-        - Every action must contain at least two keyPoses; every key pose must include
-          jointTransforms.root with x, y, rotationDegrees, scaleX and scaleY.
-        - Use empty arrays for assets, layers, cels and audioClips. Do not invent image files,
-          raster cels, external assets or audio.
-        - Ensure all IDs and references are consistent and every frame range is valid.
-        - Set totalFrames to cover the complete scene/action ranges; endFrameExclusive is exclusive.
+        Exact schema contract — field names and nesting are mandatory:
+        - Top level: schemaVersion, id, name, fps, stage, totalFrames, scenes, shots,
+          subjects, assets, layers, cels, actions, audioClips.
+        - Scene objects: id, title, startFrame, endFrameExclusive, subjectIds.
+          NEVER use sceneId, shotId or duration as substitutes for these scene fields.
+        - Shot objects are in the TOP-LEVEL shots array: id, sceneId, startFrame,
+          endFrameExclusive, description, cameraIntent. Do not nest shots inside scenes.
+        - Subject objects are in the TOP-LEVEL subjects array: id, name, kind, species,
+          visualIdentity, animationMethod, layerRole, drawingOrder, drawingBlueprint.
+        - drawingBlueprint fields: anchorX, anchorY, scaleX, scaleY, joints, parts.
+          joints is an array of {id,parentId,bindX,bindY}; include exactly one root joint
+          {id:"root",parentId:null,bindX:0.5,bindY:0.5}.
+          parts is an array of {id,jointId,points,closed,strokeRole,fillRole,fillSeed,depthOrder}.
+          points is an array of {x,y}; closed contours need at least 4 points.
+          Do not put a joint object in a field named root or put jointTransforms inside the blueprint.
+        - Actions are in the TOP-LEVEL actions array: id, sceneId, subjectId, startFrame,
+          endFrameExclusive, actionName, motionIntent, method, keyPoses.
+        - Each key pose: frameIndex, description, expression, jointTransforms.
+          jointTransforms is an object keyed by joint ID; root must map to
+          {x,y,rotationDegrees,scaleX,scaleY}. Do not use rootTransform or keyPos.
+        - Every action must contain at least two keyPoses within its action frame range.
+        - Use FRAME_BY_FRAME for every subject and action.
+        - Use empty arrays for assets, layers, cels and audioClips.
+        - Use unique IDs and exact references. Scene ranges must be contiguous, begin at 0,
+          and end at totalFrames. At $fps fps, a 1-second scene is $fps frames, not 12 by default.
+          All ranges are half-open: startFrame included, endFrameExclusive excluded.
+        - The scene subjectIds must exactly reference subjects in the top-level subjects array.
+        - Never invent alternate field names, nested schemas, image files, raster cels or audio.
 
         Ranges are half-open: startFrame included, endFrameExclusive excluded.
         IDs must be unique. All scene/shot/subject references must exist.

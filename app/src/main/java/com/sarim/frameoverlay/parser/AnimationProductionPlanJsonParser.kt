@@ -56,7 +56,8 @@ object AnimationProductionPlanJsonParser {
         }.getOrDefault(false)
     }
 
-    fun parse(jsonText: String): AnimationProductionPlan {
+    /** Decode syntactically valid JSON without applying production-plan semantic validation. */
+    fun decode(jsonText: String): AnimationProductionPlan {
         val root = JSONObject(jsonText.trim())
         val schemaVersion = when {
             root.has("schemaVersion") -> root.getInt("schemaVersion")
@@ -208,6 +209,12 @@ object AnimationProductionPlanJsonParser {
             actions = actions,
             audioClips = audioClips,
         )
+        return plan
+    }
+
+    /** Parse and fail closed unless the decoded plan satisfies the production schema. */
+    fun parse(jsonText: String): AnimationProductionPlan {
+        val plan = decode(jsonText)
         AnimationProductionPlanValidator.requireValid(plan)
         return plan
     }

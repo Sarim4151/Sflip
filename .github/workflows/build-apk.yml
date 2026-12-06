@@ -2,7 +2,7 @@ name: Build Sflip APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/in-app-diagnostics" ]
   pull_request:
     branches: [ "main", "feature/qwen35-mobile-runtime-profile" ]
   workflow_dispatch:

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.donnclab.kinetiframe.core.document.StageDimensions
 import com.sarim.frameoverlay.model.AiModelProvider
+import com.sarim.frameoverlay.SflipDiagnostics
 import com.sarim.frameoverlay.model.AnimationCelPlan
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.AnimationStage
@@ -113,6 +114,8 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SflipDiagnostics.install(this)
+        SflipDiagnostics.log("app", "activity_created", mapOf("activity" to "MainActivity"))
         AssetBank.init(this)
         window.statusBarColor = android.graphics.Color.rgb(9, 12, 22)
         window.navigationBarColor = android.graphics.Color.rgb(9, 12, 22)
@@ -185,6 +188,15 @@ private fun MainAppScreen() {
 
     
 
+    val diagnosticsExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val exported = withContext(Dispatchers.IO) { SflipDiagnostics.exportTo(context, uri) }
+                Toast.makeText(context, if (exported) "Diagnostic log exported." else "Could not export diagnostic log.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     val localScriptModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -233,10 +245,12 @@ private fun MainAppScreen() {
                 }
                 isLoadingLocalModel = false
                 result.onSuccess { modelFile ->
+                    SflipDiagnostics.log("model", "file_selected", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()))
                     localScriptModelFile = modelFile
                     localScriptBrainStatus = "Local text model selected. It loads only while interpreting a script."
                     Toast.makeText(context, "Local script model selected. It will load when you draw.", Toast.LENGTH_LONG).show()
                 }.onFailure { error ->
+                    SflipDiagnostics.log("model", "file_selection_failed", error = error)
                     localScriptBrainStatus = error.message ?: "Could not load the local script model."
                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                 }
@@ -507,8 +521,10 @@ private fun MainAppScreen() {
                                                     localScriptBrainStatus = LocalScriptBrain.testLoadedModel()
                                                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                                 } catch (cancelled: CancellationException) {
+                                                    SflipDiagnostics.log("model", "self_test_cancelled")
                                                     localScriptBrainStatus = "Local model test cancelled."
                                                 } catch (error: Throwable) {
+                                                    SflipDiagnostics.log("model", "self_test_failed", error = error)
                                                     localScriptBrainStatus = error.message ?: "Local model test failed."
                                                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                                 } finally {
@@ -532,6 +548,10 @@ private fun MainAppScreen() {
                                     ) { Text("Cancel Model Test") }
                                 }
                                 Text("Recommended first device test: Qwen3.5-0.8B_int8.litertlm (text-only CPU bundle, approximately 965 MB), with this app's LiteRT-LM 0.19.1 runtime. Download the model file on your phone, then select it here. Model weights stay outside the APK and are loaded only for script interpretation. The smaller 487 MB mixed 4/8-bit bundle requires LiteRT-LM 0.20.0 or newer and is not the supported profile in this build. This text-only model cannot analyse reference images.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Diagnostics are stored privately on this phone. Export the log after a failed attempt and share the .txt file for troubleshooting. Model output and technical errors are included. Your script is not logged directly, but the model may echo parts of it in its response; review the export before sharing. API credentials are redacted. Current log: ${SflipDiagnostics.logFileBytes(context)} bytes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { diagnosticsExportLauncher.launch("sflip-diagnostics-${System.currentTimeMillis()}.txt") }) {
+                                    Text("Export Diagnostic Log")
+                                }
                             }
                         }
 
@@ -539,6 +559,11 @@ private fun MainAppScreen() {
                             value = scriptText, onValueChange = { scriptText = it },
                             label = { Text("Write the complete animation script") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "For reliable drawing, describe each scene in order. Name every subject and its visible shape, colour, size and starting position; describe the setting and ground; then list the action beats in order, including contact, squash/stretch, rebound, follow-through and final resting pose. State the duration or frame count and camera movement. Avoid vague phrases and unclear pronouns. Example: A small round red rubber ball starts high above a flat grey floor, falls straight down, visibly squashes on contact, rebounds once to a lower height, then settles motionless on the floor. Fixed camera, one continuous 2-second scene.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -580,27 +605,34 @@ private fun MainAppScreen() {
                                 val sourceScript = scriptText
                                 val audioToImport = pendingAudioImports
                                 val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
+                                SflipDiagnostics.log("pipeline", "started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx, "modelFile" to localScriptModelFile?.name, "modelBytes" to localScriptModelFile?.length()))
                                 localTaskJob = scope.launch {
+                                    var diagnosticStage = "model_load"
                                     try {
                                         val modelFile = localScriptModelFile
                                             ?: error("Choose a local .litertlm text model first.")
                                         localScriptBrainStatus = "Initializing the local model on the phone..."
                                         LocalScriptBrain.loadModel(context, modelFile)
 
+                                        diagnosticStage = "planner_inference_parse_validate"
                                         localScriptBrainStatus = "Interpreting the complete animation script..."
+                                        SflipDiagnostics.log("pipeline", "planner_started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
                                         val semanticPlan = LocalScriptBrain.interpret(
                                             script = sourceScript,
                                             fps = fps,
                                             stage = selectedStage,
                                             defaultDurationSec = defaultDurationSec,
                                         )
+                                        SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
                                         withContext(NonCancellable) {
                                             LocalScriptBrain.release()
                                         }
 
                                         FrameLoader.setProductionPlan(semanticPlan)
                                         activeProductionPlan = semanticPlan
+                                        diagnosticStage = "native_drawing_compile"
                                         localScriptBrainStatus = "Compiling editable native frame artwork..."
+                                        SflipDiagnostics.log("pipeline", "compiler_started", mapOf("totalFrames" to semanticPlan.totalFrames, "subjects" to semanticPlan.subjects.size))
                                         val generated = withContext(Dispatchers.Default) {
                                             NativeScriptDrawingCompiler.compile(semanticPlan)
                                         }
@@ -616,10 +648,13 @@ private fun MainAppScreen() {
                                         }) {
                                             "At least one frame has no drawing content. The animation was not imported."
                                         }
+                                        SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size))
                                         FrameLoader.setProject(generated)
                                         activeProject = generated
 
+                                        diagnosticStage = "native_studio_import"
                                         localScriptBrainStatus = "Importing frames into the native animation studio..."
+                                        SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
                                         val importedProjectId = KinetiFrameProjectImporter.importProject(
                                             context = context,
                                             project = generated,
@@ -630,6 +665,7 @@ private fun MainAppScreen() {
                                                 scope.launch { studioImportProgress = completed }
                                             }
                                         }
+                                        SflipDiagnostics.log("pipeline", "studio_import_succeeded", mapOf("projectId" to importedProjectId.toString(), "frames" to generated.frames.size))
                                         pendingAudioImports = emptyList()
                                         val strokeCount = activeProject.frames.sumOf {
                                             it.backgroundStrokes.size + it.foregroundStrokes.size
@@ -645,12 +681,15 @@ private fun MainAppScreen() {
                                         ).show()
                                         context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
                                     } catch (cancelled: CancellationException) {
+                                        SflipDiagnostics.log("pipeline", "cancelled", mapOf("stage" to diagnosticStage))
                                         localScriptBrainStatus = "Script generation cancelled. You can safely try again."
                                         Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                     } catch (error: Throwable) {
+                                        SflipDiagnostics.log("pipeline", "failed", mapOf("stage" to diagnosticStage), error)
                                         localScriptBrainStatus = error.message ?: "Local script drawing failed."
                                         Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                     } finally {
+                                        SflipDiagnostics.log("pipeline", "finished", mapOf("lastStage" to diagnosticStage))
                                         withContext(NonCancellable) {
                                             runCatching { LocalScriptBrain.release() }
                                         }
