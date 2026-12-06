@@ -150,22 +150,19 @@ class NativeStudioStrokeDispatcher(
                 primaryFailure = error
                 throw error
             } finally {
-                try {
-                    withContext(NonCancellable) {
-                        // Wait for any accepted stroke to settle before restoring the user's
-                        // tool/frame selection. This also persists partial batches on failure.
-                        awaitEditorIdle()
-                        restoreBrush(originalTool, originalBrush)
-                        restoreSelection(originalFrame, originalLayerId)
-                        // Durability belongs to the editor's normal save lifecycle. Avoid
-                        // serializing every frame after each small automation batch.
-                    }
-                } catch (cleanupFailure: Throwable) {
-                    if (primaryFailure != null) {
-                        primaryFailure.addSuppressed(cleanupFailure)
-                    } else {
-                        throw cleanupFailure
-                    }
+                withContext(NonCancellable) {
+                    // Each recovery action is independent: a failed idle wait must not prevent
+                    // restoring the user's brush or frame/layer selection.
+                    runBestEffortCleanup(
+                        primaryFailure = primaryFailure,
+                        actions = listOf(
+                            { awaitEditorIdle() },
+                            { restoreBrush(originalTool, originalBrush) },
+                            { restoreSelection(originalFrame, originalLayerId) },
+                        ),
+                    )
+                    // Durability belongs to the editor's normal save lifecycle. Avoid
+                    // serializing every frame after each small automation batch.
                 }
             }
         }
@@ -323,5 +320,38 @@ class NativeStudioStrokeDispatcher(
 
     companion object {
         const val DEFAULT_OPERATION_TIMEOUT_MILLIS = 10_000L
+    }
+}
+
+
+/**
+ * Attempts every cleanup action in order, even when an earlier action fails.
+ *
+ * If the operation already failed, cleanup failures are attached to that original failure.
+ * Otherwise the first cleanup failure is thrown and later failures are attached to it.
+ */
+internal suspend fun runBestEffortCleanup(
+    primaryFailure: Throwable?,
+    actions: List<suspend () -> Unit>,
+) {
+    var cleanupFailure: Throwable? = null
+    actions.forEach { action ->
+        try {
+            action()
+        } catch (failure: Throwable) {
+            val firstFailure = cleanupFailure
+            if (firstFailure == null) {
+                cleanupFailure = failure
+            } else if (firstFailure !== failure) {
+                firstFailure.addSuppressed(failure)
+            }
+        }
+    }
+
+    val failure = cleanupFailure ?: return
+    if (primaryFailure != null) {
+        if (primaryFailure !== failure) primaryFailure.addSuppressed(failure)
+    } else {
+        throw failure
     }
 }

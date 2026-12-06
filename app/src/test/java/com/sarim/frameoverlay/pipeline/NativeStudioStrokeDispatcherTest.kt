@@ -44,6 +44,61 @@ class NativeStudioStrokeDispatcherTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun cleanupAttemptsEveryRecoveryActionAndPreservesPrimaryFailure() = runBlocking {
+        val primary = IllegalStateException("stroke failed")
+        val attempted = mutableListOf<String>()
+
+        runBestEffortCleanup(
+            primaryFailure = primary,
+            actions = listOf(
+                {
+                    attempted += "idle"
+                    throw IllegalStateException("idle wait failed")
+                },
+                {
+                    attempted += "brush"
+                    throw IllegalArgumentException("brush restore failed")
+                },
+                { attempted += "selection" },
+            ),
+        )
+
+        assertEquals(listOf("idle", "brush", "selection"), attempted)
+        assertEquals(1, primary.suppressed.size)
+        assertEquals("idle wait failed", primary.suppressed.single().message)
+        assertEquals(1, primary.suppressed.single().suppressed.size)
+        assertEquals("brush restore failed", primary.suppressed.single().suppressed.single().message)
+    }
+
+    @Test
+    fun cleanupWithoutPrimaryFailureThrowsOnlyAfterAllActionsWereAttempted() {
+        val attempted = mutableListOf<String>()
+
+        val failure = assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                runBestEffortCleanup(
+                    primaryFailure = null,
+                    actions = listOf(
+                        {
+                            attempted += "brush"
+                            throw IllegalStateException("brush restore failed")
+                        },
+                        {
+                            attempted += "selection"
+                            throw IllegalArgumentException("selection restore failed")
+                        },
+                    ),
+                )
+            }
+        }
+
+        assertEquals(listOf("brush", "selection"), attempted)
+        assertEquals("brush restore failed", failure.message)
+        assertEquals(1, failure.suppressed.size)
+        assertEquals("selection restore failed", failure.suppressed.single().message)
+    }
+
+    @Test
     fun boundedBatchRejectsDuplicateIdsAndExcessiveTotalSamples() {
         val duplicate = listOf(command("same", 0), command("same", 0))
         assertThrows(IllegalArgumentException::class.java) {
