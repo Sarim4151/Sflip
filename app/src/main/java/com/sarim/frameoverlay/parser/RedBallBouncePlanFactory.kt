@@ -49,7 +49,11 @@ object RedBallBouncePlanFactory {
         val secondContact = (totalFrames * 0.88f).roundToInt().coerceIn(reboundApex + 1, totalFrames - 2)
 
         val floorTop = 0.784f
-        val radius = 0.075f
+        val radiusY = 0.075f
+        val stageAspectRatio = stage.widthPx.toFloat() / stage.heightPx.toFloat()
+        if (stageAspectRatio !in 0.5f..2.0f) return null
+        // Compensate for independently normalized axes so the rasterized ball stays circular.
+        val radiusX = radiusY / stageAspectRatio
         val startCenterY = 0.18f
         val restCenterY = floorTop - radius
         val squashScaleY = 0.62f
@@ -158,7 +162,7 @@ object RedBallBouncePlanFactory {
                         jointId = "root",
                         points = (0 until 24).map { index ->
                             val angle = 2f * PI.toFloat() * index / 24f
-                            AnimationDrawingPoint(0.5f + cos(angle) * radius, 0.5f + sin(angle) * radius)
+                            AnimationDrawingPoint(0.5f + cos(angle) * radiusX, 0.5f + sin(angle) * radiusY)
                         },
                         closed = true,
                         strokeRole = ColorRole.OUTLINE,
@@ -211,15 +215,26 @@ object RedBallBouncePlanFactory {
 
     private fun isSupportedBrief(script: String): Boolean {
         val text = script.lowercase()
-        val hasBall = Regex("""\bball\b""").containsMatchIn(text)
+        val ballMentions = Regex("""\bballs?\b""").findAll(text).count()
+        val hasOneBall = ballMentions == 1 && Regex("""\bball\b""").containsMatchIn(text)
         val hasRed = Regex("""\bred\b""").containsMatchIn(text)
         val hasFall = Regex("""\b(fall|falls|falling|drop|drops|dropping)\b""").containsMatchIn(text)
         val hasBounce = Regex("""\b(bounce|bounces|bouncing|rebound|rebounds)\b""").containsMatchIn(text)
         val hasOneBounce = Regex("""\bonce\b|\bone\s+bounce\b|\bexactly\s+one\s+(?:bounce|rebound)\b""").containsMatchIn(text)
         val hasGround = Regex("""\b(floor|ground)\b""").containsMatchIn(text)
         val hasRest = Regex("""\b(rest|rests|resting|settle|settles|settling|motionless)\b""").containsMatchIn(text)
-        val excludesMultiple = Regex("""\b(twice|two\s+bounces|2\s+bounces|multiple\s+bounces)\b""").containsMatchIn(text)
-        return hasBall && hasRed && hasFall && hasBounce && hasOneBounce && hasGround && hasRest && !excludesMultiple
+        val excludesMultipleBounces = Regex("""\b(twice|two\s+bounces|2\s+bounces|multiple\s+bounces)\b""").containsMatchIn(text)
+        // This constructor owns exactly one ball and a flat floor. Reject common extra subject
+        // nouns and explicit second-object wording instead of silently omitting scene elements.
+        val mentionsUnsupportedSubject = Regex(
+            """\b(?:bird|birds|person|people|man|men|woman|women|child|children|dog|dogs|cat|cats|animal|animals|fish|car|cars|bike|bicycle|box|boxes|cube|cubes|robot|robots|tree|trees|plant|plants|flower|flowers|apple|apples|rock|rocks|character|characters|human|humans)\b""",
+        ).containsMatchIn(text)
+        val requestsAdditionalSubject = Regex(
+            """\b(?:another|second|additional|extra|multiple|several|two|three)\s+(?:red\s+|blue\s+)?(?:subject|object|ball|thing)\b""",
+        ).containsMatchIn(text)
+        return hasOneBall && hasRed && hasFall && hasBounce && hasOneBounce &&
+            hasGround && hasRest && !excludesMultipleBounces &&
+            !mentionsUnsupportedSubject && !requestsAdditionalSubject
     }
 
     private data class Pose(val centerY: Float, val scaleX: Float, val scaleY: Float, val description: String)

@@ -34,12 +34,31 @@ class RedBallBouncePlanFactoryTest {
         assertEquals(ColorRole.RED, body.fillRole)
         assertEquals(0.5f, body.fillSeed!!.x, 0f)
         assertEquals(0.5f, body.fillSeed!!.y, 0f)
+        val pixelWidth = (body.points.maxOf { it.x } - body.points.minOf { it.x }) * valid.stage.widthPx
+        val pixelHeight = (body.points.maxOf { it.y } - body.points.minOf { it.y }) * valid.stage.heightPx
+        assertEquals("The resting ball must be circular in raster pixels.", pixelWidth, pixelHeight, pixelWidth * 0.03f)
+    }
+
+    @Test
+    fun constructorCompensatesForLandscapePortraitAndSquarePixelAspectRatios() {
+        listOf(AnimationStage(1920, 1080), AnimationStage(1080, 1920), AnimationStage(1080, 1080)).forEach { stage ->
+            val plan = requireNotNull(RedBallBouncePlanFactory.createIfSupported(script, 24, stage, 2f))
+            val points = plan.subjects.single { it.id == "red_ball" }.drawingBlueprint!!.parts
+                .single { it.id == "ball_body" }.points
+            val pixelWidth = (points.maxOf { it.x } - points.minOf { it.x }) * stage.widthPx
+            val pixelHeight = (points.maxOf { it.y } - points.minOf { it.y }) * stage.heightPx
+            assertEquals("Ball should remain circular at " + stage.widthPx + "x" + stage.heightPx + ".", pixelWidth, pixelHeight, pixelWidth * 0.03f)
+        }
     }
 
     @Test
     fun unsupportedOrAmbiguousSubjectsDoNotBecomePlaceholderArt() {
         assertNull(RedBallBouncePlanFactory.createIfSupported("A blue bird flies across the sky.", 24, AnimationStage(1920, 1080), 2f))
-        assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball bounces twice on the floor and stops.", 24, AnimationStage(1920, 1080), 2f))
+        assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest while a bird flies nearby.", 24, AnimationStage(1920, 1080), 2f))
+        assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest while a person watches.", 24, AnimationStage(1920, 1080), 2f))
+        assertNull(RedBallBouncePlanFactory.createIfSupported("Two red balls fall, bounce once on the floor, and come to rest.", 24, AnimationStage(1920, 1080), 2f))
+        assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest beside a blue box.", 24, AnimationStage(1920, 1080), 2f))
+        assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces twice on the floor, and stops.", 24, AnimationStage(1920, 1080), 2f))
     }
 
     @Test
@@ -62,9 +81,9 @@ class RedBallBouncePlanFactoryTest {
         assertEquals("The ball must hold its final resting pose.", centerY(47), centerY(46), 0.0001f)
 
         val impactPoints = ballOutline(firstImpact).points
-        val width = impactPoints.maxOf { it.x } - impactPoints.minOf { it.x }
-        val height = impactPoints.maxOf { it.y } - impactPoints.minOf { it.y }
-        assertTrue("Impact squash should make the ball wider than it is tall.", width > height)
+        val widthPx = (impactPoints.maxOf { it.x } - impactPoints.minOf { it.x }) * 1920f
+        val heightPx = (impactPoints.maxOf { it.y } - impactPoints.minOf { it.y }) * 1080f
+        assertTrue("Impact squash should make the ball wider than it is tall in raster pixels.", widthPx > heightPx)
 
         assertTrue(project.frames.all { frame ->
             frame.foregroundFills.any { it.layerIndex == ballLayer && it.colorRole == ColorRole.RED }
