@@ -45,7 +45,8 @@ The GitHub Actions workflow checks out the pinned KinetiFrame submodule, runs ed
 
 ## Roadmap and references
 
-- **[Native 2D animation roadmap](docs/NATIVE_ANIMATION_ROADMAP.md):** prioritized Phase 1 acceptance gates, drawing automation architecture, brush/timeline improvements and verification criteria.
+- **[Script-to-native-drawing specification](docs/SCRIPT_TO_NATIVE_DRAWING_SPEC.md):** authoritative end-to-end product behavior and acceptance gates.
+- **[Native 2D animation roadmap](docs/NATIVE_ANIMATION_ROADMAP.md):** prioritized Phase 1 acceptance gates, native drawing automation architecture, brush/timeline improvements and verification criteria.
 - Animation knowledge architecture: [docs/ANIMATION_KNOWLEDGE.md](docs/ANIMATION_KNOWLEDGE.md).
 - Engine selection: [docs/ENGINE_SELECTION.md](docs/ENGINE_SELECTION.md).
 - Third-party notices: [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
