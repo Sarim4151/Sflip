@@ -89,6 +89,8 @@ import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
 import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import com.sarim.frameoverlay.parser.LocalScriptBrain
+import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
@@ -98,7 +100,10 @@ import com.sarim.frameoverlay.pipeline.AutomaticFrameScheduler
 import com.sarim.frameoverlay.pipeline.ContinuityQualityReport
 import com.sarim.frameoverlay.pipeline.NativeAnimationPipelineRunner
 import com.sarim.frameoverlay.pipeline.TimingCadence
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -134,6 +139,10 @@ private fun MainAppScreen() {
     var activeProductionPlan by remember { mutableStateOf(FrameLoader.currentProductionPlan) }
 
     var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
+    var localScriptModelFile by remember { mutableStateOf(File(context.filesDir, "models/script-brain.litertlm").takeIf { it.isFile }) }
+    var isLoadingLocalModel by remember { mutableStateOf(false) }
+    var localTaskJob: Job? by remember { mutableStateOf(null) }
+    var localScriptBrainStatus by remember { mutableStateOf(if (localScriptModelFile != null) "Local model file found; load it before drawing." else "No on-device script model selected.") }
     var pendingAudioImports by remember { mutableStateOf<List<AudioTrackImport>>(emptyList()) }
     var selectedAudioKind by remember { mutableStateOf(AudioTrackKind.BACKGROUND_MUSIC) }
     var selectedSoundEffectTrack by remember { mutableIntStateOf(1) }
@@ -150,6 +159,7 @@ private fun MainAppScreen() {
     var showApiKey by remember { mutableStateOf(false) }
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
+    var isGeneratingLocalDrawing by remember { mutableStateOf(false) }
     var isGeneratingPlan by remember { mutableStateOf(false) }
     var isImportingToStudio by remember { mutableStateOf(false) }
     var studioImportProgress by remember { mutableIntStateOf(0) }
@@ -174,6 +184,65 @@ private fun MainAppScreen() {
     
 
     
+
+    val localScriptModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isLoadingLocalModel = true
+                localScriptBrainStatus = "Copying local model file..."
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val displayName = context.contentResolver.query(
+                            uri,
+                            arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null,
+                            null,
+                            null,
+                        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        require(displayName?.endsWith(".litertlm", ignoreCase = true) == true) {
+                            "Choose a LiteRT-LM model file with the .litertlm extension."
+                        }
+                        val directory = File(context.filesDir, "models").apply { mkdirs() }
+                        val temporary = File(directory, "script-brain.tmp")
+                        val destination = File(directory, "script-brain.litertlm")
+                        val backup = File(directory, "script-brain.previous")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            temporary.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Could not read the selected model file.")
+
+                        if (!destination.exists() && backup.exists()) backup.renameTo(destination)
+                        if (backup.exists()) backup.delete()
+                        val hadPrevious = destination.exists()
+                        if (hadPrevious) check(destination.renameTo(backup)) {
+                            "Could not safely preserve the previous local model."
+                        }
+                        if (!temporary.renameTo(destination)) {
+                            if (hadPrevious) backup.renameTo(destination)
+                            error("Could not move the model into Sflip's private model folder.")
+                        }
+                        try {
+                            LocalScriptBrain.validateModelFile(destination)
+                        } catch (error: Throwable) {
+                            destination.delete()
+                            if (hadPrevious) backup.renameTo(destination)
+                            throw error
+                        }
+                        if (backup.exists()) backup.delete()
+                        destination
+                    }
+                }
+                isLoadingLocalModel = false
+                result.onSuccess { modelFile ->
+                    localScriptModelFile = modelFile
+                    localScriptBrainStatus = "Local text model selected. It loads only while interpreting a script."
+                    Toast.makeText(context, "Local script model selected. It will load when you draw.", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    localScriptBrainStatus = error.message ?: "Could not load the local script model."
+                    Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -408,9 +477,67 @@ private fun MainAppScreen() {
                             ) { Text("Trace Reference Image") }
                         }
 
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("On-device script understanding", style = MaterialTheme.typography.titleSmall)
+                                Text(localScriptBrainStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(
+                                    enabled = !isLoadingLocalModel && !isGeneratingLocalDrawing && !isImportingToStudio,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { localScriptModelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                                ) {
+                                    if (isLoadingLocalModel) CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                    else Text(if (localScriptModelFile == null) "Choose local .litertlm model" else "Replace local script model")
+                                }
+
+                                OutlinedButton(
+                                    enabled = localScriptModelFile != null && !isLoadingLocalModel && !isGeneratingLocalDrawing && !isImportingToStudio,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        val modelFile = localScriptModelFile
+                                        if (modelFile == null) {
+                                            localScriptBrainStatus = "Choose a local .litertlm model file first."
+                                        } else {
+                                            isLoadingLocalModel = true
+                                            localScriptBrainStatus = "Initializing the local model on the phone..."
+                                            localTaskJob = scope.launch {
+                                                try {
+                                                    LocalScriptBrain.loadModel(context, modelFile)
+                                                    localScriptBrainStatus = "Model initialized. Running a short local inference check..."
+                                                    localScriptBrainStatus = LocalScriptBrain.testLoadedModel()
+                                                    Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                                } catch (cancelled: CancellationException) {
+                                                    localScriptBrainStatus = "Local model test cancelled."
+                                                } catch (error: Throwable) {
+                                                    localScriptBrainStatus = error.message ?: "Local model test failed."
+                                                    Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    withContext(NonCancellable) {
+                                                        runCatching { LocalScriptBrain.release() }
+                                                    }
+                                                    isLoadingLocalModel = false
+                                                    localTaskJob = null
+                                                }
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    if (isLoadingLocalModel) CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                    else Text("Test Local Model")
+                                }
+                                if (localTaskJob != null && isLoadingLocalModel) {
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { localTaskJob?.cancel() },
+                                    ) { Text("Cancel Model Test") }
+                                }
+                                Text("Recommended first device test: Qwen3.5-0.8B_int8.litertlm (text-only CPU bundle, approximately 965 MB), with this app's LiteRT-LM 0.19.1 runtime. Download the model file on your phone, then select it here. Model weights stay outside the APK and are loaded only for script interpretation. The smaller 487 MB mixed 4/8-bit bundle requires LiteRT-LM 0.20.0 or newer and is not the supported profile in this build. This text-only model cannot analyse reference images.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
                         OutlinedTextField(
                             value = scriptText, onValueChange = { scriptText = it },
-                            label = { Text("Scene Script (use saved characters & 50+ objects)") },
+                            label = { Text("Write the complete animation script") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
 
@@ -443,6 +570,111 @@ private fun MainAppScreen() {
                         Text("Default scene duration: ${"%.1f".format(defaultDurationSec)}s (${(defaultDurationSec * fps).roundToInt()} frames)")
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
+                        Button(
+                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && localScriptModelFile != null && scriptText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                isGeneratingLocalDrawing = true
+                                isImportingToStudio = true
+                                studioImportProgress = 0
+                                val sourceScript = scriptText
+                                val audioToImport = pendingAudioImports
+                                val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
+                                localTaskJob = scope.launch {
+                                    try {
+                                        val modelFile = localScriptModelFile
+                                            ?: error("Choose a local .litertlm text model first.")
+                                        localScriptBrainStatus = "Initializing the local model on the phone..."
+                                        LocalScriptBrain.loadModel(context, modelFile)
+
+                                        localScriptBrainStatus = "Interpreting the complete animation script..."
+                                        val semanticPlan = LocalScriptBrain.interpret(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = selectedStage,
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                        withContext(NonCancellable) {
+                                            LocalScriptBrain.release()
+                                        }
+
+                                        FrameLoader.setProductionPlan(semanticPlan)
+                                        activeProductionPlan = semanticPlan
+                                        localScriptBrainStatus = "Compiling editable native frame artwork..."
+                                        val generated = withContext(Dispatchers.Default) {
+                                            NativeScriptDrawingCompiler.compile(semanticPlan)
+                                        }
+                                        require(generated.frames.isNotEmpty()) {
+                                            "The script did not produce any animation frames."
+                                        }
+                                        require(generated.frames.size <= 10_000) {
+                                            "The script creates ${generated.frames.size} frames; split it into shorter scenes (10,000-frame import limit)."
+                                        }
+                                        require(generated.frames.all { frame ->
+                                            frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
+                                                frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
+                                        }) {
+                                            "At least one frame has no drawing content. The animation was not imported."
+                                        }
+                                        FrameLoader.setProject(generated)
+                                        activeProject = generated
+
+                                        localScriptBrainStatus = "Importing frames into the native animation studio..."
+                                        val importedProjectId = KinetiFrameProjectImporter.importProject(
+                                            context = context,
+                                            project = generated,
+                                            audioImports = audioToImport,
+                                            stage = targetStage,
+                                        ) { completed, total ->
+                                            if (completed % 5 == 0 || completed == total) {
+                                                scope.launch { studioImportProgress = completed }
+                                            }
+                                        }
+                                        pendingAudioImports = emptyList()
+                                        val strokeCount = activeProject.frames.sumOf {
+                                            it.backgroundStrokes.size + it.foregroundStrokes.size
+                                        }
+                                        val fillCount = activeProject.frames.sumOf {
+                                            it.backgroundFills.size + it.foregroundFills.size
+                                        }
+                                        localScriptBrainStatus = "Native project imported successfully."
+                                        Toast.makeText(
+                                            context,
+                                            "Drew ${activeProject.frames.size} frames locally ($strokeCount strokes, $fillCount fills) and opened the editable native project.",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                        context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
+                                    } catch (cancelled: CancellationException) {
+                                        localScriptBrainStatus = "Script generation cancelled. You can safely try again."
+                                        Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                    } catch (error: Throwable) {
+                                        localScriptBrainStatus = error.message ?: "Local script drawing failed."
+                                        Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        withContext(NonCancellable) {
+                                            runCatching { LocalScriptBrain.release() }
+                                        }
+                                        isGeneratingLocalDrawing = false
+                                        isImportingToStudio = false
+                                        localTaskJob = null
+                                    }
+                                }
+                            },
+                        ) {
+                            if (isGeneratingLocalDrawing || isImportingToStudio) {
+                                CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                Text(" Working...")
+                            } else {
+                                Text("Draw Script Locally & Open Native Studio")
+                            }
+                        }
+                        if (isGeneratingLocalDrawing || isImportingToStudio) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { localTaskJob?.cancel() },
+                            ) { Text("Cancel Current Step") }
+                        }
+
                         OutlinedButton(
                             enabled = !isGeneratingAi && !isGeneratingPlan && apiKeyOrUrl.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
@@ -473,18 +705,23 @@ private fun MainAppScreen() {
                                     }
                                 }
                             }
-                        ) { if (isGeneratingPlan) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Production Plan") }
+                        ) { if (isGeneratingPlan) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate Text-Assisted Production Plan (Optional)") }
 
-                        NativeAiStudioCard(
-                            fps = fps,
-                            stage = selectedStage,
-                            cadence = selectedCadence,
-                            activePlan = activeProductionPlan,
-                            onPlanReady = { updatedPlan ->
-                                activeProductionPlan = updatedPlan
-                                latestContinuityReport = null
-                            },
-                        )
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Native script drawing", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "The primary route first interprets the complete script with a text-only model running locally on your phone. It builds a structured scene/subject/action/timing plan, then Sflip uses its own native drawing code to create editable frame artwork. No image-generation service creates the drawings.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "The semantic planner is no longer limited to scanning the original script for a fixed list of words. The current procedural renderer still has limited character/prop construction and is not yet a general-purpose artist; inspect the output and expect further improvements to multi-character, species and pose drawing.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
 
                         activeProductionPlan?.let { plan ->
                             val summary = remember(plan) { AnimationProductionPlanJsonParser.summarize(plan) }
@@ -730,10 +967,10 @@ private fun MainAppScreen() {
                                     }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
                                 }
                             }
-                        ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Vector Draft") }
+                        ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate Text-Assisted Vector Draft (Optional)") }
 
                         Text(
-                            "No procedural placeholder artwork is generated. AI output remains an editable vector draft and must pass visual artwork and frame-consistency review before it is treated as finished animation. Use Full Studio for genuine drawing, editing and playback.",
+                            "Text-assisted vector plans are optional and are not image generation. Review the resulting strokes and frame consistency before treating them as finished animation. For the primary local route, use “Draw Script Locally & Open Native Studio” above.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -785,7 +1022,7 @@ private fun MainAppScreen() {
                             }
                         }
 
-                        Text("AI Model Backend", style = MaterialTheme.typography.titleSmall)
+                        Text("Optional text-only planning backend (never used to generate artwork)", style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                             AiModelProvider.entries.forEach { provider ->
                                 FilterChip(

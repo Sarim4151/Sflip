@@ -56,7 +56,7 @@ An analysis layer that converts references into structured, editable observation
 
 Store observations as structured guidance with source links, confidence, measurement method and whether a value is exact, measured or estimated. Never invent missing frame durations, pivots, anatomy landmarks or loop metadata. Human correction and annotations must be supported.
 
-### 3. Original Artwork and Animation Creation
+### 3. Original Artwork and Animation Creation — native drawing only
 
 The creation pipeline consumes:
 - The user's script and scene/shot/action plan.
@@ -65,9 +65,9 @@ The creation pipeline consumes:
 - Generalized construction and motion knowledge.
 - Explicitly selected project assets, if any.
 
-It outputs new project-owned artwork: drawings, frame-by-frame cels, rig/mesh artwork, poses, props and scene elements. It should preserve identity, proportions, silhouette, palette, outfit, accessories and style across shots and frames. Both genuine frame-by-frame drawing and skeletal/mesh animation remain first-class; hybrid scenes are allowed.
+It outputs new project-owned artwork by native drawing: editable brush strokes, paths, fills, raster/vector cel content, poses, props and scene elements. The engine itself must construct and draw the characters and environments across every frame. It should preserve identity, proportions, silhouette, palette, outfit, accessories and style across shots and frames. Both genuine frame-by-frame drawing and skeletal/mesh animation remain first-class; hybrid scenes are allowed.
 
-The generator must not default to a premade reference character, copy a source pose sheet frame-for-frame, or substitute crude polygons/procedural placeholders for finished art. Any tracing, direct reuse, template application or source-asset insertion must be an explicit, visible choice with provenance and rights status.
+The native drawing compiler must translate script and character-bible intent into original character/environment construction, pose solving and actual drawing commands for each frame. It must not default to a premade reference character, copy a source pose sheet frame-for-frame, or substitute crude polygons/procedural placeholders for finished art. AI image-generation providers/endpoints are prohibited for production artwork; do not upload prompts, references or user material to them. Any tracing, direct reuse, template application or source-asset insertion must be an explicit, visible choice with provenance and rights status.
 
 ## Character bible and project identity
 
@@ -97,7 +97,7 @@ A motion reference is not automatically a reusable character, rig, animation cli
 
 ## Style and brush knowledge
 
-Connect visual observations to available drawing tools, including the FlipaClip brush catalogue where relevant. Record preset name, texture, edge, pressure response, stabilizer, thickness and opacity only when observed. Map brush choices to sketch, clean line, flats, shadows, highlights and details. A visual match does not prove a named brush exists or has been selected; live UI state must verify automation actions.
+Connect visual observations to available drawing tools, especially the native KinetiFrame brush catalogue. Record preset name, texture, edge, pressure response, stabilizer, thickness and opacity only when observed. Map brush choices to sketch, clean line, flats, shadows, highlights and details. A visual match does not prove a named brush exists or has been selected; live UI state must verify automation actions.
 
 ## Continuity and visual quality gates
 
@@ -131,8 +131,12 @@ For each pack and file, retain source/repository/page, creator, exact download U
 2. **Selective cache:** one-file/one-pack download, resumable transfer, checksum, safe extraction, offline pinning, storage limits and restart persistence.
 3. **Motion analysis:** sprite-sheet metadata parser, contact sheet, scrubber, frame stepping, key-pose/timing annotations and explicit estimates.
 4. **Character construction knowledge:** model-sheet/turnaround/expression analysis and editable character bible.
-5. **Knowledge-to-creation bridge:** convert approved observations into original character construction prompts/constraints, pose plans, drawing guides and rig/mesh guidance. Never auto-insert reference art as the output.
+5. **Knowledge-to-creation bridge:** convert approved observations into original character construction constraints, pose plans, native stroke/path/fill commands and rig/mesh guidance. The native drawing engine creates the final editable artwork; never auto-insert reference art as output and never call image-generation services.
 6. **Continuity QA:** approved-sheet comparison, adjacent-frame checks, scene drift detection, human review and revision tracking.
-7. **Tool/style bridge:** verified brush knowledge and optional FlipaClip companion execution, with live-state verification.
+7. **Tool/style bridge:** verified native KinetiFrame brush knowledge and native editor drawing execution, with session/history/pixel evidence.
 
-Each stage must be independently useful and tested. Keep the phone's memory/storage bounded; avoid on-device diffusion/image-generation requirements. Reference collections can improve consistency and provide examples, but cannot guarantee perfect original artwork automatically.
+Each stage must be independently useful and tested. Keep the phone's memory/storage bounded. Do not require or enable diffusion/image-generation models for production artwork. Reference collections can improve consistency and provide examples, but cannot guarantee perfect original artwork automatically.
+
+
+## Script-to-native-drawing contract
+The system must accept a script even when the project starts blank. It must identify scenes, shots, characters, objects, environments, actions, emotional beats, staging and timing; construct original editable character/environment models; solve key poses, breakdowns and in-betweens; compile actual native drawing operations for every frame; and run temporal, anatomical, silhouette, occlusion and semantic checks. It must create genuine editable cel content through KinetiFrame drawing/session APIs, not direct cache writes or imported generated pictures. It may use local algorithms, geometry, procedural drawing and optional text-only reasoning, but image-generation models/services are not an artwork backend. A successful pipeline run is not visual acceptance: inspect rendered frames/contact sheets and playback, and report uncertainty honestly.

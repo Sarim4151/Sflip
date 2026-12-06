@@ -326,14 +326,15 @@ object KinetiFrameProjectImporter {
                 null
             } else {
                 Layer(
-                    name = when (layerIndex) {
-                        1 -> "Background"
-                        2 -> "Midground / Props"
-                        3 -> "Character"
-                        4 -> "Foreground"
-                        5 -> "Effects"
-                        else -> "Layer $layerIndex"
-                    },
+                    name = project.layerNames[layerIndex]?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
+                        ?: when (layerIndex) {
+                            1 -> "Background"
+                            2 -> "Midground / Props"
+                            3 -> "Character"
+                            4 -> "Foreground"
+                            5 -> "Effects"
+                            else -> "Layer $layerIndex"
+                        },
                     id = "sflip-layer-$layerIndex",
                     type = LayerType.RASTER,
                     zIndex = layerIndex,

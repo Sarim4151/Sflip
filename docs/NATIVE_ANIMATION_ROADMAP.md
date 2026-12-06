@@ -17,7 +17,7 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 - Physical pressure/tilt/orientation may be reported only when supplied by actual input hardware. Programmatic dynamics must be identified as simulated parameters.
 - Preserve the user's 2D-only scope, phone-first CMF Phone 1 constraints, existing commits and CI verification gates.
 - No automatic narration, TTS, voice-over, voice recording or audio-editing feature. User-selected background music and sound effects remain supported.
-- Do not introduce image-generation output into this roadmap. Original editable drawings and user-provided/imported artwork remain distinct from reference assets.
+- **Native script-to-drawing is the production method.** Sflip must interpret a complete script, construct original characters/environments, plan every pose and timing beat, and author actual editable brush strokes/paths/fills/cels for every frame. AI image-generation services are prohibited for production artwork: do not call Gemini/OpenAI/OpenRouter image-generation endpoints or send prompts/reference/user material to those endpoints. Keep image-generation providers disabled. Use native geometry, character construction, procedural drawing, animation algorithms and the KinetiFrame drawing/session APIs. Text-only AI assistance for script analysis is separate and must never invoke image generation.
 
 ## Reference-tool lessons
 
@@ -66,12 +66,16 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 
 **Acceptance:** tests cover blank frames, independent duplicates, linked-cel copy-on-write, hold extension/trimming, frame insertion/deletion, layer isolation, undo/redo and save/reopen.
 
-### 4. Native stroke planning and drawing automation
-- [ ] Define a bounded, validated stroke-plan schema: stable command IDs, target layer/frame, coordinate space, brush preset/settings, color and ordered samples.
-- [ ] Convert pose/construction plans into explicit brush paths only where geometry and references support the intended drawing.
-- [ ] Support cancellation between strokes, per-command receipts and resumable checkpoints without pretending a partial batch is atomic.
-- [ ] Keep pose landmarks as guides, not finished artwork. Major silhouette, anatomy, clothing, hair, expression or occlusion changes require newly authored raster strokes.
-- [ ] If the reference does not establish hidden anatomy or a new pose reliably, request another reference or mark the frame for manual completion.
+### 4. Script-to-native-drawing engine and stroke automation
+- [ ] Parse scripts into scenes, shots, characters, props, environments, actions, emotional beats, staging, camera intent and frame timing.
+- [ ] Construct original editable character/environment models from script descriptions and approved character bibles; support arbitrary species and designs rather than a fixed skeleton/cast.
+- [ ] Solve staging, pose landmarks, silhouettes, anatomy, contact, arcs, anticipation, follow-through, overlap and recovery.
+- [ ] Compile each frame into bounded native drawing commands: stable IDs, target layer/frame, coordinate space, brush preset/settings, color, ordered samples and path/fill operations.
+- [ ] Draw original contours, anatomy, clothing, hair, facial features, props, backgrounds, shadows and highlights using native raster/vector primitives; every frame must contain the intended editable artwork.
+- [ ] Use key poses, breakdowns and in-betweens as distinct authored drawings. Reuse static regions or holds only when the script justifies them; never present repeated stills or transforms as newly drawn motion.
+- [ ] Support cancellation, per-command receipts, checkpoints and resume without pretending a partial batch is atomic.
+- [ ] Validate geometry, anatomy, silhouette, occlusion, temporal continuity and script semantics; automatically repair safe errors and flag uncertain artistic decisions for review.
+- [ ] Keep the core drawing path local and independent of image-generation models. References may inform general knowledge but must not be uploaded to cloud image-generation providers or silently copied/traced.
 
 **Acceptance:** a small original test animation contains genuinely different, editable raster drawings across multiple frames. Pixel-difference checks, rendered contact sheets and human visual review all pass; transformations alone do not count.
 
@@ -143,3 +147,12 @@ The editor-host and stroke-dispatch seam is therefore **implemented but not yet 
 
 - **2026-12-06:** Added the Sflip-owned editor host and direct imported-project launch route; added the native stroke dispatcher through the shared editor ViewModel. The combined follow-up removes per-batch full-project save preparation, fixes host compile wiring, and adds native stroke/history/linked-cel/disk-cache tests. A subsequent audit found one lifecycle test API mismatch and UI/navigation gaps; this follow-up corrects the test, removes duplicate project loading, refreshes navigation/automation UI, masks API keys and adds Android Emulator smoke testing. Verification is pending CI.
 - **2026-12-06:** Established this native-only roadmap; incorporated selective Krita, Pencil2D and OpenToonz workflow lessons; explicitly excluded Mesh2Motion and 3D-first or motion-graphics scope.
+
+
+## Authoritative product-direction update — 2026-12-06
+
+Sflip's end-to-end workflow is script → scene/shot understanding → original character and environment construction → staging/timing → key poses/breakdowns/in-betweens → native editable drawing on every frame → continuity/anatomy/semantic checks and corrections → playable animation. The app, not a cloud image model, must author the artwork. This supersedes wording that implies Sflip can only arrange user-supplied artwork, requires image-generation providers, or cannot create complete animation from text and a blank project. A successful command, nonempty cel, pixel difference or procedural placeholder is not proof of intended artwork or visual quality. AI image generation remains disabled and prohibited for production artwork.
+
+
+## Initial local script-drawing path (2026-12-06)
+The Create screen now exposes a local-only ScriptSceneGenerator → KinetiFrameProjectImporter route. It produces per-frame vector strokes/fills from a bounded keyword-based script interpreter and imports them as editable raster cels. This is a working foundation, not the final autonomous engine: broader semantic parsing, arbitrary character/species construction, rich pose solving, per-frame native stroke dispatch, continuity correction and visual acceptance remain open work. No image-generation endpoint is used.
