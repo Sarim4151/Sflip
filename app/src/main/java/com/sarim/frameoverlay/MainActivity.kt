@@ -3,7 +3,6 @@ package com.sarim.frameoverlay
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
