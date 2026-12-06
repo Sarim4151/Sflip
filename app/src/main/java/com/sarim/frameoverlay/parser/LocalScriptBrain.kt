@@ -30,7 +30,6 @@ object LocalScriptBrain {
     private val dispatcher = executor.asCoroutineDispatcher()
     private val mutex = Mutex()
     private var engine: Engine? = null
-    private var conversation: Conversation? = null
     private var loadedPath: String? = null
 
     suspend fun loadModel(context: Context, modelFile: File): String = withContext(dispatcher) {
@@ -42,7 +41,7 @@ object LocalScriptBrain {
                 "The selected model file is unexpectedly small or incomplete."
             }
             val path = modelFile.canonicalPath
-            if (loadedPath == path && engine != null && conversation != null) {
+            if (loadedPath == path && engine != null) {
                 return@withLock "On-device script brain is ready."
             }
             releaseLocked()
@@ -56,11 +55,11 @@ object LocalScriptBrain {
             // Initialize off the UI thread. A failed initialization must not be closed.
             candidate.initialize()
             try {
-                val nextConversation = candidate.createConversation(
+                // Probe conversation creation now, but never retain chat history between scripts.
+                candidate.createConversation(
                     ConversationConfig(systemInstruction = Contents.of(SYSTEM_INSTRUCTION)),
-                )
+                ).close()
                 engine = candidate
-                conversation = nextConversation
                 loadedPath = path
             } catch (error: Throwable) {
                 candidate.close()
@@ -83,20 +82,27 @@ object LocalScriptBrain {
             }
             require(fps in 1..60) { "FPS must be between 1 and 60." }
             require(defaultDurationSec in 0.25f..30f) { "Default scene duration is outside the supported range." }
-            val activeConversation = conversation
+            val activeEngine = engine
                 ?: error("Load a local .litertlm script model before drawing from a script.")
-            val response = StringBuilder()
-            activeConversation.sendMessageAsync(
-                buildPlanningPrompt(script, fps, stage, defaultDurationSec),
-            ).collect { chunk ->
-                response.append(chunk.toString())
-                require(response.length <= MAX_RESPONSE_CHARS) {
-                    "The local model produced an oversized plan. Reduce the script length and try again."
+            val activeConversation = activeEngine.createConversation(
+                ConversationConfig(systemInstruction = Contents.of(SYSTEM_INSTRUCTION)),
+            )
+            try {
+                val response = StringBuilder()
+                activeConversation.sendMessageAsync(
+                    buildPlanningPrompt(script, fps, stage, defaultDurationSec),
+                ).collect { chunk ->
+                    response.append(chunk.toString())
+                    require(response.length <= MAX_RESPONSE_CHARS) {
+                        "The local model produced an oversized plan. Reduce the script length and try again."
+                    }
                 }
+                val plan = AnimationProductionPlanJsonParser.parse(extractJsonObject(response.toString()))
+                validateModelPlan(plan, fps, stage)
+                plan
+            } finally {
+                activeConversation.close()
             }
-            val plan = AnimationProductionPlanJsonParser.parse(extractJsonObject(response.toString()))
-            validateModelPlan(plan, fps, stage)
-            plan
         }
     }
 
@@ -105,8 +111,6 @@ object LocalScriptBrain {
     }
 
     private fun releaseLocked() {
-        conversation?.close()
-        conversation = null
         engine?.close()
         engine = null
         loadedPath = null
@@ -123,6 +127,9 @@ object LocalScriptBrain {
             "The local model planned too many frames. Split the script into shorter scenes."
         }
         require(plan.scenes.isNotEmpty()) { "The local model did not identify any scenes." }
+        require(plan.subjects.all { it.sceneIds.isNotEmpty() }) {
+            "Every visible subject must declare the scenes where it appears."
+        }
         require(plan.subjects.all { it.animationMethod == AnimationMethod.FRAME_BY_FRAME }) {
             "The local model returned a non-frame-by-frame subject. This route accepts drawn animation only."
         }
@@ -159,6 +166,8 @@ object LocalScriptBrain {
         - Divide the complete story into all meaningful scenes and shots in chronological order.
         - Identify every recurring and one-scene subject: humans, animals, creatures, vehicles,
           objects and abstract entities. Give each a stable ID and preserve identity.
+        - For every subject, include sceneIds listing every scene in which it is visible, including
+          static props and background-adjacent subjects that have no action track.
         - Describe each subject's visible appearance, species/kind, proportions, clothing/surface,
           colors, silhouette, distinguishing marks and continuity locks.
         - Resolve pronouns and references using context (he, she, it, they, the same character,
@@ -182,7 +191,7 @@ object LocalScriptBrain {
                     "description":"...","cameraIntent":"..."}],
           "subjects":[{"id":"subject_1","name":"...","kind":"...","species":"...",
                        "visualIdentity":"...","animationMethod":"FRAME_BY_FRAME",
-                       "continuityLocks":["..."]}],
+                       "continuityLocks":["..."],"sceneIds":["scene_1"]}],
           "assets":[],"layers":[],"cels":[],
           "actions":[{"id":"action_1","sceneId":"scene_1","shotId":"shot_1",
                       "subjectId":"subject_1","startFrame":0,"endFrameExclusive":1,
@@ -193,7 +202,8 @@ object LocalScriptBrain {
         }
 
         Ranges are half-open: startFrame included, endFrameExclusive excluded.
-        IDs must be unique. All scene/shot/subject references must exist.
+        IDs must be unique. All scene/shot/subject references must exist. Scene frame ranges must
+        be contiguous from frame 0 through totalFrames, with no gaps or overlaps.
         Do not create cels, assets, layers, image files or raster images. This is semantic intent;
         Sflip's local drawing engine creates production artwork from the plan.
 
