@@ -52,12 +52,19 @@ class RedBallBouncePlanFactoryTest {
     }
 
     @Test
+    fun repeatedReferencesToTheSameBallRemainSupported() {
+        val repeatedReference = "A small red ball falls from above, bounces once on the floor, and comes to rest. The same ball settles and stays still."
+        assertNotNull(RedBallBouncePlanFactory.createIfSupported(repeatedReference, 24, AnimationStage(1920, 1080), 2f))
+    }
+
+    @Test
     fun unsupportedOrAmbiguousSubjectsDoNotBecomePlaceholderArt() {
         assertNull(RedBallBouncePlanFactory.createIfSupported("A blue bird flies across the sky.", 24, AnimationStage(1920, 1080), 2f))
         assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest while a bird flies nearby.", 24, AnimationStage(1920, 1080), 2f))
         assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest while a person watches.", 24, AnimationStage(1920, 1080), 2f))
         assertNull(RedBallBouncePlanFactory.createIfSupported("Two red balls fall, bounce once on the floor, and come to rest.", 24, AnimationStage(1920, 1080), 2f))
         assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest beside a blue box.", 24, AnimationStage(1920, 1080), 2f))
+        assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces once on the floor, and comes to rest beside a spaceship.", 24, AnimationStage(1920, 1080), 2f))
         assertNull(RedBallBouncePlanFactory.createIfSupported("A red ball falls, bounces twice on the floor, and stops.", 24, AnimationStage(1920, 1080), 2f))
     }
 

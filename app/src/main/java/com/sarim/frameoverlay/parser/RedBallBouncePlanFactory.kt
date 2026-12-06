@@ -215,8 +215,9 @@ object RedBallBouncePlanFactory {
 
     private fun isSupportedBrief(script: String): Boolean {
         val text = script.lowercase()
-        val ballMentions = Regex("""\bballs?\b""").findAll(text).count()
-        val hasOneBall = ballMentions == 1 && Regex("""\bball\b""").containsMatchIn(text)
+        val hasSingleBall = Regex("""\bball\b""").containsMatchIn(text) &&
+            !Regex("""\bballs\b""").containsMatchIn(text) &&
+            !Regex("""\b(?:two|three|several|multiple|both|many)\s+(?:red\s+)?balls?\b""").containsMatchIn(text)
         val hasRed = Regex("""\bred\b""").containsMatchIn(text)
         val hasFall = Regex("""\b(fall|falls|falling|drop|drops|dropping)\b""").containsMatchIn(text)
         val hasBounce = Regex("""\b(bounce|bounces|bouncing|rebound|rebounds)\b""").containsMatchIn(text)
@@ -227,12 +228,12 @@ object RedBallBouncePlanFactory {
         // This constructor owns exactly one ball and a flat floor. Reject common extra subject
         // nouns and explicit second-object wording instead of silently omitting scene elements.
         val mentionsUnsupportedSubject = Regex(
-            """\b(?:bird|birds|person|people|man|men|woman|women|child|children|dog|dogs|cat|cats|animal|animals|fish|car|cars|bike|bicycle|box|boxes|cube|cubes|robot|robots|tree|trees|plant|plants|flower|flowers|apple|apples|rock|rocks|character|characters|human|humans)\b""",
+            """\b(?:bird|birds|person|people|man|men|woman|women|child|children|dog|dogs|cat|cats|animal|animals|fish|car|cars|bike|bicycle|box|boxes|cube|cubes|robot|robots|tree|trees|plant|plants|flower|flowers|apple|apples|rock|rocks|character|characters|human|humans|spaceship|spaceships|sun|moon|cloud|clouds|table|chair|house|building|mountain|wall|road|boat|plane|airplane|helicopter|rocket|star|planet)\b""",
         ).containsMatchIn(text)
         val requestsAdditionalSubject = Regex(
             """\b(?:another|second|additional|extra|multiple|several|two|three)\s+(?:red\s+|blue\s+)?(?:subject|object|ball|thing)\b""",
         ).containsMatchIn(text)
-        return hasOneBall && hasRed && hasFall && hasBounce && hasOneBounce &&
+        return hasSingleBall && hasRed && hasFall && hasBounce && hasOneBounce &&
             hasGround && hasRest && !excludesMultipleBounces &&
             !mentionsUnsupportedSubject && !requestsAdditionalSubject
     }
