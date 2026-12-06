@@ -299,6 +299,151 @@ object LocalScriptBrain {
         }
     }
 
+    /**
+     * Uses a compact semantic scene card rather than asking a small on-device model to invent
+     * every contour point and per-frame drawing primitive.
+     */
+    suspend fun interpretSceneCard(
+        script: String,
+        fps: Int,
+        stage: AnimationStage,
+        defaultDurationSec: Float,
+    ): AnimationSceneCard = withContext(dispatcher) {
+        mutex.withLock {
+            SflipDiagnostics.log(
+                "scene_card",
+                "interpretation_started",
+                mapOf("scriptChars" to script.length, "fps" to fps, "stageWidth" to stage.widthPx, "stageHeight" to stage.heightPx),
+            )
+            require(script.isNotBlank()) { "Write an animation script first." }
+            require(script.length <= MAX_SCRIPT_CHARS) {
+                "This script is too long for one planning pass. Split it into scenes and try again."
+            }
+            require(fps in 1..60) { "FPS must be between 1 and 60." }
+            require(defaultDurationSec in 0.5f..30f) { "Default scene duration is outside the supported range." }
+            val activeConversation = conversation
+                ?: error("Load a local .litertlm script model before drawing from a script.")
+            val response = collectLocalScriptResponse(
+                session = LiteRtConversationSession(activeConversation),
+                prompt = buildSceneCardPrompt(script, fps, stage, defaultDurationSec),
+                timeoutMs = INFERENCE_TIMEOUT_MS,
+                maxResponseChars = SCENE_CARD_MAX_RESPONSE_CHARS,
+            )
+            SflipDiagnostics.logModelOutput(response)
+            SflipDiagnostics.log("scene_card", "inference_completed", mapOf("responseChars" to response.length))
+            currentCoroutineContext().ensureActive()
+            val json = try {
+                extractJsonObject(response)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("scene_card", "json_extraction_failed", mapOf("responseChars" to response.length), error)
+                throw error
+            }
+            val card = try {
+                AnimationSceneCardParser.decode(json)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("scene_card", "decode_failed", mapOf("jsonChars" to json.length), error)
+                throw error
+            }
+            val plan = try {
+                AnimationSceneCardPlanAssembler.assemble(card, fps, stage)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log(
+                    "scene_card",
+                    "assembly_validation_failed",
+                    mapOf("scenes" to card.scenes.size, "subjects" to card.scenes.sumOf { it.subjects.size }),
+                    error,
+                )
+                throw error
+            }
+            SflipDiagnostics.log(
+                "scene_card",
+                "validated",
+                mapOf("scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "frames" to plan.totalFrames),
+            )
+            card
+        }
+    }
+
+    private fun buildSceneCardPrompt(
+        script: String,
+        fps: Int,
+        stage: AnimationStage,
+        defaultDurationSec: Float,
+    ): String = """
+        You are Sflip's on-device 2D animation story planner.
+        Understand the complete script, its chronology, recurring subjects and visible action beats.
+        Return ONLY one compact JSON object. No markdown or commentary.
+
+        The local drawing engine, not you, constructs vector contours and raster frames.
+        Do NOT output points, vertices, joints, full production-plan JSON, image files, URLs, assets,
+        image prompts, narration, dialogue audio, voice-over, music or sound effects.
+
+        Fixed production settings: fps=$fps, stageWidth=\${stage.widthPx}, stageHeight=\${stage.heightPx}.
+        Use $defaultDurationSec seconds for a scene whose duration is not specified.
+        Split the script into chronological scenes. Preserve explicit timing and all important action beats.
+
+        Exact JSON shape:
+        {
+          "schemaVersion": 1,
+          "title": "short project title",
+          "unsupportedSubjects": [],
+          "scenes": [{
+            "title": "short scene title",
+            "description": "brief visual scene summary",
+            "durationSeconds": 2.0,
+            "background": {"skyColor": "SKY_BG", "groundColor": "STONE", "groundY": 0.78},
+            "subjects": [{
+              "id": "stable_subject_id",
+              "name": "subject name",
+              "description": "concise visible identity and appearance",
+              "shape": "CIRCLE",
+              "color": "RED",
+              "x": 0.5,
+              "y": 0.5,
+              "width": 0.18,
+              "height": 0.18,
+              "motionName": "short action name",
+              "motionIntent": "what changes over time",
+              "keyframes": [
+                {"progress": 0.0, "x": 0.5, "y": 0.2, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1},
+                {"progress": 1.0, "x": 0.5, "y": 0.8, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1}
+              ]
+            }]
+          }]
+        }
+
+        Construction limits are strict:
+        - Only use CIRCLE for genuinely round simple subjects, RECTANGLE for simple box-like subjects,
+          and TRIANGLE for simple triangular subjects. Do not approximate people, animals, vehicles,
+          detailed props, trees, buildings, furniture or complex silhouettes with primitive placeholders.
+        - If any important visible subject or environment element cannot be faithfully built from those
+          three shapes, list its name in unsupportedSubjects and do not invent substitute artwork.
+        - The only supported scene background is a simple sky plus optional flat ground.
+          If the script requires a detailed location/background, list that missing environment in unsupportedSubjects.
+        - Use ColorRole values: OUTLINE, SKY_BG, GROUND_PROP, CHARACTER, ACCENT, RED, SKIN, HAIR,
+          FABRIC, SHADOW, HIGHLIGHT, WOOD, METAL, WATER, FOLIAGE, STONE.
+          Prefer RED for red, WATER for blue, FOLIAGE for green, STONE for grey, WOOD for brown,
+          ACCENT for yellow/orange, and HIGHLIGHT for white.
+        - Subject x/y and keyframe x/y are normalized stage-center positions from 0.05 to 0.95.
+          Width/height are normalized stage fractions from 0.02 to 0.85.
+        - durationSeconds is 0.5..30.0. Use one to 32 scenes and one to 32 subjects per scene.
+        - Each subject may have one motion sequence with 2..24 keyframes. Keyframe progress must start
+          at 0, end at 1, and strictly increase. Include intermediate beats such as anticipation,
+          contact, squash/stretch, rebound, follow-through and settling when relevant.
+        - keyframe scaleX/scaleY are multipliers; rotationDegrees is degrees. Omit keyframes for a static subject.
+        - Keep the same subject ID, name, description, shape, color, width and height across recurring appearances.
+          Only its position and keyframes may change between scenes.
+        - IDs must be simple letters, numbers, underscores, dots or hyphens; no generated ID may start with scene_bg_.
+        - Camera is fixed in this version. If the script requires camera movement, list "camera movement"
+          in unsupportedSubjects.
+        - Do not omit subjects. If unsupportedSubjects is non-empty, the app will explain the gap and stop.
+        - Return valid JSON only, with no trailing commas.
+
+        SCRIPT START
+        $script
+        SCRIPT END
+    """.trimIndent()
+
     suspend fun release() = withContext(NonCancellable + dispatcher) {
         mutex.withLock { releaseLocked() }
     }
@@ -454,7 +599,7 @@ object LocalScriptBrain {
     private fun extractJsonObject(raw: String): String {
         val text = raw.trim()
         val start = text.indexOf('{')
-        require(start >= 0) { "The local model did not return a JSON production plan." }
+        require(start >= 0) { "The local model did not return a JSON scene card or production plan." }
         var depth = 0
         var inString = false
         var escaped = false
@@ -483,6 +628,7 @@ object LocalScriptBrain {
     private const val MIN_MODEL_BYTES = 10L * 1024L * 1024L
     private const val MAX_SCRIPT_CHARS = 30_000
     private const val MAX_RESPONSE_CHARS = 250_000
+    private const val SCENE_CARD_MAX_RESPONSE_CHARS = 60_000
     private const val MAX_TOTAL_FRAMES = 10_000
     private const val INFERENCE_TIMEOUT_MS = 300_000L
     private const val MODEL_TEST_TIMEOUT_MS = 90_000L
@@ -494,6 +640,6 @@ object LocalScriptBrain {
         Never request, create, describe prompts for, or call image-generation services.
         Never invent external artwork files, asset URLs, audio, narration or voice-over.
         Preserve story chronology, subject identity, actions, timing and continuity.
-        Return only valid JSON when asked for a production plan.
+        Return only valid JSON when asked for a compact scene card or production plan.
     """
 }

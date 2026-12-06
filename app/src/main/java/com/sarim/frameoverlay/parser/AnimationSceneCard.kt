@@ -33,6 +33,7 @@ data class AnimationSceneCard(
     val schemaVersion: Int,
     val title: String,
     val scenes: List<AnimationSceneCardScene>,
+    val unsupportedSubjects: List<String> = emptyList(),
 )
 
 data class AnimationSceneCardScene(
@@ -88,6 +89,14 @@ object AnimationSceneCardParser {
         val version = root.optInt("schemaVersion", 0)
         require(version == SCHEMA_VERSION) { "Unsupported scene-card schema version: " + version }
         val title = requiredString(root, "title")
+        require(title.length <= 100) { "Scene-card title must not exceed 100 characters." }
+        val unsupportedArray = root.optJSONArray("unsupportedSubjects")
+        val unsupportedSubjects = if (unsupportedArray == null) emptyList() else {
+            (0 until unsupportedArray.length()).map { unsupportedArray.optString(it).trim() }
+        }
+        require(unsupportedSubjects.size <= 32 && unsupportedSubjects.all { it.isNotBlank() && it.length <= 120 }) {
+            "unsupportedSubjects must contain at most 32 non-blank subject descriptions of 120 characters or fewer."
+        }
         val sceneArray = root.optJSONArray("scenes")
             ?: throw IllegalArgumentException("Scene card is missing its scenes array.")
         require(sceneArray.length() in 1..32) { "A scene card must contain 1..32 scenes." }
@@ -111,7 +120,12 @@ object AnimationSceneCardParser {
             val subjects = (0 until subjectArray.length()).map { subjectIndex ->
                 val subject = subjectArray.getJSONObject(subjectIndex)
                 val id = requiredString(subject, "id")
-                require(SAFE_ID.matches(id)) { "Subject ID contains unsupported characters: " + id }
+                require(SAFE_ID.matches(id) && id.length <= 100) {
+                    "Subject ID must use safe characters and be no longer than 100 characters: " + id
+                }
+                require(!id.startsWith("scene_bg_")) {
+                    "Subject ID prefix 'scene_bg_' is reserved for generated scene backgrounds."
+                }
                 val motionArray = subject.optJSONArray("keyframes")
                 val keyframes = if (motionArray == null) emptyList() else {
                     (0 until motionArray.length()).map { keyIndex ->
@@ -152,20 +166,30 @@ object AnimationSceneCardParser {
                 "Scene " + (sceneIndex + 1) + " groundY must be between 0.55 and 0.95."
             }
             AnimationSceneCardScene(
-                title = requiredString(scene, "title"),
-                description = scene.optString("description", "").trim(),
+                title = requiredString(scene, "title").also {
+                    require(it.length <= 120) { "Scene title must not exceed 120 characters." }
+                },
+                description = scene.optString("description", "").trim().also {
+                    require(it.length <= 500) { "Scene description must not exceed 500 characters." }
+                },
                 durationSeconds = duration,
                 background = background,
                 subjects = subjects,
             )
         }
-        return AnimationSceneCard(version, title, scenes).also { validateStableSubjects(it) }
+        return AnimationSceneCard(version, title, scenes, unsupportedSubjects).also { validateStableSubjects(it) }
     }
 
     private fun validateSubject(subject: AnimationSceneCardSubject, sceneIndex: Int, subjectIndex: Int) {
         val label = "Scene " + (sceneIndex + 1) + " subject " + (subjectIndex + 1)
         require(subject.name.isNotBlank() && subject.description.isNotBlank()) {
             label + " needs a name and visual description."
+        }
+        require(subject.name.length <= 80 && subject.description.length <= 400) {
+            label + " name or visual description is too long."
+        }
+        require(subject.motionName.length <= 80 && subject.motionIntent.length <= 400) {
+            label + " motion description is too long."
         }
         require(subject.x.isFinite() && subject.x in 0.05f..0.95f &&
             subject.y.isFinite() && subject.y in 0.05f..0.95f
@@ -257,7 +281,13 @@ object AnimationSceneCardPlanAssembler {
         require(stage.widthPx in 1..8192 && stage.heightPx in 1..8192) {
             "Stage dimensions must be between 1 and 8192 pixels."
         }
+        require(card.schemaVersion == 1) { "Unsupported scene-card schema version: " + card.schemaVersion }
         require(card.scenes.isNotEmpty()) { "The scene card contains no scenes." }
+        require(card.unsupportedSubjects.isEmpty()) {
+            "These subjects are not yet supported by the current local drawing constructors: " +
+                card.unsupportedSubjects.joinToString(", ") +
+                ". Sflip will not replace them with unrelated placeholder shapes."
+        }
 
         val sceneFrameCounts = card.scenes.map { (it.durationSeconds * fps).roundToInt().coerceAtLeast(2) }
         val totalFrames = sceneFrameCounts.sum()
@@ -342,6 +372,9 @@ object AnimationSceneCardPlanAssembler {
             sceneStart = sceneEnd
         }
 
+        require(subjectsById.size <= 128) {
+            "The scene card contains more than 128 editable subjects/backgrounds. Split the script into smaller projects."
+        }
         val plan = AnimationProductionPlan(
             id = "scene_card_plan",
             name = card.title,

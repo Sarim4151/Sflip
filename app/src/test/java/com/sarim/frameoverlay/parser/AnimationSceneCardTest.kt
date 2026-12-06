@@ -135,6 +135,27 @@ class AnimationSceneCardTest {
     }
 
     @Test
+    fun preservesUnsupportedSubjectsAndAssemblerRefusesPlaceholderGeneration() {
+        val invalid = twoSceneCard.replace(
+            "\"title\": \"Box journey\",",
+            "\"title\": \"Box journey\",\n  \"unsupportedSubjects\": [\"human figure\"],",
+        )
+        val card = AnimationSceneCardParser.decode(invalid)
+        assertEquals(listOf("human figure"), card.unsupportedSubjects)
+        val error = runCatching {
+            AnimationSceneCardPlanAssembler.assemble(card, 24, AnimationStage(1920, 1080))
+        }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("not yet supported"))
+    }
+
+    @Test
+    fun rejectsSubjectIdsReservedForGeneratedBackgrounds() {
+        val invalid = twoSceneCard.replace("\"id\": \"blue_box\"", "\"id\": \"scene_bg_1\"")
+        val error = runCatching { AnimationSceneCardParser.decode(invalid) }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("reserved for generated scene backgrounds"))
+    }
+
+    @Test
     fun rejectsMotionKeyframesThatDoNotStartAtZero() {
         val invalid = twoSceneCard.replaceFirst("\"progress\": 0.0", "\"progress\": 0.5")
         val error = runCatching { AnimationSceneCardParser.decode(invalid) }.exceptionOrNull()

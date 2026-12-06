@@ -93,6 +93,7 @@ import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.LocalScriptBrain
 import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
 import com.sarim.frameoverlay.parser.RedBallBouncePlanFactory
+import com.sarim.frameoverlay.parser.AnimationSceneCardPlanAssembler
 import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
@@ -567,6 +568,12 @@ private fun MainAppScreen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
+                        Text(
+                            "General script planning uses the selected local model. The current drawing constructors support simple circles, rectangles and triangles with basic motion. Complex characters, animals, detailed environments and camera moves are reported as unsupported instead of being replaced with placeholders. Without a model selected, only the built-in red-ball test sample is available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("FPS:")
                             listOf(12, 24).forEach { targetFps ->
@@ -610,33 +617,52 @@ private fun MainAppScreen() {
                                 localTaskJob = scope.launch {
                                     var diagnosticStage = "scene_card"
                                     try {
-                                        val builtInPlan = RedBallBouncePlanFactory.createIfSupported(
-                                            script = sourceScript,
-                                            fps = fps,
-                                            stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
-                                            defaultDurationSec = defaultDurationSec,
-                                        )
-                                        val semanticPlan = if (builtInPlan != null) {
+                                        val selectedModelFile = localScriptModelFile
+                                        val semanticPlan = if (selectedModelFile == null) {
+                                            val builtInPlan = RedBallBouncePlanFactory.createIfSupported(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
+                                                defaultDurationSec = defaultDurationSec,
+                                            ) ?: error("Select a local .litertlm model for general script generation. Without a model, only the built-in red-ball test sample is available.")
                                             diagnosticStage = "deterministic_scene_card"
-                                            localScriptBrainStatus = "Building the supported red-ball animation locally..."
-                                            SflipDiagnostics.log("pipeline", "built_in_scene_card_succeeded", mapOf("totalFrames" to builtInPlan.totalFrames, "subjects" to builtInPlan.subjects.size, "actions" to builtInPlan.actions.size))
+                                            localScriptBrainStatus = "Building the built-in red-ball test sample..."
+                                            SflipDiagnostics.log(
+                                                "pipeline",
+                                                "built_in_regression_sample_selected",
+                                                mapOf("totalFrames" to builtInPlan.totalFrames, "subjects" to builtInPlan.subjects.size),
+                                            )
                                             builtInPlan
                                         } else {
-                                            val modelFile = localScriptModelFile
-                                                ?: error("This subject or action is not supported by the built-in drawing engine yet. Select a local .litertlm model for AI-assisted planning, or use the supported red-ball bounce example.")
                                             diagnosticStage = "model_load"
                                             localScriptBrainStatus = "Initializing the local model on the phone..."
-                                            LocalScriptBrain.loadModel(context, modelFile)
+                                            LocalScriptBrain.loadModel(context, selectedModelFile)
                                             try {
-                                                diagnosticStage = "planner_inference_parse_validate"
-                                                localScriptBrainStatus = "Interpreting the animation description..."
-                                                SflipDiagnostics.log("pipeline", "planner_started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
-                                                LocalScriptBrain.interpret(
+                                                diagnosticStage = "compact_scene_card_inference"
+                                                localScriptBrainStatus = "Understanding the script and planning its scenes..."
+                                                SflipDiagnostics.log(
+                                                    "pipeline",
+                                                    "compact_scene_card_started",
+                                                    mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx),
+                                                )
+                                                val sceneCard = LocalScriptBrain.interpretSceneCard(
                                                     script = sourceScript,
                                                     fps = fps,
                                                     stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
                                                     defaultDurationSec = defaultDurationSec,
                                                 )
+                                                diagnosticStage = "scene_card_assembly"
+                                                val assembledPlan = AnimationSceneCardPlanAssembler.assemble(
+                                                    card = sceneCard,
+                                                    fps = fps,
+                                                    stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
+                                                )
+                                                SflipDiagnostics.log(
+                                                    "pipeline",
+                                                    "scene_card_assembled",
+                                                    mapOf("scenes" to assembledPlan.scenes.size, "subjects" to assembledPlan.subjects.size, "frames" to assembledPlan.totalFrames),
+                                                )
+                                                assembledPlan
                                             } finally {
                                                 withContext(NonCancellable) {
                                                     LocalScriptBrain.release()
