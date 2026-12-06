@@ -152,3 +152,7 @@ The editor-host and stroke-dispatch seam is therefore **implemented but not yet 
 ## Authoritative product-direction update — 2026-12-06
 
 Sflip's end-to-end workflow is script → scene/shot understanding → original character and environment construction → staging/timing → key poses/breakdowns/in-betweens → native editable drawing on every frame → continuity/anatomy/semantic checks and corrections → playable animation. The app, not a cloud image model, must author the artwork. This supersedes wording that implies Sflip can only arrange user-supplied artwork, requires image-generation providers, or cannot create complete animation from text and a blank project. A successful command, nonempty cel, pixel difference or procedural placeholder is not proof of intended artwork or visual quality. AI image generation remains disabled and prohibited for production artwork.
+
+
+## Initial local script-drawing path (2026-12-06)
+The Create screen now exposes a local-only ScriptSceneGenerator → KinetiFrameProjectImporter route. It produces per-frame vector strokes/fills from a bounded keyword-based script interpreter and imports them as editable raster cels. This is a working foundation, not the final autonomous engine: broader semantic parsing, arbitrary character/species construction, rich pose solving, per-frame native stroke dispatch, continuity correction and visual acceptance remain open work. No image-generation endpoint is used.
