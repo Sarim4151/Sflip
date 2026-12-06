@@ -2,6 +2,7 @@ package com.sarim.frameoverlay.parser
 
 import android.graphics.PointF
 import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
+import com.sarim.frameoverlay.SflipDiagnostics
 import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
 import com.sarim.frameoverlay.model.AnimationDrawingPartPlan
 import com.sarim.frameoverlay.model.AnimationDrawingPoint
@@ -30,6 +31,7 @@ object NativeScriptDrawingCompiler {
     private const val CURVE_STEPS = 4
 
     fun compile(plan: AnimationProductionPlan): AnimationProject {
+        SflipDiagnostics.log("compiler", "started", mapOf("planId" to plan.id, "frames" to plan.totalFrames, "scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "actions" to plan.actions.size))
         AnimationProductionPlanValidator.requireValid(plan)
         require(plan.subjects.isNotEmpty()) { "The semantic plan contains no drawable subjects." }
         require(plan.subjects.size <= MAX_SUBJECTS) {
@@ -74,6 +76,7 @@ object NativeScriptDrawingCompiler {
             }.sortedBy { layerBySubjectId.getValue(it.id) }
             val sceneActions = plan.actions.filter { it.sceneId == scene.id }
 
+            SflipDiagnostics.log("compiler", "scene_started", mapOf("sceneIndex" to sceneIndex, "sceneId" to scene.id, "title" to scene.title, "startFrame" to scene.startFrame, "endFrameExclusive" to scene.endFrameExclusive, "subjectCount" to sceneSubjects.size, "actionCount" to sceneActions.size))
             for (frameIndex in scene.startFrame until scene.endFrameExclusive) {
                 val strokes = ArrayList<NormalizedStroke>()
                 val fills = ArrayList<FillTarget>()
@@ -134,6 +137,9 @@ object NativeScriptDrawingCompiler {
                     foregroundStrokes = strokes,
                     foregroundFills = fills,
                 )
+                if ((frameIndex - scene.startFrame + 1) % 24 == 0 || frameIndex == scene.endFrameExclusive - 1) {
+                    SflipDiagnostics.log("compiler", "frame_batch_compiled", mapOf("sceneIndex" to sceneIndex, "frameIndex" to frameIndex, "framesCompiled" to frames.size, "strokesInFrame" to strokes.size, "fillsInFrame" to fills.size, "totalPoints" to totalDrawingPoints))
+                }
             }
         }
 
@@ -144,6 +150,7 @@ object NativeScriptDrawingCompiler {
             layerNames = layerNames,
         )
         AnimationProjectQualityGate.requireValid(project)
+        SflipDiagnostics.log("compiler", "succeeded", mapOf("frames" to project.frames.size, "layers" to project.layerNames.size, "strokes" to project.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to project.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "points" to totalDrawingPoints))
         return project
     }
 
