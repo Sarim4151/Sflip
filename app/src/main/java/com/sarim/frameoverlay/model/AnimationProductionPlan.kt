@@ -61,6 +61,8 @@ data class AnimationSubjectPlan(
     val rigDefinitionAssetId: String? = null,
     val approvedModelSheetAssetIds: List<String> = emptyList(),
     val continuityLocks: List<String> = emptyList(),
+    /** Scenes where this subject is visible, including static props with no action track. */
+    val sceneIds: List<String> = emptyList(),
 )
 
 data class AnimationAssetPlan(
@@ -232,6 +234,9 @@ object AnimationProductionPlanValidator {
             if (subject.name.isBlank()) error("BLANK_SUBJECT_NAME", "Subject " + subject.id + " has no name.")
             if (subject.kind.isBlank()) error("BLANK_SUBJECT_KIND", "Subject " + subject.id + " has no kind.")
             if (subject.visualIdentity.isBlank()) error("MISSING_VISUAL_IDENTITY", "Subject " + subject.id + " needs an approved visual identity.")
+            subject.sceneIds.forEach { sceneId ->
+                if (sceneId !in scenes) error("UNKNOWN_SUBJECT_SCENE", "Subject " + subject.id + " references unknown scene " + sceneId + ".")
+            }
             subject.approvedModelSheetAssetIds.forEach { assetId ->
                 if (assetId !in assets) error("UNKNOWN_MODEL_SHEET_ASSET", "Subject " + subject.id + " references unknown model-sheet asset " + assetId + ".")
             }
