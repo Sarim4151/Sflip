@@ -297,7 +297,7 @@ private fun MainAppScreen() {
                     Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
                     Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("Audio", maxLines = 1, softWrap = false) })
                     Tab(selected = false, enabled = canNavigateAway, onClick = {
-                        context.startActivity(android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
+                        context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
                     }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
                 }
             }
@@ -525,7 +525,7 @@ private fun MainAppScreen() {
                                                             Toast.LENGTH_LONG,
                                                         ).show()
                                                         context.startActivity(
-                                                            Intent(context, com.donnclab.kinetiframe.MainActivity::class.java)
+                                                            NativeEditorActivity.createIntent(context, runResult.importResult.projectId)
                                                         )
                                                     }
                                                 }.onFailure { error ->
@@ -596,7 +596,7 @@ private fun MainAppScreen() {
                                                         Toast.LENGTH_LONG
                                                     ).show()
                                                     context.startActivity(
-                                                        Intent(context, com.donnclab.kinetiframe.MainActivity::class.java)
+                                                        NativeEditorActivity.createIntent(context, imported.projectId)
                                                     )
                                                 }.onFailure { error ->
                                                     Toast.makeText(
@@ -667,7 +667,7 @@ private fun MainAppScreen() {
                                         }
                                     }
                                     isImportingToStudio = false
-                                    result.onSuccess {
+                                    result.onSuccess { importedProjectId ->
                                         pendingAudioImports = emptyList()
                                         val audioSuffix = if (audioToImport.isNotEmpty()) " with ${audioToImport.size} music/SFX clips" else ""
                                         Toast.makeText(
