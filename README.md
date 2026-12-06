@@ -1,4 +1,4 @@
-# Sflip — AI-assisted 2D animation studio
+# Sflip — script-driven native 2D animation studio
 
 Sflip is an Android-first, local-first **2D animation studio**. It combines a native KinetiFrame animation editor with Sflip's script-understanding and native drawing production engine. Automation is confined to Sflip's own native studio. Its scope is character, object and environment animation—not motion-graphics templates or 3D production.
 
@@ -11,7 +11,7 @@ Sflip is an Android-first, local-first **2D animation studio**. It combines a na
 
 Sflip has one active animation automation route: **native Sflip / KinetiFrame drawing automation**. The production planner creates and updates native editable frame/cel projects and, where verified engine APIs allow, rigged actors, performances and placements directly through native project/domain APIs. It must not depend on screen-coordinate tapping of Sflip's own editor.
 
-**Status:** native raster-cel import, `AnimationProductionPlan` JSON parsing/AI generation/Studio import wiring, stage-dimension selection, and editable background-music/sound-effect import into KinetiFrame are implemented, including source/licence provenance manifests. Automatic narration/TTS is not part of Sflip. Sflip's required destination is autonomous script-to-drawing: it must construct characters/environments, plan motion and author genuine editable brush strokes/paths/fills on every frame, then validate continuity and correct errors. This full pipeline is under implementation and must not be claimed complete until visually verified. AI image-generation services are prohibited for production artwork; no prompts, references or user material may be sent to image-generation endpoints.
+**Status:** native raster-cel import, `AnimationProductionPlan` JSON parsing, text-based AI plan generation and native Studio import wiring, stage-dimension selection, and editable background-music/sound-effect import into KinetiFrame are implemented, including source/licence provenance manifests. Automatic narration/TTS is not part of Sflip. Sflip's required destination is autonomous script-to-drawing: it must construct characters/environments, plan motion and author genuine editable brush strokes/paths/fills on every frame, then validate continuity and correct errors. This full pipeline is under implementation and must not be claimed complete until visually verified. AI image-generation services are prohibited for production artwork; no prompts, references or user material may be sent to image-generation endpoints.
 
 ## Animation requirements
 
@@ -25,7 +25,7 @@ Sflip has one active animation automation route: **native Sflip / KinetiFrame dr
 ## Engineering priorities
 
 - Local-first projects and offline editing; no AI model is required for core drawing.
-- Optional remote AI providers; no account required for core editing.
+- Optional text-only AI providers for script understanding/planning; no image-generation providers for artwork and no account required for core editing.
 - Asset provenance and license metadata for imported references and reusable assets.
 - Safe saves, recovery checkpoints and resumable long-form production.
 - Bounded memory, caches and export work for a 6 GB Android phone.
