@@ -55,11 +55,11 @@ object RedBallBouncePlanFactory {
         // Compensate for independently normalized axes so the rasterized ball stays circular.
         val radiusX = radiusY / stageAspectRatio
         val startCenterY = 0.18f
-        val restCenterY = floorTop - radius
+        val restCenterY = floorTop - radiusY
         val squashScaleY = 0.62f
         val squashScaleX = 1.24f
-        val squashCenterY = floorTop - radius * squashScaleY
-        val reboundStartCenterY = floorTop - radius * 1.08f
+        val squashCenterY = floorTop - radiusY * squashScaleY
+        val reboundStartCenterY = floorTop - radiusY * 1.08f
         val reboundApexCenterY = restCenterY - 0.24f
 
         val keyPoses = (0 until totalFrames).map { frame ->
@@ -88,7 +88,7 @@ object RedBallBouncePlanFactory {
                     Pose(lerp(reboundApexCenterY, restCenterY, eased), 1f, 1f, "Ball descends after its single rebound")
                 }
                 frame == secondContact -> Pose(
-                    floorTop - radius * 0.88f, 1.08f, 0.88f, "Final settling contact without another rebound",
+                    floorTop - radiusY * 0.88f, 1.08f, 0.88f, "Final settling contact without another rebound",
                 )
                 else -> Pose(restCenterY, 1f, 1f, "Stable final resting pose")
             }
