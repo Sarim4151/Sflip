@@ -678,8 +678,8 @@ object LocalScriptBrain {
 
     internal fun extractJsonObject(raw: String): String {
         val unfenced = raw.trim()
-            .replace(Regex("^```(?:json|JSON)?\s*"), "")
-            .replace(Regex("\s*```$"), "")
+            .replace(Regex("""^```(?:json|JSON)?\s*"""), "")
+            .replace(Regex("""\s*```$"""), "")
             .trim()
         val start = unfenced.indexOf('{')
         require(start >= 0) { "The local model did not return a JSON scene card or production plan." }
