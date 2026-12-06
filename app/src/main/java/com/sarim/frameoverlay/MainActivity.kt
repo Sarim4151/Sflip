@@ -649,7 +649,7 @@ private fun MainAppScreen() {
 
                                         diagnosticStage = "native_studio_import"
                                         localScriptBrainStatus = "Importing frames into the native animation studio..."
-                                        SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to targetStage.widthPx, "stageHeight" to targetStage.heightPx))
+                                        SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
                                         val importedProjectId = KinetiFrameProjectImporter.importProject(
                                             context = context,
                                             project = generated,
