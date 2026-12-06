@@ -144,7 +144,11 @@ def archive_entries(archive: Path) -> list[tuple[zipfile.ZipInfo, str]]:
 
 def strip_single_root(entries: list[tuple[zipfile.ZipInfo, str]]) -> list[tuple[zipfile.ZipInfo, str]]:
     roots = {PurePosixPath(path).parts[0] for _, path in entries}
-    if len(roots) == 1 and all(len(PurePosixPath(path).parts) > 1 for _, path in entries):
+    wrapper = next(iter(roots)) if len(roots) == 1 else ""
+    # Strip only an unmistakable repository-export wrapper, never a real
+    # project folder such as app/, docs/, or gradle/.
+    is_wrapper = wrapper.lower().startswith(("sflip-", "sflip_")) or wrapper.lower() == "sflip"
+    if is_wrapper and all(len(PurePosixPath(path).parts) > 1 for _, path in entries):
         result = []
         for info, path in entries:
             remainder = PurePosixPath(*PurePosixPath(path).parts[1:]).as_posix()
@@ -176,7 +180,10 @@ def main() -> int:
     entries = strip_single_root(archive_entries(archive))
     allowed, skipped = [], []
     for info, path in entries:
-        (skipped if is_protected(path) else allowed).append((info, path) if not is_protected(path) else path)
+        if is_protected(path):
+            skipped.append(path)
+        else:
+            allowed.append((info, path))
     if not allowed:
         fail("No importable source files remain after safety exclusions.")
 
