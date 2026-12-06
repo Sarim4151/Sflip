@@ -31,8 +31,17 @@ internal object SemanticSubjectRenderer {
         }
         CharacterBible.clear()
         val frames = mutableListOf<AnimationFrame>()
+        val orderedScenes = plan.scenes.sortedBy { it.startFrame }
+        require(orderedScenes.firstOrNull()?.startFrame == 0) {
+            "Scene timeline must begin at frame zero."
+        }
+        require(orderedScenes.zipWithNext().all { (left, right) ->
+            left.endFrameExclusive == right.startFrame
+        } && orderedScenes.last().endFrameExclusive == plan.totalFrames) {
+            "Scene ranges must cover the complete timeline contiguously."
+        }
 
-        plan.scenes.sortedBy { it.startFrame }.forEachIndexed { sceneIndex, scene ->
+        orderedScenes.forEachIndexed { sceneIndex, scene ->
             val sceneShots = plan.shots.filter { it.sceneId == scene.id }
             val sceneActions = plan.actions.filter { it.sceneId == scene.id }
             val visibleSubjects = plan.subjects.filter { subject ->
