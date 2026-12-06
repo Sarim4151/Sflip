@@ -1,6 +1,6 @@
 # Sflip — consolidated requirements and decisions
 
-Last consolidated: 2 December 2026. Repository: [Sarim4151/Sflip](https://github.com/Sarim4151/Sflip), `main`. Target: CMF Phone 1, Android, 6 GB RAM; phone-only workflow. See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for live status and [REFERENCES.md](REFERENCES.md) for sources.
+Last consolidated: 6 December 2026. Repository: [Sarim4151/Sflip](https://github.com/Sarim4151/Sflip), `main`. Target: CMF Phone 1, Android, 6 GB RAM; phone-only workflow. See [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) for live status and [REFERENCES.md](REFERENCES.md) for sources.
 
 > **Authoritative direction (2026-12-06):** Sflip must autonomously understand an animation script and create original 2D artwork by native drawing, frame by frame. It constructs characters/environments, plans staging and timing, authors editable strokes/paths/fills and cel content for every frame, checks continuity and corrects errors, then produces playable animation. AI image-generation services are prohibited for production artwork: keep Gemini/OpenAI/OpenRouter image-generation endpoints disabled; never send prompts, references or user material to them. The native drawing engine must author the artwork through algorithms, geometry, character construction, procedural drawing and KinetiFrame drawing/session APIs. This overrides older requirements that imply user-supplied artwork is mandatory or that Sflip cannot create a complete animation from a script and blank project. FlipaClip automation is not a production route; native KinetiFrame studio is the only animation automation route.
 
@@ -76,7 +76,7 @@ Never invent missing timing, pivot or loop metadata. If metadata is absent, labe
 Use turnarounds, model sheets, expression sheets, anatomy and separated body parts to guide new original character creation. Build an editable character bible with identity-defining features, proportions, silhouette, palette, outfit, accessories, species-specific anatomy and permitted variations. Treat source artwork as guidance, not an automatically reusable character design. Preserve the user's approved original design across scenes and frames.
 
 ### Style and brush knowledge
-Connect approved visual references to the FlipaClip brush catalogue and the brush-selection rules being developed. Store brush observations such as preset name, texture, edge character, pressure response, stabilizer, thickness and opacity where observable. Map these observations to drawing stages (rough sketch, clean line, flats, shadows, highlights and details). Do not claim a brush was selected or calibrated unless the live UI state confirms it. A reference's visual style is not proof that a similarly named brush exists or behaves the same in the installed FlipaClip version.
+Connect approved visual references to the native KinetiFrame brush catalogue and brush-selection rules. Store brush observations such as preset name, texture, edge character, pressure response, stabilizer, thickness and opacity where observable. Map these observations to drawing stages (rough sketch, clean line, flats, shadows, highlights and details). Do not claim a brush was selected or calibrated unless the live UI state confirms it. A reference's visual style is not proof that a similarly named brush exists or behaves the same in the installed KinetiFrame version.
 
 ### Frame-to-frame continuity and visual inspection
 Every generated or edited animation should be reviewable against:
@@ -130,10 +130,10 @@ These are candidate sources for the catalogue, not blanket approvals. Verify cur
 - Accept audio formats supported by Android's media metadata/playback stack and KinetiFrame; reject files whose duration or content cannot be read instead of creating silent placeholder clips.
 - Keep audio timing, clip volume, trim and fade controls in the native editor. Do not automatically generate or insert speech.
 ## Reliability and performance
-Target CMF Phone 1/6GB: bounded caches, memory-aware export, cancellable background jobs, thermal awareness and local-first storage. Avoid unnecessary on-device image generation; allow approved online asset retrieval with provenance. Save atomically, checkpoint/recover, never overwrite/delete user work without approval. Core editing offline; optional AI/asset retrieval may use internet. No fake progress/export success, silent fallback or untested feature claims.
+Target CMF Phone 1/6GB: bounded caches, memory-aware export, cancellable background jobs, thermal awareness and local-first storage. AI image generation is prohibited for production artwork, both on-device and cloud. Optional text-only AI may assist script understanding/planning; approved reference/asset retrieval may use the internet with provenance. Save atomically, checkpoint/recover, never overwrite/delete user work without approval. Core drawing/editing works offline. No fake progress/export success, silent fallback or untested feature claims.
 
 ## Operating constraints
-- Only `Sarim4151/Sflip`, branch `main`; phone-only on CMF Phone 1.
+- Only `Sarim4151/Sflip`; `main` is the integration base and safe topic branches/PRs are used for changes. Phone-first on CMF Phone 1.
 - No Codex, laptop/PC setup or Mobilerun.
 - Never touch `Sarim4151/Studio`, `AnimeScienceStudio_Next` or unrelated repositories.
 - Preserve user commits and verify live GitHub state before every change.
@@ -142,8 +142,8 @@ Target CMF Phone 1/6GB: bounded caches, memory-aware export, cancellable backgro
 - Emulator smoke is not physical-device validation. Native script-to-drawing and visual quality must be proven with rendered frames/contact sheets/playback, not UI smoke tests.
 - Keep [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) current.
 
-## Decision: procedural preview removed
-The former startup generated a three-scene geometric sample and showed it as a preview. It was not useful animation-quality evidence and violated the no-placeholder principle. New projects now start empty; the procedural-preview action and its canvas preview player are removed. Genuine KinetiFrame drawing/playback, imported projects and AI vector drafts (explicitly labelled drafts) remain. Do not restore the procedural sample as default or call vector drafts finished anime art.
+## Decision: empty startup, explicit script-triggered local drawing
+New projects still start empty; Sflip must not silently create a sample animation at startup. When the user submits a script, the local ScriptSceneGenerator route may explicitly construct scene-specific backgrounds, characters, objects and changing frame drawings, then import them as editable raster cels into KinetiFrame. This script-triggered drawing is not the old fixed three-scene geometric startup sample and must not be presented as finished painterly artwork. The current interpreter is keyword-based with a bounded design/object/action vocabulary; it is an initial local drawing route, not yet a complete semantic script interpreter. Expand its character construction, species coverage, pose solving, scene understanding and visual QA. Text-assisted vector drafts remain optional and must be labelled drafts.
 
 
 ## Script-to-native-drawing acceptance
@@ -153,3 +153,7 @@ The former startup generated a three-scene geometric sample and showed it as a p
 - All output remains editable native project content and survives save/reopen.
 - No cloud image-generation provider is invoked and no reference/user artwork is sent to such a provider.
 - Text-only script analysis is distinct from image generation and cannot silently activate an image endpoint.
+
+
+## Current local script drawing implementation
+The primary Create workflow exposes “Draw Script Locally & Open Native Studio”. It calls `ScriptSceneGenerator.generateFromScript` locally, validates that each output frame has drawing content, then sends the frame-specific vector strokes/fills through `KinetiFrameProjectImporter` to create editable raster cels and opens the project in the native editor. This route does not invoke image-generation providers. Its current parser is keyword-based and its character/object/environment vocabulary is bounded; do not claim arbitrary-script understanding or finished visual quality until those systems and visual acceptance tests are implemented.
