@@ -111,6 +111,8 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 - The native host still needs emulator runtime verification that imported projects open in the visible editor and that the automation panel references the exact same editor ViewModel. The new emulator smoke test covers app launch and workspace navigation only.
 - Manual brush quality, distinct multi-frame original artwork, cancellation recovery, full project save/reopen, stylus telemetry, and physical CMF Phone 1 behavior remain open acceptance gates.
 
+- Actions #342 then failed during app Kotlin compilation: the redesigned header lacked explicit `Box`, `Modifier.size` and `Modifier.clip` imports, and the new Material 3 bottom sheet required an experimental API opt-in. The report artifact passed ZIP integrity and contained 274 XML reports / 1,080 upstream tests with zero failures/errors/skips; the app unit tests and emulator job did not run because compilation stopped first. These source corrections are applied in the next commit.
+
 ## Current engineering checkpoint
 
 **Live source baseline before this combined integration update:** `316bd3f0f03096333ab16cd1c318aa10e3883a6a` on `main`.
@@ -122,6 +124,7 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 - This update removes the full-project `prepareProjectSave()` from each automation batch. Batches now wait for native drawing operations to settle and restore tool/frame/layer selection; durable persistence remains with the editor's normal save lifecycle.
 - New Robolectric integration coverage exercises bounded batch validation, native stroke dispatch, linked-cel copy-on-write, undo/redo and save/reopen. These assertions remain pending the next CI result.
 - Actions #341 failed one app unit test at runtime (the obsolete `ViewModelStore.put` call); the report archive is valid, with 1,212/1,213 tests passing. The failure is corrected in the follow-up test implementation.
+- Actions #342 failed Kotlin compilation because the first UI polish commit omitted three Compose imports and the Material 3 bottom sheet opt-in. The 274 uploaded upstream XML reports parsed cleanly (1,080 tests, zero failures/errors/skips); Sflip app tests and emulator tests were not reached. The imports and opt-in are corrected in the next commit.
 - This follow-up adds Android Emulator instrumentation for launcher startup and workspace navigation. Emulator results will be reported separately from physical-device validation.
 - No physical CMF Phone 1 validation or visual acceptance of intended character artwork has been performed.
 
