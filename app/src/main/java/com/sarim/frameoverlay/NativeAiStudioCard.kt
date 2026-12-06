@@ -57,11 +57,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Interactive Phase F Studio UI card for Text-to-Original-2D-Animation:
- * - Encrypted [ApiKeyVault] storage + explicit [SharedPrefsGenerationConsentStore] toggles
- * - Reusable Character & Environment Library creation
- * - One-tap Brief -> Action Plan -> Reference-Conditioned Cel Materialization with cancellation
+ * Legacy cloud image-generation UI retained temporarily for migration compatibility.
+ * It must not be mounted from the application UI: Sflip's approved production route is
+ * local script interpretation and native procedural drawing, never generated image assets.
  */
+@Deprecated("Cloud image-generation UI is retired. Use the local script-to-native-drawing workflow.")
 @Composable
 internal fun NativeAiStudioCard(
     fps: Int,

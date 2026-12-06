@@ -150,6 +150,7 @@ private fun MainAppScreen() {
     var showApiKey by remember { mutableStateOf(false) }
     var modelName by remember { mutableStateOf(AiModelProvider.GEMINI.defaultModel) }
     var isGeneratingAi by remember { mutableStateOf(false) }
+    var isGeneratingLocalDrawing by remember { mutableStateOf(false) }
     var isGeneratingPlan by remember { mutableStateOf(false) }
     var isImportingToStudio by remember { mutableStateOf(false) }
     var studioImportProgress by remember { mutableIntStateOf(0) }
@@ -443,6 +444,76 @@ private fun MainAppScreen() {
                         Text("Default scene duration: ${"%.1f".format(defaultDurationSec)}s (${(defaultDurationSec * fps).roundToInt()} frames)")
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
 
+                        Button(
+                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && scriptText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                isGeneratingLocalDrawing = true
+                                isImportingToStudio = true
+                                studioImportProgress = 0
+                                val sourceScript = scriptText
+                                val audioToImport = pendingAudioImports
+                                val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
+                                scope.launch {
+                                    val result = runCatching {
+                                        val generated = withContext(Dispatchers.Default) {
+                                            ScriptSceneGenerator.generateFromScript(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                defaultDurationSec = defaultDurationSec,
+                                            )
+                                        }
+                                        require(generated.frames.isNotEmpty()) { "The script did not produce any animation frames." }
+                                        require(generated.frames.size <= 10_000) {
+                                            "The script creates ${generated.frames.size} frames; split it into shorter scenes (10,000-frame import limit)."
+                                        }
+                                        require(generated.frames.all { frame ->
+                                            frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
+                                                frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
+                                        }) { "At least one frame has no drawing content. The animation was not imported." }
+                                        FrameLoader.setProject(generated)
+                                        activeProject = generated
+                                        KinetiFrameProjectImporter.importProject(
+                                            context = context,
+                                            project = generated,
+                                            audioImports = audioToImport,
+                                            stage = targetStage,
+                                        ) { completed, total ->
+                                            if (completed % 5 == 0 || completed == total) {
+                                                scope.launch { studioImportProgress = completed }
+                                            }
+                                        }
+                                    }
+                                    isGeneratingLocalDrawing = false
+                                    isImportingToStudio = false
+                                    result.onSuccess { importedProjectId ->
+                                        pendingAudioImports = emptyList()
+                                        val strokeCount = activeProject.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }
+                                        val fillCount = activeProject.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }
+                                        Toast.makeText(
+                                            context,
+                                            "Drew ${activeProject.frames.size} frames locally ($strokeCount strokes, $fillCount fills) and opened the editable native project.",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                        context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
+                                    }.onFailure { error ->
+                                        Toast.makeText(
+                                            context,
+                                            error.message ?: "Local script drawing failed.",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                }
+                            },
+                        ) {
+                            if (isGeneratingLocalDrawing || isImportingToStudio) {
+                                CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                Text(" Drawing script into native frames...")
+                            } else {
+                                Text("Draw Script Locally & Open Native Studio")
+                            }
+                        }
+
                         OutlinedButton(
                             enabled = !isGeneratingAi && !isGeneratingPlan && apiKeyOrUrl.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
@@ -473,18 +544,23 @@ private fun MainAppScreen() {
                                     }
                                 }
                             }
-                        ) { if (isGeneratingPlan) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Production Plan") }
+                        ) { if (isGeneratingPlan) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate Text-Assisted Production Plan (Optional)") }
 
-                        NativeAiStudioCard(
-                            fps = fps,
-                            stage = selectedStage,
-                            cadence = selectedCadence,
-                            activePlan = activeProductionPlan,
-                            onPlanReady = { updatedPlan ->
-                                activeProductionPlan = updatedPlan
-                                latestContinuityReport = null
-                            },
-                        )
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Native script drawing", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "The primary production route is local procedural drawing: Sflip interprets the scene text and authors separate vector strokes and fills for every frame, then imports them as editable raster cels in KinetiFrame. Cloud image-generation character/environment workflows are not exposed.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "The local scene interpreter currently recognizes a bounded vocabulary of actions, characters, objects and environments. Complex scripts still need broader semantic parsing and richer construction systems; generated frames must be visually reviewed.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
 
                         activeProductionPlan?.let { plan ->
                             val summary = remember(plan) { AnimationProductionPlanJsonParser.summarize(plan) }
@@ -730,10 +806,10 @@ private fun MainAppScreen() {
                                     }.onFailure { err -> Toast.makeText(context, err.message ?: "AI failed", Toast.LENGTH_LONG).show() }
                                 }
                             }
-                        ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate AI Vector Draft") }
+                        ) { if (isGeneratingAi) CircularProgressIndicator(modifier = Modifier.height(18.dp)) else Text("Generate Text-Assisted Vector Draft (Optional)") }
 
                         Text(
-                            "No procedural placeholder artwork is generated. AI output remains an editable vector draft and must pass visual artwork and frame-consistency review before it is treated as finished animation. Use Full Studio for genuine drawing, editing and playback.",
+                            "Text-assisted vector plans are optional and are not image generation. Review the resulting strokes and frame consistency before treating them as finished animation. For the primary local route, use “Draw Script Locally & Open Native Studio” above.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -785,7 +861,7 @@ private fun MainAppScreen() {
                             }
                         }
 
-                        Text("AI Model Backend", style = MaterialTheme.typography.titleSmall)
+                        Text("Optional text-only planning backend (never used to generate artwork)", style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                             AiModelProvider.entries.forEach { provider ->
                                 FilterChip(

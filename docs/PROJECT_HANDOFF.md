@@ -1,3 +1,5 @@
+> **2026-12-06 authoritative direction update:** Sflip must understand scripts and autonomously draw original 2D animation frame by frame using its native KinetiFrame drawing engine. It must construct characters/environments, plan poses and timing, create editable strokes/paths/fills/cels, validate continuity and correct errors. AI image-generation services are prohibited for production artwork; do not call image-generation endpoints or send prompts/references/user artwork to them. FlipaClip is not a production automation route. See [SCRIPT_TO_NATIVE_DRAWING_SPEC.md](SCRIPT_TO_NATIVE_DRAWING_SPEC.md). Older handoff entries below are historical records, not current product direction where they conflict with this update.
+
 # Sflip project handoff
 
 **Last updated:** 2026-12-05  
