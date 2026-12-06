@@ -11,7 +11,7 @@ Sflip writes a bounded JSON Lines diagnostic log to its app-private `files/diagn
 - Native drawing compiler scene/frame progress and output counts.
 - Native studio import start/completion/failure.
 
-Script text and API credentials are not intentionally logged. The generated model response is included because it is necessary to diagnose malformed or schema-invalid plans.
+Script text is not logged directly, and credential-like fields are redacted. The generated model response is included because it is necessary to diagnose malformed or schema-invalid plans; the model may echo parts of the original script in that response. Review the export before sharing it.
 
 ## Exporting a report
 
