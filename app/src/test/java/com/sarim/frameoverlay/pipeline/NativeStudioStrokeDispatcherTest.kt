@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import com.donnclab.kinetiframe.KinetiFrameApplication
+import com.donnclab.kinetiframe.core.document.CelExposureIndex
 import com.donnclab.kinetiframe.core.document.Layer
 import com.donnclab.kinetiframe.core.document.ProjectDocument
 import com.donnclab.kinetiframe.core.document.StageDimensions
@@ -149,7 +150,8 @@ class NativeStudioStrokeDispatcherTest {
                 ),
             )
             val persistedFrameZeroCel = editor.cacheManager.exposures().getValue("ink").getValue(0)
-            assertTrue(File(directory, "frame_v2_ink_${persistedFrameZeroCel}.png").isFile)
+            val persistedFrameZeroKey = CelExposureIndex.storageKey("ink", persistedFrameZeroCel)
+            assertTrue(File(directory, "frame_v2_${persistedFrameZeroKey}.png").isFile)
             assertTrue(File(directory, "frame_v2_ink_frame_1.png").isFile)
             val reopened = newEditor(reopenedStore, "reopened", directory, dispatcher, reopenedState)
             reopened.prepareProjectSave()
