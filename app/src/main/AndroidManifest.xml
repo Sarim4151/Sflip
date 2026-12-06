@@ -11,6 +11,10 @@
         android:theme="@style/Theme.FrameOverlayDrawer">
 
         <activity
+            android:name=".NativeEditorActivity"
+            android:exported="false" />
+        
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
