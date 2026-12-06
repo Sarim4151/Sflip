@@ -245,10 +245,12 @@ private fun MainAppScreen() {
                 }
                 isLoadingLocalModel = false
                 result.onSuccess { modelFile ->
+                    SflipDiagnostics.log("model", "file_selected", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()))
                     localScriptModelFile = modelFile
                     localScriptBrainStatus = "Local text model selected. It loads only while interpreting a script."
                     Toast.makeText(context, "Local script model selected. It will load when you draw.", Toast.LENGTH_LONG).show()
                 }.onFailure { error ->
+                    SflipDiagnostics.log("model", "file_selection_failed", error = error)
                     localScriptBrainStatus = error.message ?: "Could not load the local script model."
                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                 }
@@ -519,8 +521,10 @@ private fun MainAppScreen() {
                                                     localScriptBrainStatus = LocalScriptBrain.testLoadedModel()
                                                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                                 } catch (cancelled: CancellationException) {
+                                                    SflipDiagnostics.log("model", "self_test_cancelled")
                                                     localScriptBrainStatus = "Local model test cancelled."
                                                 } catch (error: Throwable) {
+                                                    SflipDiagnostics.log("model", "self_test_failed", error = error)
                                                     localScriptBrainStatus = error.message ?: "Local model test failed."
                                                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                                 } finally {
