@@ -97,7 +97,7 @@ A motion reference is not automatically a reusable character, rig, animation cli
 
 ## Style and brush knowledge
 
-Connect visual observations to available drawing tools, including the FlipaClip brush catalogue where relevant. Record preset name, texture, edge, pressure response, stabilizer, thickness and opacity only when observed. Map brush choices to sketch, clean line, flats, shadows, highlights and details. A visual match does not prove a named brush exists or has been selected; live UI state must verify automation actions.
+Connect visual observations to available drawing tools, especially the native KinetiFrame brush catalogue. Record preset name, texture, edge, pressure response, stabilizer, thickness and opacity only when observed. Map brush choices to sketch, clean line, flats, shadows, highlights and details. A visual match does not prove a named brush exists or has been selected; live UI state must verify automation actions.
 
 ## Continuity and visual quality gates
 
