@@ -13,6 +13,7 @@ import com.sarim.frameoverlay.model.AnimationAssetOrigin
 import com.sarim.frameoverlay.model.AnimationMethod
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationStage
+import com.sarim.frameoverlay.SflipDiagnostics
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
@@ -172,7 +173,13 @@ object LocalScriptBrain {
 
     suspend fun loadModel(context: Context, modelFile: File): String = withContext(dispatcher) {
         mutex.withLock {
-            validateModelFile(modelFile)
+            SflipDiagnostics.log("model", "load_started", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length(), "isFile" to modelFile.isFile))
+            try {
+                validateModelFile(modelFile)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("model", "file_validation_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
+                throw error
+            }
             val path = modelFile.canonicalPath
             if (loadedPath == path && engine != null && conversation != null) {
                 return@withLock "On-device script brain is ready."
@@ -196,7 +203,9 @@ object LocalScriptBrain {
                 engine = candidate
                 conversation = nextConversation
                 loadedPath = path
+                SflipDiagnostics.log("model", "load_succeeded", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length(), "backend" to "CPU"))
             } catch (error: Throwable) {
+                SflipDiagnostics.log("model", "load_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
                 if (candidate.isInitialized()) {
                     runCatching { candidate.close() }
                 }
@@ -210,6 +219,7 @@ object LocalScriptBrain {
         mutex.withLock {
             val activeConversation = conversation
                 ?: error("Load a local .litertlm model before testing it.")
+            SflipDiagnostics.log("model", "self_test_started")
             val response = collectLocalScriptResponse(
                 session = LiteRtConversationSession(activeConversation),
                 prompt = "Reply with exactly the single word READY. Do not explain.",
@@ -219,6 +229,7 @@ object LocalScriptBrain {
             require(response.contains("READY", ignoreCase = true)) {
                 "The model initialized, but its test response was unexpected: ${response.take(120)}"
             }
+            SflipDiagnostics.log("model", "self_test_succeeded", mapOf("responseChars" to response.length))
             "Local model test passed. The model initialized and returned a response."
         }
     }
@@ -230,6 +241,7 @@ object LocalScriptBrain {
         defaultDurationSec: Float,
     ): AnimationProductionPlan = withContext(dispatcher) {
         mutex.withLock {
+            SflipDiagnostics.log("planner", "interpretation_started", mapOf("scriptChars" to script.length, "fps" to fps, "stageWidth" to stage.widthPx, "stageHeight" to stage.heightPx, "defaultDurationSec" to defaultDurationSec))
             require(script.isNotBlank()) { "Write an animation script first." }
             require(script.length <= MAX_SCRIPT_CHARS) {
                 "This script is too long for one planning pass. Split it into scenes and try again."
@@ -244,9 +256,29 @@ object LocalScriptBrain {
                 timeoutMs = INFERENCE_TIMEOUT_MS,
                 maxResponseChars = MAX_RESPONSE_CHARS,
             )
+            SflipDiagnostics.logModelOutput(response)
+            SflipDiagnostics.log("planner", "inference_completed", mapOf("responseChars" to response.length))
             currentCoroutineContext().ensureActive()
-            val plan = AnimationProductionPlanJsonParser.parse(extractJsonObject(response))
-            validateModelPlan(plan, fps, stage)
+            val json = try {
+                extractJsonObject(response)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "json_extraction_failed", mapOf("responseChars" to response.length), error)
+                throw error
+            }
+            val plan = try {
+                AnimationProductionPlanJsonParser.parse(json)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "json_parse_failed", mapOf("jsonChars" to json.length), error)
+                throw error
+            }
+            SflipDiagnostics.log("planner", "plan_parsed", mapOf("planId" to plan.id, "fps" to plan.fps, "totalFrames" to plan.totalFrames, "scenes" to plan.scenes.size, "shots" to plan.shots.size, "subjects" to plan.subjects.size, "actions" to plan.actions.size))
+            try {
+                validateModelPlan(plan, fps, stage)
+            } catch (error: Throwable) {
+                SflipDiagnostics.log("planner", "plan_validation_failed", mapOf("planId" to plan.id, "scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "actions" to plan.actions.size), error)
+                throw error
+            }
+            SflipDiagnostics.log("planner", "plan_validation_succeeded", mapOf("planId" to plan.id, "totalFrames" to plan.totalFrames))
             plan
         }
     }
