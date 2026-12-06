@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/on-device-script-understanding" ]
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,7 @@ jobs:
           retention-days: 14
 
   emulator:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
