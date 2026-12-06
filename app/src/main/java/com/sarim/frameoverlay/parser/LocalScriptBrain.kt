@@ -363,28 +363,18 @@ object LocalScriptBrain {
         - Every subject and action must use FRAME_BY_FRAME.
         - Do not create dialogue audio, narration, voice-over, music or sound effects.
 
-        JSON shape:
-        {
-          "schemaVersion":1,"id":"local_script_plan","name":"Script Animation","fps":$fps,
-          "stage":{"widthPx":${stage.widthPx},"heightPx":${stage.heightPx}},
-          "totalFrames":1,"styleProfile":"...",
-          "scenes":[{"id":"scene_1","title":"...","startFrame":0,"endFrameExclusive":1,"subjectIds":["subject_1"]}],
-          "shots":[{"id":"shot_1","sceneId":"scene_1","startFrame":0,"endFrameExclusive":1,
-                    "description":"...","cameraIntent":"..."}],
-          "subjects":[{"id":"subject_1","name":"...","kind":"...","species":"...",
-                       "visualIdentity":"...","animationMethod":"FRAME_BY_FRAME",
-                       "continuityLocks":["..."],"drawingOrder":0,"layerRole":"SUBJECT",
-                       "drawingBlueprint":{"anchorX":0.5,"anchorY":0.7,"scaleX":0.3,"scaleY":0.5,
-                         "joints":[{"id":"root","parentId":null,"bindX":0.5,"bindY":0.5}],
-                         "parts":[{"id":"body","jointId":"root","points":[{"x":0.3,"y":0.3},{"x":0.7,"y":0.3},{"x":0.75,"y":0.7},{"x":0.25,"y":0.7}],"closed":true,"strokeRole":"OUTLINE","fillRole":"FABRIC","fillSeed":{"x":0.5,"y":0.5},"depthOrder":0}]}}],
-          "assets":[],"layers":[],"cels":[],
-          "actions":[{"id":"action_1","sceneId":"scene_1","shotId":"shot_1",
-                      "subjectId":"subject_1","startFrame":0,"endFrameExclusive":1,
-                      "actionName":"...","motionIntent":"...","method":"FRAME_BY_FRAME",
-                      "keyPoses":[{"frameIndex":0,"description":"...","expression":"...",
-                                   "jointTransforms":{}}]}],
-          "audioClips":[]
-        }
+        Output contract (follow the required fields above; do not copy a minimal example):
+        - Return one JSON object with schemaVersion, id, name, fps, stage, totalFrames,
+          scenes, shots, subjects, assets, layers, cels, actions and audioClips.
+        - Each scene must reference all visible subjects, including a BACKGROUND environment subject.
+        - Every subject must include a complete drawingBlueprint with exactly one root joint
+          (id "root", parentId null), and valid drawable parts.
+        - Every action must contain at least two keyPoses; every key pose must include
+          jointTransforms.root with x, y, rotationDegrees, scaleX and scaleY.
+        - Use empty arrays for assets, layers, cels and audioClips. Do not invent image files,
+          raster cels, external assets or audio.
+        - Ensure all IDs and references are consistent and every frame range is valid.
+        - Set totalFrames to cover the complete scene/action ranges; endFrameExclusive is exclusive.
 
         Ranges are half-open: startFrame included, endFrameExclusive excluded.
         IDs must be unique. All scene/shot/subject references must exist.
