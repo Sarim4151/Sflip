@@ -32,7 +32,7 @@ jobs:
 
       - name: Confirm requested archive path
         env:
-          ARCHIVE_PATH: ${{ inputs.archive_path }
+          ARCHIVE_PATH: ${{ inputs.archive_path }}
         shell: bash
         run: |
           set -euo pipefail
@@ -46,7 +46,7 @@ jobs:
 
       - name: Safely import Gemini ZIP
         env:
-          ARCHIVE_PATH: ${{ inputs.archive_path }
+          ARCHIVE_PATH: ${{ inputs.archive_path }}
         run: |
           python tools/import_gemini_zip.py \
             --archive "$ARCHIVE_PATH" \
@@ -84,7 +84,7 @@ jobs:
       - name: Remove uploaded ZIP and commit import
         id: commit
         env:
-          ARCHIVE_PATH: ${{ inputs.archive_path }
+          ARCHIVE_PATH: ${{ inputs.archive_path }}
         shell: bash
         run: |
           set -euo pipefail
@@ -105,7 +105,7 @@ jobs:
       - name: Push approved import to feature branch
         if: steps.commit.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
