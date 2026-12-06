@@ -938,9 +938,15 @@ object AnimationSceneCardScriptNormalizer {
             repairs += "scene ${sceneIndex + 1} background: groundColor ${ground.name} -> ${scriptGroundColor.name}"
             ground = scriptGroundColor
         }
-        // Prevent sky and floor from collapsing into the exact same solid fill color.
-        if (ground != null && sky == ground && scriptSkyColor != ground) {
-            val replacement = if (ground == ColorRole.SKY_BG) ColorRole.HIGHLIGHT else ColorRole.SKY_BG
+        // Sky and floor must remain visually distinct even when the script uses the same
+        // generic grey word for both. Prefer a lighter neutral sky over recoloring the floor.
+        if (ground != null && sky == ground) {
+            val replacement = when (ground) {
+                ColorRole.STONE -> ColorRole.METAL
+                ColorRole.METAL -> ColorRole.STONE
+                ColorRole.SKY_BG -> ColorRole.HIGHLIGHT
+                else -> ColorRole.SKY_BG
+            }
             repairs += "scene ${sceneIndex + 1} background: separated skyColor ${sky.name} -> ${replacement.name} to contrast with groundColor ${ground.name}"
             sky = replacement
         }
@@ -961,7 +967,10 @@ object AnimationSceneCardScriptNormalizer {
         val motionText = "${subject.motionName} ${subject.motionIntent}"
         val combinedMotionText = if (isSingleInScene) "$motionText $script" else motionText
         val inferredKind = MotionKind.infer(combinedMotionText)
-        val explicitDir = MotionDirection.parseOrNull(subject.direction)
+        val modelDirection = MotionDirection.parseOrNull(subject.direction)
+        // For a bounce, model-invented direction is not authoritative. Only an explicit
+        // left/right cue in the user's script permits horizontal travel.
+        val explicitDir = if (inferredKind == MotionKind.BOUNCE && scriptDirection == 0) null else modelDirection
 
         val localDir = when {
             explicitDir == MotionDirection.LEFT_TO_RIGHT -> 1
@@ -972,9 +981,13 @@ object AnimationSceneCardScriptNormalizer {
             else -> 0
         }
 
-        val isHorizontalTravel = inferredKind in setOf(MotionKind.SLIDE, MotionKind.MOVE, MotionKind.ROLL) ||
-            horizontalTravelPattern.containsMatchIn(combinedMotionText) ||
-            (inferredKind == MotionKind.JUMP && localDir != 0)
+        val isHorizontalTravel = if (inferredKind == MotionKind.BOUNCE) {
+            scriptDirection != 0
+        } else {
+            inferredKind in setOf(MotionKind.SLIDE, MotionKind.MOVE, MotionKind.ROLL) ||
+                horizontalTravelPattern.containsMatchIn(combinedMotionText) ||
+                (inferredKind == MotionKind.JUMP && localDir != 0)
+        }
         val wantsHold = subject.holdAtEnd == true ||
             stopHoldPattern.containsMatchIn(motionText) ||
             (isSingleInScene && scriptWantsStopHold)
@@ -1056,6 +1069,62 @@ object AnimationSceneCardScriptNormalizer {
                 repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: added trailing stop/hold beat at progress 0.8..1.0"
             }
             return subject.copy(y = adjustedY, keyframes = adjustedKeys, holdAtEnd = wantsHold || subject.holdAtEnd == true)
+        }
+
+        // A bounce is a vertical arc by default. Replace contradictory or underspecified
+        // model keyframes with a deterministic one-bounce trajectory and keep X fixed.
+        if (inferredKind == MotionKind.BOUNCE && scriptDirection == 0) {
+            val keys = subject.keyframes
+            val xSpan = if (keys.isEmpty()) 0f else keys.maxOf { it.x } - keys.minOf { it.x }
+            val ySpan = if (keys.isEmpty()) 0f else keys.maxOf { it.y } - keys.minOf { it.y }
+            if (keys.size < 4 || xSpan > 0.02f || ySpan < 0.05f) {
+                val targetY = restY ?: 0.72f
+                val startsOnGround = Regex(
+                    """\b(sit|sits|sitting|rest|rests|resting|start|starts|begin|begins)\b[\s\S]{0,40}\b(on|at)\b[\s\S]{0,20}\b(floor|ground)\b""",
+                    RegexOption.IGNORE_CASE,
+                ).containsMatchIn(script)
+                val startY = if (startsOnGround) {
+                    targetY
+                } else {
+                    min(subject.y, 0.22f).coerceIn(0.10f, max(0.12f, targetY - 0.15f))
+                }
+                val apexY = (targetY - max(0.16f, subject.height * 1.25f)).coerceAtLeast(0.08f)
+                val bounceX = subject.x.coerceIn(0.08f, 0.92f)
+                fun bounceKey(progress: Float, y: Float, scaleX: Float = 1f, scaleY: Float = 1f) =
+                    AnimationSceneCardKeyframe(progress, bounceX, y, 0f, scaleX, scaleY)
+                val repairedKeys = if (startsOnGround) {
+                    listOf(
+                        bounceKey(0f, targetY),
+                        bounceKey(0.12f, targetY, 1.10f, 0.90f),
+                        bounceKey(0.48f, apexY, 0.96f, 1.04f),
+                        bounceKey(0.88f, targetY),
+                        bounceKey(0.90f, targetY, 1.06f, 0.94f),
+                        bounceKey(0.94f, targetY),
+                        bounceKey(1f, targetY),
+                    )
+                } else {
+                    listOf(
+                        bounceKey(0f, startY),
+                        bounceKey(0.38f, targetY),
+                        bounceKey(0.42f, targetY, 1.20f, 0.80f),
+                        bounceKey(0.65f, apexY, 0.96f, 1.04f),
+                        bounceKey(0.88f, targetY),
+                        bounceKey(0.92f, targetY, 1.08f, 0.92f),
+                        bounceKey(0.94f, targetY),
+                        bounceKey(1f, targetY),
+                    )
+                }
+                repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: replaced conflicting model keyframes with a vertical one-bounce arc; horizontal position held at ${bounceX}"
+                return subject.copy(
+                    x = bounceX,
+                    y = startY,
+                    motionName = "bounce",
+                    direction = "STATIONARY",
+                    easing = "EASE_IN_OUT",
+                    holdAtEnd = true,
+                    keyframes = repairedKeys,
+                )
+            }
         }
 
         // Vertical fall / bounce repair when static or missing keyframes.
@@ -1180,6 +1249,8 @@ object AnimationSceneCardScriptNormalizer {
             Regex("""\b(night|dark|midnight|black)\b""").containsMatchIn(lower) -> ColorRole.SHADOW
             Regex("""\b(sunset|orange|golden|yellow)\b""").containsMatchIn(lower) -> ColorRole.ACCENT
             Regex("""\b(white|blank|plain|cream)\b""").containsMatchIn(lower) -> ColorRole.HIGHLIGHT
+            Regex("""\b(light[\s-]?gr[ae]y)\b""").containsMatchIn(lower) -> ColorRole.METAL
+            Regex("""\b(dark[\s-]?gr[ae]y)\b""").containsMatchIn(lower) -> ColorRole.SHADOW
             Regex("""\b(blue|clear|day|bright)\b""").containsMatchIn(lower) -> ColorRole.SKY_BG
             Regex("""\b(grey|gray|overcast|cloudy)\b""").containsMatchIn(lower) -> ColorRole.STONE
             else -> matchFirstColor(text)

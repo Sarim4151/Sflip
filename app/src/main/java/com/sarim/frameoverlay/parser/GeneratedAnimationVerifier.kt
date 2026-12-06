@@ -155,11 +155,12 @@ object GeneratedAnimationVerifier {
             var firstCy: Float? = null
             var lastCy: Float? = null
             var maxTravel = 0f
+            val centersByFrame = arrayOfNulls<Pair<Float, Float>>(project.frames.size)
 
-            project.frames.forEach { frame ->
+            project.frames.forEachIndexed { frameIndex, frame ->
                 val layerStrokes = (frame.backgroundStrokes + frame.foregroundStrokes)
                     .filter { it.layerIndex == layerIdx }
-                if (layerStrokes.isEmpty()) return@forEach
+                if (layerStrokes.isEmpty()) return@forEachIndexed
                 val sig = layerStrokes.joinToString("|") { s ->
                     s.points.joinToString(",") { "${(it.x * 10_000f).toInt()}:${(it.y * 10_000f).toInt()}" }
                 }
@@ -168,6 +169,7 @@ object GeneratedAnimationVerifier {
                 if (pts.isNotEmpty()) {
                     val cx = (pts.minOf { it.x } + pts.maxOf { it.x }) * 0.5f
                     val cy = (pts.minOf { it.y } + pts.maxOf { it.y }) * 0.5f
+                    centersByFrame[frameIndex] = cx to cy
                     val startX = firstCx
                     val startY = firstCy
                     if (startX == null || startY == null) {
@@ -186,6 +188,49 @@ object GeneratedAnimationVerifier {
 
             if (subject.layerRole == AnimationDrawingLayerRole.SUBJECT) {
                 val subjectActions = plan.actions.filter { it.subjectId == subject.id }
+                val bounceActions = subjectActions.filter { act ->
+                    Regex("""\b(bounce|rebound)\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn("${act.actionName} ${act.motionIntent}")
+                }
+                if (bounceActions.isNotEmpty() && centersByFrame.count { it != null } >= 6) {
+                    val centers = centersByFrame.mapIndexedNotNull { index, center ->
+                        center?.let { index to it }
+                    }
+                    val xValues = centers.map { it.second.first }
+                    val yValues = centers.map { it.second.second }
+                    val horizontalSpan = (xValues.maxOrNull() ?: 0f) - (xValues.minOrNull() ?: 0f)
+                    val stableHorizontalAxis = horizontalSpan <= 0.02f
+                    fun localMinimum(index: Int): Boolean =
+                        yValues[index] <= yValues[index - 1] + 0.002f &&
+                            yValues[index] <= yValues[index + 1] + 0.002f
+                    fun localMaximum(index: Int): Boolean =
+                        yValues[index] >= yValues[index - 1] - 0.002f &&
+                            yValues[index] >= yValues[index + 1] - 0.002f
+                    val hasDropThenRebound = (1 until yValues.lastIndex - 1).any { impact ->
+                        localMaximum(impact) && (impact + 1 until yValues.lastIndex).any { apex ->
+                            localMinimum(apex) && (apex + 1 until yValues.size).any { landing ->
+                                yValues[landing] >= yValues[apex] + 0.03f
+                            }
+                        }
+                    }
+                    val hasGroundedRebound = (1 until yValues.lastIndex).any { apex ->
+                        localMinimum(apex) && (apex + 1 until yValues.size).any { landing ->
+                            yValues[landing] >= yValues[apex] + 0.03f
+                        }
+                    }
+                    val finalHold = project.frames.size >= 2 &&
+                        isLayerHeld(project, layerIdx, project.frames.lastIndex - 1, project.frames.lastIndex)
+                    record(
+                        "bounce_horizontal_stability_${subject.id}",
+                        stableHorizontalAxis,
+                        "Bounce subject '${subject.id}' horizontal center span=${"%.3f".format(horizontalSpan)}; expected <= 0.020 unless the script explicitly requests horizontal travel.",
+                    )
+                    record(
+                        "bounce_vertical_arc_${subject.id}",
+                        (hasDropThenRebound || hasGroundedRebound) && finalHold,
+                        "Bounce subject '${subject.id}' must rise/fall vertically and finish on a held resting pose (dropArc=$hasDropThenRebound, groundedArc=$hasGroundedRebound, finalHold=$finalHold).",
+                    )
+                }
                 val expectsTravel = subjectActions.any { act ->
                     val label = "${act.actionName} ${act.motionIntent}".lowercase()
                     val isTravel = Regex("""\b(slide|move|walk|run|drive|roll|fly|swim|fall|bounce|jump)\b""").containsMatchIn(label)

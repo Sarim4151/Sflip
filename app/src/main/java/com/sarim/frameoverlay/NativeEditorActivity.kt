@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -213,17 +214,26 @@ private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
                 )
             }
 
-            Box(Modifier.fillMaxSize()) {
-                EditorScreen(
-                    projectId = projectId,
-                    initialEditorState = initialState,
-                    onHomeClick = onExit,
-                    onBackClick = onExit,
-                )
-                NativeStudioAutomationPanel(
-                    editor = editor,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
+            BackHandler(onBack = onExit)
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onExit) { Text("Back to Sflip") }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    EditorScreen(
+                        projectId = projectId,
+                        initialEditorState = initialState,
+                        onHomeClick = onExit,
+                        onBackClick = onExit,
+                    )
+                    NativeStudioAutomationPanel(
+                        editor = editor,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
             }
         }
     }

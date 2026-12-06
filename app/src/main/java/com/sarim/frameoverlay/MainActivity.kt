@@ -618,34 +618,40 @@ private fun MainAppScreen() {
                                 localTaskJob = scope.launch {
                                     var diagnosticStage = "scene_card"
                                     try {
-                                        val selectedModelFile = localScriptModelFile
-                                        val semanticPlan = if (selectedModelFile == null) {
-                                            val stageSpec = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
-                                            val redBallPlan = RedBallBouncePlanFactory.createIfSupported(
-                                                script = sourceScript,
-                                                fps = fps,
-                                                stage = stageSpec,
-                                                defaultDurationSec = defaultDurationSec,
-                                            )
-                                            val builtInPlan = redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
-                                                script = sourceScript,
-                                                fps = fps,
-                                                stage = stageSpec,
-                                                defaultDurationSec = defaultDurationSec,
-                                            ) ?: error("Select a local .litertlm model for multi-scene or complex scripts. Without a model, only supported single-subject deterministic scripts are available.")
+                                        val stageSpec = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
+                                        val redBallPlan = RedBallBouncePlanFactory.createIfSupported(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = stageSpec,
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                        val deterministicPlan = redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = stageSpec,
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                        val semanticPlan = if (deterministicPlan != null) {
                                             diagnosticStage = "deterministic_scene_card"
                                             localScriptBrainStatus = if (redBallPlan != null) {
-                                                "Building the built-in red-ball test sample..."
+                                                "Building the deterministic red-ball animation (local model skipped)..."
                                             } else {
-                                                "Building deterministic scene card locally (no model loaded)..."
+                                                "Building this supported scene locally (local model skipped)..."
                                             }
                                             SflipDiagnostics.log(
                                                 "pipeline",
-                                                if (redBallPlan != null) "built_in_regression_sample_selected" else "deterministic_scene_card_no_model",
-                                                mapOf("totalFrames" to builtInPlan.totalFrames, "subjects" to builtInPlan.subjects.size),
+                                                "deterministic_route_selected",
+                                                mapOf(
+                                                    "route" to if (redBallPlan != null) "red_ball_bounce" else "scene_card",
+                                                    "modelSkipped" to (localScriptModelFile != null),
+                                                    "totalFrames" to deterministicPlan.totalFrames,
+                                                    "subjects" to deterministicPlan.subjects.size,
+                                                ),
                                             )
-                                            builtInPlan
+                                            deterministicPlan
                                         } else {
+                                            val selectedModelFile = localScriptModelFile
+                                                ?: error("This script needs the local .litertlm model because it is outside the supported deterministic scene library.")
                                             diagnosticStage = "model_load"
                                             localScriptBrainStatus = "Initializing the local model on the phone..."
                                             LocalScriptBrain.loadModel(context, selectedModelFile)
@@ -711,7 +717,19 @@ private fun MainAppScreen() {
                                                 "displacements" to verification.metrics.subjectDisplacements,
                                             ),
                                         )
-                                        SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size, "qaPassed" to verification.passed))
+                                        if (!verification.passed) {
+                                            diagnosticStage = "pre_import_quality_gate"
+                                            val failureSummary = verification.failures.joinToString("; ")
+                                            SflipDiagnostics.log(
+                                                "pipeline",
+                                                "verification_rejected",
+                                                mapOf("failureCount" to verification.failures.size, "failures" to verification.failures),
+                                            )
+                                            throw IllegalStateException(
+                                                "Animation quality check failed; studio import was stopped. $failureSummary"
+                                            )
+                                        }
+                                        SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size, "qaPassed" to true))
                                         FrameLoader.setProject(generated)
                                         activeProject = generated
 

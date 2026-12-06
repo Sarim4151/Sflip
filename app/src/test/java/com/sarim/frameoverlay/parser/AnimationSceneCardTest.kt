@@ -167,6 +167,79 @@ class AnimationSceneCardTest {
     }
 
     @Test
+    fun contradictoryModelDirectionIsRepairedToAStationaryVerticalBounce() {
+        val json = """
+            {
+              "schemaVersion": 1,
+              "title": "Red Ball Bounce",
+              "scenes": [{
+                "title": "Ball bounce",
+                "description": "A red ball bounces once on a grey floor.",
+                "durationSeconds": 2.0,
+                "background": {"skyColor": "SKY_BG", "groundColor": "STONE", "groundY": 0.78},
+                "subjects": [{
+                  "id": "ball",
+                  "name": "Red ball",
+                  "description": "A bright red round ball.",
+                  "shape": "BALL",
+                  "color": "RED",
+                  "x": 0.2,
+                  "y": 0.55,
+                  "width": 0.14,
+                  "height": 0.14,
+                  "motionName": "bounce",
+                  "motionIntent": "move",
+                  "direction": "LEFT_TO_RIGHT",
+                  "keyframes": [
+                    {"progress": 0.0, "x": 0.2, "y": 0.55},
+                    {"progress": 1.0, "x": 0.8, "y": 0.55}
+                  ]
+                }]
+              }]
+            }
+        """.trimIndent()
+        val card = AnimationSceneCardParser.decode(json)
+        val script = "A red ball sits on a flat grey floor, bounces once, rises into the air, falls back down, and settles. Keep the camera fixed."
+        val normalized = AnimationSceneCardScriptNormalizer.reconcile(card, script)
+        val ball = normalized.card.scenes.single().subjects.single()
+        assertTrue(normalized.repairs.any { it.contains("vertical one-bounce arc") })
+        assertEquals("STATIONARY", ball.direction)
+        assertEquals(0.2f, ball.keyframes.minOf { it.x }, 0.0001f)
+        assertEquals(0.2f, ball.keyframes.maxOf { it.x }, 0.0001f)
+        assertTrue(ball.keyframes.maxOf { it.y } - ball.keyframes.minOf { it.y } > 0.05f)
+
+        val plan = AnimationSceneCardPlanAssembler.assemble(normalized.card, 24, AnimationStage(1920, 1080))
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        val report = GeneratedAnimationVerifier.verify(plan, project)
+        assertTrue("Expected a valid vertical bounce: ${report.failures}", report.passed)
+    }
+
+    @Test
+    fun sameGreyBackgroundAndFloorAreSeparatedAndLightGreyIsPreserved() {
+        val card = AnimationSceneCardParser.decode(twoSceneCard)
+        val normalized = AnimationSceneCardScriptNormalizer.normalize(
+            card,
+            "A blue rectangular box slides from left to right across a darker grey floor against a light grey background."
+        )
+        val background = normalized.scenes.first().background
+        assertEquals(ColorRole.METAL, background.skyColor)
+        assertEquals(ColorRole.STONE, background.groundColor)
+        assertTrue(background.skyColor != background.groundColor)
+    }
+
+    @Test
+    fun genericGreyBackgroundAndGreyFloorAreNeverTheSameFill() {
+        val card = AnimationSceneCardParser.decode(twoSceneCard)
+        val normalized = AnimationSceneCardScriptNormalizer.normalize(
+            card,
+            "A blue rectangular box slides from left to right across a grey floor against a plain grey background."
+        )
+        val background = normalized.scenes.first().background
+        assertEquals(ColorRole.STONE, background.groundColor)
+        assertTrue(background.skyColor != background.groundColor)
+    }
+
+    @Test
     fun rejectsUnknownShapesInsteadOfSubstitutingPlaceholderGeometry() {
         val invalid = twoSceneCard.replace("\"RECTANGLE\"", "\"PERSON_SHAPE\"")
         val error = runCatching { AnimationSceneCardParser.decode(invalid) }.exceptionOrNull()

@@ -3,6 +3,7 @@ package com.sarim.frameoverlay.parser
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.SystemClock
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -53,6 +54,7 @@ object KinetiFrameProjectImporter {
         stage: StageDimensions = StageDimensions.LandscapeHd,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
+        val importStartedAt = SystemClock.elapsedRealtime()
         require(project.frames.isNotEmpty()) { "There are no frames to import." }
         require(project.frames.size <= MAX_IMPORT_FRAMES) {
             "This import contains ${project.frames.size} frames. Split it into smaller scene projects (maximum $MAX_IMPORT_FRAMES frames per import)."
@@ -93,6 +95,7 @@ object KinetiFrameProjectImporter {
             val lastBitmapByLayer = HashMap<String, Bitmap>()
             var renderedCelCount = 0
             var reusedStaticCelCount = 0
+            val celQueueStartedAt = SystemClock.elapsedRealtime()
             try {
                 project.frames.forEachIndexed { frameIndex, frame ->
                     if (!hasExplicitLayers) {
@@ -144,7 +147,19 @@ object KinetiFrameProjectImporter {
                 lastBitmapByLayer.clear()
                 lastContentByLayer.clear()
             }
+            val celQueueElapsedMs = SystemClock.elapsedRealtime() - celQueueStartedAt
+            val cachePersistStartedAt = SystemClock.elapsedRealtime()
             frameCache.persistAllToDisk(layerIds, project.frames.size)
+            val cachePersistElapsedMs = SystemClock.elapsedRealtime() - cachePersistStartedAt
+            SflipDiagnostics.log(
+                "importer",
+                "frame_cache_persisted",
+                mapOf(
+                    "celQueueMs" to celQueueElapsedMs,
+                    "cachePersistMs" to cachePersistElapsedMs,
+                    "totalElapsedMs" to (SystemClock.elapsedRealtime() - importStartedAt),
+                ),
+            )
             SflipDiagnostics.log(
                 "importer",
                 "cels_rasterized",
@@ -178,10 +193,16 @@ object KinetiFrameProjectImporter {
                 time = System.currentTimeMillis(),
                 frames = frameCache,
             )
-            when (saved) {
+            val savedProjectId = when (saved) {
                 is StoreResult.Value -> manifest.projectId
                 is StoreResult.Failure -> throw IllegalStateException(saved.message, saved.cause)
             }
+            SflipDiagnostics.log(
+                "importer",
+                "project_saved",
+                mapOf("projectSaveElapsedMs" to (SystemClock.elapsedRealtime() - cachePersistStartedAt - cachePersistElapsedMs), "totalElapsedMs" to (SystemClock.elapsedRealtime() - importStartedAt)),
+            )
+            savedProjectId
         } catch (error: Throwable) {
             // Roll back only this newly-created incomplete project; never touch another project.
             container.projectCatalog.delete(manifest.projectId)

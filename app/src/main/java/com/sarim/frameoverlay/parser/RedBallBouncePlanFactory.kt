@@ -223,7 +223,7 @@ object RedBallBouncePlanFactory {
         val hasBounce = Regex("""\b(bounce|bounces|bouncing|rebound|rebounds)\b""").containsMatchIn(text)
         val hasOneBounce = Regex("""\bonce\b|\bone\s+bounce\b|\bexactly\s+one\s+(?:bounce|rebound)\b""").containsMatchIn(text)
         val hasGround = Regex("""\b(floor|ground)\b""").containsMatchIn(text)
-        val hasRest = Regex("""\b(rest|rests|resting|settle|settles|settling|motionless)\b""").containsMatchIn(text)
+        val hasRest = Regex("""\b(rest|rests|resting|settle|settles|settling|motionless|stationary)\b|\b(stays?|remains?)\s+still\b""").containsMatchIn(text)
         val excludesMultipleBounces = Regex("""\b(twice|two\s+bounces|2\s+bounces|multiple\s+bounces)\b""").containsMatchIn(text)
         // This constructor owns exactly one ball and a flat floor. Reject common extra subject
         // nouns and explicit second-object wording instead of silently omitting scene elements.

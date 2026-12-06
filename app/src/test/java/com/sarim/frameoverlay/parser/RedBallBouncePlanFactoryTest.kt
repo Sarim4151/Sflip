@@ -103,6 +103,37 @@ class RedBallBouncePlanFactoryTest {
     }
 
     @Test
+    fun generatedBouncePassesActualAxisAndArcVerification() {
+        val plan = requireNotNull(RedBallBouncePlanFactory.createIfSupported(script, 24, AnimationStage(1920, 1080), 2f))
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        val report = GeneratedAnimationVerifier.verify(plan, project)
+        assertTrue("Expected the deterministic bounce to pass: ${report.failures}", report.passed)
+        assertTrue(report.checks.any { it.name == "bounce_horizontal_stability_red_ball" && it.passed })
+        assertTrue(report.checks.any { it.name == "bounce_vertical_arc_red_ball" && it.passed })
+    }
+
+    @Test
+    fun verifierRejectsHorizontalTravelOnAnActionNamedBounce() {
+        val plan = requireNotNull(RedBallBouncePlanFactory.createIfSupported(script, 24, AnimationStage(1920, 1080), 2f))
+        val action = plan.actions.single()
+        val driftingAction = action.copy(
+            keyPoses = action.keyPoses.mapIndexed { index, keyPose ->
+                val root = keyPose.jointTransforms.getValue("root")
+                keyPose.copy(
+                    jointTransforms = keyPose.jointTransforms + (
+                        "root" to root.copy(x = index.toFloat() / (plan.totalFrames - 1) * 0.6f)
+                    )
+                )
+            }
+        )
+        val invalidPlan = plan.copy(actions = listOf(driftingAction))
+        val project = NativeScriptDrawingCompiler.compile(invalidPlan)
+        val report = GeneratedAnimationVerifier.verify(invalidPlan, project)
+        assertTrue("Horizontal bounce should fail verification.", !report.passed)
+        assertTrue(report.failures.any { it.startsWith("bounce_horizontal_stability_red_ball:") })
+    }
+
+    @Test
     fun compiledBallAndFloorRenderAsExpectedColorsOnSeparateTransparentCels() {
         val plan = requireNotNull(
             RedBallBouncePlanFactory.createIfSupported(script, 24, AnimationStage(1920, 1080), 2f)
