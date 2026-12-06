@@ -31,6 +31,49 @@ class SemanticScriptPlanRenderingTest {
     }
 
     @Test
+    fun multipleSubjectsIncludingStaticPropsAreDrawnIndependently() {
+        val base = samplePlan()
+        val cat = AnimationSubjectPlan(
+            id = "subject_cat",
+            name = "Pip",
+            kind = "animal",
+            species = "cat",
+            visualIdentity = "A small striped cat with pointed ears and a long tail.",
+            animationMethod = AnimationMethod.FRAME_BY_FRAME,
+            continuityLocks = listOf("striped coat", "pointed ears"),
+            sceneIds = listOf("scene_forest"),
+        )
+        val flower = AnimationSubjectPlan(
+            id = "subject_flower",
+            name = "Blue Flower",
+            kind = "prop",
+            visualIdentity = "A small blue flower growing beside the path.",
+            animationMethod = AnimationMethod.FRAME_BY_FRAME,
+            sceneIds = listOf("scene_forest"),
+        )
+        val catAction = AnimationActionPlan(
+            id = "action_cat_walk",
+            sceneId = "scene_forest",
+            subjectId = "subject_cat",
+            startFrame = 0,
+            endFrameExclusive = 12,
+            actionName = "walk",
+            motionIntent = "walks beside the boy from left to right",
+            method = AnimationMethod.FRAME_BY_FRAME,
+        )
+        val singleFrame = ScriptSceneGenerator.generateFromProductionPlan(base).frames.first()
+        val multiFrame = ScriptSceneGenerator.generateFromProductionPlan(
+            base.copy(
+                subjects = base.subjects + cat + flower,
+                actions = base.actions + catAction,
+            ),
+        ).frames.first()
+
+        assertTrue(multiFrame.foregroundStrokes.size > singleFrame.foregroundStrokes.size)
+        assertTrue(multiFrame.foregroundFills.size > singleFrame.foregroundFills.size)
+    }
+
+    @Test
     fun semanticActionChangesCharacterDrawingAcrossFrames() {
         val project = ScriptSceneGenerator.generateFromProductionPlan(samplePlan())
         val first = project.frames.first().foregroundStrokes.flatMap { it.points }.map { it.x to it.y }
@@ -68,6 +111,7 @@ class SemanticScriptPlanRenderingTest {
                 visualIdentity = "A young boy with a yellow raincoat and dark curly hair.",
                 animationMethod = AnimationMethod.FRAME_BY_FRAME,
                 continuityLocks = listOf("yellow raincoat", "dark curly hair"),
+                sceneIds = listOf("scene_forest"),
             ),
         ),
         actions = listOf(
