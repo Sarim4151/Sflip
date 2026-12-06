@@ -53,6 +53,22 @@ jobs:
           SFLIP_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.SFLIP_DEBUG_KEYSTORE_PASSWORD }}
           SFLIP_DEBUG_KEY_PASSWORD: ${{ secrets.SFLIP_DEBUG_KEYSTORE_PASSWORD }}
         run: gradle verify :app:assembleDebug --stacktrace --no-daemon
+      - name: Verify APK signature matches persistent Sflip key
+        env:
+          SFLIP_DEBUG_KEYSTORE_PATH: ${{ runner.temp }}/sflip-debug.keystore
+          SFLIP_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.SFLIP_DEBUG_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          : "${APKSIGNER:?Android build-tools apksigner was not found}"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/sflip-apk-signature.txt"
+          APK_CERT_SHA256="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print $2; exit }' "$RUNNER_TEMP/sflip-apk-signature.txt" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          KEYSTORE_CERT_SHA256="$(keytool -exportcert -keystore "$SFLIP_DEBUG_KEYSTORE_PATH" -storepass "$SFLIP_DEBUG_KEYSTORE_PASSWORD" -alias sflip-debug | sha256sum | awk '{ print $1 }')"
+          : "${APK_CERT_SHA256:?APK signer certificate fingerprint was not reported}"
+          test "$APK_CERT_SHA256" = "$KEYSTORE_CERT_SHA256"
+          echo "APK signing certificate matches the persistent Sflip debug key."
       - name: Upload Sflip Debug APK
         if: success()
         uses: actions/upload-artifact@v4
