@@ -115,7 +115,7 @@ object SflipDiagnostics {
         output.bufferedWriter(Charsets.UTF_8).use { writer ->
             writer.appendLine("Sflip diagnostic export")
             writer.appendLine("Created: ${Instant.now()}")
-            writer.appendLine("Privacy: script text and API credentials are not intentionally logged; model output is included for debugging.")
+            writer.appendLine("Privacy: script text is not logged directly, but model output may echo parts of it. API credential-like fields are redacted. Review this export before sharing.")
             writer.appendLine()
             if (previous.isFile) {
                 writer.appendLine("===== Previous log segment =====")
