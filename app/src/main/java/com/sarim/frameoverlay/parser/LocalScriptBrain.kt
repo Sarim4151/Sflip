@@ -13,6 +13,7 @@ import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import java.io.File
 import java.util.concurrent.Executors
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
@@ -33,14 +34,18 @@ object LocalScriptBrain {
     private var conversation: Conversation? = null
     private var loadedPath: String? = null
 
+    fun validateModelFile(modelFile: File) {
+        require(modelFile.isFile && modelFile.extension.equals("litertlm", true)) {
+            "Choose a valid .litertlm model file."
+        }
+        require(modelFile.length() >= MIN_MODEL_BYTES) {
+            "The selected model file is unexpectedly small or incomplete."
+        }
+    }
+
     suspend fun loadModel(context: Context, modelFile: File): String = withContext(dispatcher) {
         mutex.withLock {
-            require(modelFile.isFile && modelFile.extension.equals("litertlm", true)) {
-                "Choose a valid .litertlm model file."
-            }
-            require(modelFile.length() >= MIN_MODEL_BYTES) {
-                "The selected model file is unexpectedly small or incomplete."
-            }
+            validateModelFile(modelFile)
             val path = modelFile.canonicalPath
             if (loadedPath == path && engine != null && conversation != null) {
                 return@withLock "On-device script brain is ready."
@@ -100,16 +105,29 @@ object LocalScriptBrain {
         }
     }
 
-    suspend fun release() = withContext(dispatcher) {
+    suspend fun release() = withContext(NonCancellable + dispatcher) {
         mutex.withLock { releaseLocked() }
     }
 
     private fun releaseLocked() {
-        conversation?.close()
+        val activeConversation = conversation
+        val activeEngine = engine
         conversation = null
-        engine?.close()
         engine = null
         loadedPath = null
+
+        var closeFailure: Throwable? = null
+        try {
+            activeConversation?.close()
+        } catch (error: Throwable) {
+            closeFailure = error
+        }
+        try {
+            activeEngine?.close()
+        } catch (error: Throwable) {
+            if (closeFailure == null) closeFailure = error else closeFailure.addSuppressed(error)
+        }
+        closeFailure?.let { throw it }
     }
 
     private fun validateModelPlan(

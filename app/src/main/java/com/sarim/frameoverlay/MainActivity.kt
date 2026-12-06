@@ -3,6 +3,7 @@ package com.sarim.frameoverlay
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -185,32 +186,53 @@ private fun MainAppScreen() {
         if (uri != null) {
             scope.launch {
                 isLoadingLocalModel = true
-                localScriptBrainStatus = "Copying and loading local model..."
+                localScriptBrainStatus = "Copying local model file..."
                 val result = runCatching {
-                    val modelFile = withContext(Dispatchers.IO) {
+                    withContext(Dispatchers.IO) {
+                        val displayName = context.contentResolver.query(
+                            uri,
+                            arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null,
+                            null,
+                            null,
+                        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        require(displayName?.endsWith(".litertlm", ignoreCase = true) == true) {
+                            "Choose a LiteRT-LM model file with the .litertlm extension."
+                        }
                         val directory = File(context.filesDir, "models").apply { mkdirs() }
                         val temporary = File(directory, "script-brain.tmp")
+                        val destination = File(directory, "script-brain.litertlm")
+                        val backup = File(directory, "script-brain.previous")
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             temporary.outputStream().use { output -> input.copyTo(output) }
                         } ?: error("Could not read the selected model file.")
-                        require(temporary.length() >= 10L * 1024L * 1024L) {
-                            "The selected model file is too small or incomplete."
+
+                        if (!destination.exists() && backup.exists()) backup.renameTo(destination)
+                        if (backup.exists()) backup.delete()
+                        val hadPrevious = destination.exists()
+                        if (hadPrevious) check(destination.renameTo(backup)) {
+                            "Could not safely preserve the previous local model."
                         }
-                        val destination = File(directory, "script-brain.litertlm")
-                        if (destination.exists()) destination.delete()
-                        check(temporary.renameTo(destination)) {
-                            "Could not move the model into Sflip's private model folder."
+                        if (!temporary.renameTo(destination)) {
+                            if (hadPrevious) backup.renameTo(destination)
+                            error("Could not move the model into Sflip's private model folder.")
                         }
+                        try {
+                            LocalScriptBrain.validateModelFile(destination)
+                        } catch (error: Throwable) {
+                            destination.delete()
+                            if (hadPrevious) backup.renameTo(destination)
+                            throw error
+                        }
+                        if (backup.exists()) backup.delete()
                         destination
                     }
-                    LocalScriptBrain.loadModel(context, modelFile)
-                    modelFile
                 }
                 isLoadingLocalModel = false
                 result.onSuccess { modelFile ->
                     localScriptModelFile = modelFile
-                    localScriptBrainStatus = "On-device text model ready. Script interpretation stays on this phone."
-                    Toast.makeText(context, "Local script brain ready.", Toast.LENGTH_LONG).show()
+                    localScriptBrainStatus = "Local text model selected. It loads only while interpreting a script."
+                    Toast.makeText(context, "Local script model selected. It will load when you draw.", Toast.LENGTH_LONG).show()
                 }.onFailure { error ->
                     localScriptBrainStatus = error.message ?: "Could not load the local script model."
                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
@@ -516,13 +538,18 @@ private fun MainAppScreen() {
                                 scope.launch {
                                     val result = runCatching {
                                         val modelFile = localScriptModelFile ?: error("Choose a local .litertlm text model first.")
-                                        LocalScriptBrain.loadModel(context, modelFile)
-                                        val semanticPlan = LocalScriptBrain.interpret(
-                                            script = sourceScript,
-                                            fps = fps,
-                                            stage = selectedStage,
-                                            defaultDurationSec = defaultDurationSec,
-                                        )
+                                        val semanticPlan = try {
+                                            LocalScriptBrain.loadModel(context, modelFile)
+                                            LocalScriptBrain.interpret(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                stage = selectedStage,
+                                                defaultDurationSec = defaultDurationSec,
+                                            )
+                                        } finally {
+                                            // Free the LLM before frame generation and native editor import.
+                                            LocalScriptBrain.release()
+                                        }
                                         FrameLoader.setProductionPlan(semanticPlan)
                                         activeProductionPlan = semanticPlan
                                         val generated = withContext(Dispatchers.Default) {
