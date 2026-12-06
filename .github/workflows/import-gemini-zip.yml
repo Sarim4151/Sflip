@@ -1,13 +1,11 @@
 name: Import Gemini Sflip ZIP
 
 on:
-  workflow_dispatch:
-    inputs:
-      archive_path:
-        description: "Upload the Gemini ZIP to this exact path first"
-        required: true
-        type: string
-        default: "incoming/Sflip-feature-in-app-diagnostics-v2-fixed.zip"
+  push:
+    branches:
+      - feature/in-app-diagnostics
+    paths:
+      - "incoming/Sflip-feature-in-app-diagnostics-v2-fixed.zip"
 
 permissions:
   contents: write
