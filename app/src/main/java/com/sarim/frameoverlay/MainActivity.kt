@@ -560,6 +560,11 @@ private fun MainAppScreen() {
                             label = { Text("Write the complete animation script") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
+                        Text(
+                            "For reliable drawing, describe each scene in order. Name every subject and its visible shape, colour, size and starting position; describe the setting and ground; then list the action beats in order, including contact, squash/stretch, rebound, follow-through and final resting pose. State the duration or frame count and camera movement. Avoid vague phrases and unclear pronouns. Example: A small round red rubber ball starts high above a flat grey floor, falls straight down, visibly squashes on contact, rebounds once to a lower height, then settles motionless on the floor. Fixed camera, one continuous 2-second scene.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("FPS:")
