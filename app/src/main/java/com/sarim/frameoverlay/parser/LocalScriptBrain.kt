@@ -66,6 +66,7 @@ internal suspend fun collectLocalScriptResponse(
     val failure = AtomicReference<Throwable?>(null)
 
     try {
+        SflipDiagnostics.log("inference", "started", mapOf("promptChars" to prompt.length, "timeoutMs" to timeoutMs, "maxResponseChars" to maxResponseChars))
         session.send(prompt, object : LocalScriptInferenceCallback {
             override fun onChunk(text: String) {
                 val accepted = synchronized(response) {
@@ -81,21 +82,25 @@ internal suspend fun collectLocalScriptResponse(
                         null,
                         IllegalStateException("The local model produced an oversized response. Shorten the script and try again."),
                     )
+                    SflipDiagnostics.log("inference", "response_limit_exceeded", mapOf("maxResponseChars" to maxResponseChars))
                     runCatching { session.cancel() }
                 }
             }
 
             override fun onComplete() {
+                SflipDiagnostics.log("inference", "callback_completed", mapOf("responseChars" to synchronized(response) { response.length }))
                 terminal.complete(Unit)
             }
 
             override fun onFailure(error: Throwable) {
+                SflipDiagnostics.log("inference", "callback_failed", error = error)
                 failure.compareAndSet(null, error)
                 terminal.complete(Unit)
             }
         })
         withTimeout(timeoutMs) { terminal.await() }
     } catch (timeout: TimeoutCancellationException) {
+        SflipDiagnostics.log("inference", "timed_out", mapOf("timeoutMs" to timeoutMs), timeout)
         withContext(NonCancellable) {
             runCatching { session.cancel() }
             withTimeoutOrNull(cancelSettleMs) { terminal.await() }
@@ -105,6 +110,7 @@ internal suspend fun collectLocalScriptResponse(
             timeout,
         )
     } catch (cancelled: CancellationException) {
+        SflipDiagnostics.log("inference", "cancelled", mapOf("responseChars" to synchronized(response) { response.length }))
         withContext(NonCancellable) {
             runCatching { session.cancel() }
             withTimeoutOrNull(cancelSettleMs) { terminal.await() }
@@ -113,7 +119,9 @@ internal suspend fun collectLocalScriptResponse(
     }
 
     failure.get()?.let { throw it }
-    return synchronized(response) { response.toString() }
+    val completed = synchronized(response) { response.toString() }
+    SflipDiagnostics.log("inference", "completed", mapOf("responseChars" to completed.length))
+    return completed
 }
 
 private class LiteRtConversationSession(
