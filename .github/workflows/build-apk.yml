@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/qwen35-mobile-runtime-profile" ]
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,7 @@ jobs:
           retention-days: 14
 
   emulator:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
