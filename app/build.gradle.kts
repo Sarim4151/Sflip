@@ -27,6 +27,15 @@ android {
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric fetches Android SDK jars at test time, outside Gradle's dependency cache.
+            // Google's Maven Central mirror avoids shared-egress HTTP 429s without skipping tests.
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central-eu.storage-download.googleapis.com/maven2/",
+            )
+            it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+        }
     }
     packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES") }
 }

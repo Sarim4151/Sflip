@@ -1,6 +1,7 @@
 package com.sarim.frameoverlay.parser
 
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -9,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LocalScriptInferenceLifecycleTest {
     private class FakeSession(
         private val onSend: (LocalScriptInferenceCallback) -> Unit,
