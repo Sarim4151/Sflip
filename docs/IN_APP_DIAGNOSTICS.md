@@ -15,6 +15,6 @@ Script text is not logged directly, and credential-like fields are redacted. The
 
 ## Exporting a report
 
-Open **Create an animation → On-device script understanding → Export Diagnostic Log**. Choose a destination in Android's document picker. The report contains the current and previous log segments; each segment is bounded to approximately 2 MiB. Logs remain on the device unless the user exports them.
+Open **Create an animation → On-device script understanding → Export Diagnostic Log**. Choose a destination in Android's document picker. The report contains the current and previous log segments; each segment is bounded to approximately 2 MiB. Logs remain on the device unless the user exports them. Inspect the report for echoed script content before sharing it.
 
 When reporting a failed animation attempt, export the log immediately after the failure and attach the resulting text file. Include the exact script and selected FPS/stage in the message if comfortable; the log records script length and settings but not the script itself.
