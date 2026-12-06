@@ -157,7 +157,8 @@ class NativeStudioStrokeDispatcher(
                         awaitEditorIdle()
                         restoreBrush(originalTool, originalBrush)
                         restoreSelection(originalFrame, originalLayerId)
-                        withTimeout(operationTimeoutMillis) { editor.prepareProjectSave() }
+                        // Durability belongs to the editor's normal save lifecycle. Avoid
+                        // serializing every frame after each small automation batch.
                     }
                 } catch (cleanupFailure: Throwable) {
                     if (primaryFailure != null) {

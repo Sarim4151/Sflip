@@ -1,0 +1,193 @@
+package com.sarim.frameoverlay.pipeline
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.lifecycle.ViewModelStore
+import com.donnclab.kinetiframe.KinetiFrameApplication
+import com.donnclab.kinetiframe.core.document.Layer
+import com.donnclab.kinetiframe.core.document.ProjectDocument
+import com.donnclab.kinetiframe.core.document.StageDimensions
+import com.donnclab.kinetiframe.core.document.TouchPoint
+import com.donnclab.kinetiframe.presentation.studio.StudioViewModel
+import com.donnclab.kinetiframe.studio.AnimationState
+import com.donnclab.kinetiframe.studio.LayerState
+import com.donnclab.kinetiframe.studio.StudioDirectories
+import com.donnclab.kinetiframe.studio.StudioIntent
+import com.donnclab.kinetiframe.studio.StudioState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = KinetiFrameApplication::class, manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NativeStudioStrokeDispatcherTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun boundedBatchRejectsDuplicateIdsAndExcessiveTotalSamples() {
+        val duplicate = listOf(command("same", 0), command("same", 0))
+        assertThrows(IllegalArgumentException::class.java) {
+            NativeStudioStrokeBatch("duplicate-ids", duplicate)
+        }
+
+        val densePoints = List(NativeStudioStrokeCommand.MAX_POINTS_PER_STROKE) { index ->
+            TouchPoint(8f, 8f, timestamp = index.toLong())
+        }
+        val tooManySamples = (0 until 9).map { index ->
+            command("dense-$index", 0, densePoints)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            NativeStudioStrokeBatch("oversized", tooManySamples)
+        }
+    }
+
+    @Test
+    fun nativeStrokeUsesEditorHistoryAndPreservesLinkedCelsThroughUndoRedoAndReopen() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val directory = temporary.newFolder("native-stroke-session")
+        val editorStore = ViewModelStore()
+        val reopenedStore = ViewModelStore()
+        try {
+            val ink = Layer(id = "ink", name = "Ink")
+            val layers = listOf(ink)
+            val frames = mapOf(0 to layers, 1 to layers)
+            val initialState = StudioState(
+                project = ProjectDocument(
+                    id = "native-stroke-test",
+                    stage = StageDimensions(64, 64),
+                    layers = layers,
+                ),
+                animation = AnimationState(totalFrames = 2),
+                layers = LayerState(
+                    layers = layers,
+                    frameLayers = frames,
+                    activeLayerIndex = 0,
+                ),
+            )
+            val editor = StudioViewModel(
+                directories = StudioDirectories(directory),
+                engineDispatcher = dispatcher,
+                shouldInitialize = false,
+                initialEditorState = initialState,
+            )
+            editorStore.put("editor", editor)
+
+            val first = NativeStudioStrokeDispatcher(editor).execute(
+                NativeStudioStrokeBatch(
+                    "first-frame",
+                    listOf(command("frame-zero-ink", 0, listOf(
+                        TouchPoint(8f, 18f, timestamp = 1L),
+                        TouchPoint(30f, 18f, timestamp = 2L),
+                    ))),
+                ),
+            )
+            assertEquals(1, first.changedCommandCount)
+            assertTrue(first.receipts.single().pixelWriteDelta > 0L)
+            assertTrue(first.receipts.single().pixelsChanged)
+
+            editor.handleIntent(StudioIntent.Frame.HoldDrawing(first = 0, last = 1, source = 0))
+            val held = editor.prepareProjectSave()
+            val linked = editor.cacheManager.exposures().getValue("ink")
+            assertEquals(linked.getValue(0), linked.getValue(1))
+
+            editor.handleIntent(StudioIntent.Playback.SetCurrentFrame(1))
+            editor.prepareProjectSave()
+            val second = NativeStudioStrokeDispatcher(editor).execute(
+                NativeStudioStrokeBatch(
+                    "second-frame",
+                    listOf(command("frame-one-new-ink", 1, listOf(
+                        TouchPoint(8f, 42f, timestamp = 3L),
+                        TouchPoint(48f, 42f, timestamp = 4L),
+                    ))),
+                ),
+            )
+            assertTrue(second.receipts.single().pixelsChanged)
+
+            val frameZero = editor.cacheManager.getFrame("ink", 0)
+            val frameOneAfterDraw = editor.cacheManager.getFrame("ink", 1)
+            assertNotNull(frameZero)
+            assertNotNull(frameOneAfterDraw)
+            val frameZeroSnapshot = frameZero!!.copy(Bitmap.Config.ARGB_8888, false)
+            assertFalse(frameZeroSnapshot.sameAs(frameOneAfterDraw))
+
+            editor.handleIntent(StudioIntent.Draw.Undo)
+            editor.hasUnsavedChanges()
+            val frameOneAfterUndo = editor.cacheManager.getFrame("ink", 1)
+            assertNotNull(frameOneAfterUndo)
+            assertTrue(frameZeroSnapshot.sameAs(frameOneAfterUndo))
+
+            editor.handleIntent(StudioIntent.Draw.Redo)
+            editor.hasUnsavedChanges()
+            val frameOneAfterRedo = editor.cacheManager.getFrame("ink", 1)
+            assertNotNull(frameOneAfterRedo)
+            assertFalse(frameZeroSnapshot.sameAs(frameOneAfterRedo))
+
+            val saved = editor.prepareProjectSave()
+            val reopenedLayers = saved.frameLayers[0] ?: saved.project.layers
+            val reopenedState = StudioState(
+                project = saved.project,
+                animation = AnimationState(totalFrames = saved.totalFrames),
+                layers = LayerState(
+                    layers = reopenedLayers,
+                    frameLayers = saved.frameLayers,
+                    linkedCels = saved.linkedCels,
+                    activeLayerIndex = saved.activeLayerIndex,
+                ),
+            )
+            val reopened = StudioViewModel(
+                directories = StudioDirectories(directory),
+                engineDispatcher = dispatcher,
+                initialEditorState = reopenedState,
+            )
+            reopenedStore.put("reopened", reopened)
+            reopened.prepareProjectSave()
+            val reopenedFrameZero = reopened.cacheManager.getFrame("ink", 0)
+            val reopenedFrameOne = reopened.cacheManager.getFrame("ink", 1)
+            assertNotNull(reopenedFrameZero)
+            assertNotNull(reopenedFrameOne)
+            assertTrue(frameZeroSnapshot.sameAs(reopenedFrameZero))
+            assertFalse(reopenedFrameZero!!.sameAs(reopenedFrameOne))
+
+            frameZeroSnapshot.recycle()
+            assertEquals(2, held.totalFrames)
+        } finally {
+            editorStore.clear()
+            reopenedStore.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun command(
+        id: String,
+        frame: Int,
+        points: List<TouchPoint> = listOf(
+            TouchPoint(8f, 8f, timestamp = 1L),
+            TouchPoint(24f, 8f, timestamp = 2L),
+        ),
+    ) = NativeStudioStrokeCommand(
+        commandId = id,
+        frameIndex = frame,
+        layerId = "ink",
+        points = points,
+        color = Color.RED,
+        sizePx = 6f,
+    )
+}

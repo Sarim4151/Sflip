@@ -39,6 +39,8 @@ dependencies {
     // Sflip's native automation adapter dispatches through the exact ViewModel/session
     // that EditorScreen owns; do not create a parallel renderer or detached frame cache.
     implementation(project(":presentation"))
+    // NativeEditorActivity hosts KinetiFrame's actual theme directly.
+    implementation(project(":designsystem"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

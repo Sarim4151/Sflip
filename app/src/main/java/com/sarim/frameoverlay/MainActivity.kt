@@ -297,7 +297,7 @@ private fun MainAppScreen() {
                     Tab(selected = selectedTab == 1, enabled = canNavigateAway, onClick = { selectedTab = 1 }, text = { Text("Asset Bank", maxLines = 1, softWrap = false) })
                     Tab(selected = selectedTab == 2, enabled = canNavigateAway, onClick = { selectedTab = 2 }, text = { Text("Audio", maxLines = 1, softWrap = false) })
                     Tab(selected = false, enabled = canNavigateAway, onClick = {
-                        context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
+                        context.startActivity(Intent(context, com.donnclab.kinetiframe.MainActivity::class.java))
                     }, text = { Text("Animation Studio", maxLines = 1, softWrap = false) })
                 }
             }
@@ -676,7 +676,7 @@ private fun MainAppScreen() {
                                             Toast.LENGTH_LONG
                                         ).show()
                                         context.startActivity(
-                                            android.content.Intent(context, com.donnclab.kinetiframe.MainActivity::class.java)
+                                            NativeEditorActivity.createIntent(context, importedProjectId)
                                         )
                                     }.onFailure { error ->
                                         Toast.makeText(

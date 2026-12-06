@@ -102,20 +102,28 @@ This roadmap incorporates useful workflow ideas from Krita, Pencil2D, OpenToonz 
 
 ## Current engineering checkpoint
 
-Last known verified source checkpoint from the active project handoff: commit `9d6bca00beb84ff436c05ca72e9dafdd88d6073e` (2026-12-06). The last fully inspected CI run recorded in the handoff is Actions #333 / `47561884157`: successful; 302 XML reports, 1,211 tests, zero failures/errors/skips; test-report and debug-APK archives passed integrity checks. This is CI evidence, not physical-device or visual-artwork acceptance.
+**Live source baseline before this combined integration update:** `316bd3f0f03096333ab16cd1c318aa10e3883a6a` on `main`.
 
-Existing foundations include `RasterBrushCommandExecutor`, `RasterDabBrushEngine`, `NativeRasterPadDialog`, pose landmark guides and automatic frame scheduling. The key unresolved integration issue is that direct app writes to `FrameCacheManager` bypass `DrawingManager` history and lifecycle. The next engineering increment must establish the same-session editor integration seam before broadening automation.
+- The Sflip-owned `NativeEditorActivity` and direct imported-project launch path have been added in commits `f34e29f`, `38e0ef1` and `316bd3f`. This is source-level integration only; same-session runtime behavior and device behavior are not yet verified.
+- Native stroke dispatch is implemented through the visible editor's keyed `StudioViewModel` and `StudioIntent.Draw.BakeStroke`. It does not write directly to the live `FrameCacheManager`.
+- Actions #337 passed earlier: 302 XML reports, 1,211 tests, zero failures/errors/skips; test and APK archives passed integrity checks.
+- Actions #340 exposed compile errors in the editor-host wiring: the import-success callback used the wrong launch expression, and Sflip lacked a direct `:designsystem` dependency for `KinetiFrameTheme`. The run produced 274 XML reports with 1,080 tests and no reported test failures/errors/skips, but the app build failed before APK creation. The corrections are included in this combined integration update; the next CI run must verify them.
+- This update removes the full-project `prepareProjectSave()` from each automation batch. Batches now wait for native drawing operations to settle and restore tool/frame/layer selection; durable persistence remains with the editor's normal save lifecycle.
+- New Robolectric integration coverage exercises bounded batch validation, native stroke dispatch, linked-cel copy-on-write, undo/redo and save/reopen. These assertions remain pending the next CI result.
+- No physical CMF Phone 1 validation or visual acceptance of intended character artwork has been performed.
+
+The editor-host and stroke-dispatch seam is therefore **implemented but not yet accepted**. Do not mark Phase 1 complete based on source code or CI alone.
 
 ## Immediate next steps
 
-1. Re-check live `main` and latest Actions state before source edits.
-2. Inspect the pinned KinetiFrame module graph and public editor-host APIs.
-3. Prototype the smallest Sflip-owned editor host that opens the exact imported project and shares the visible editor's keyed ViewModel/session.
-4. Add a bounded native stroke-batch controller through the editor's normal draw intent path.
-5. Add tests for pixel mutation, frame/layer targeting, undo/redo, linked-cel behavior, cancellation and save/reopen.
-6. Once that seam is proven, improve brush presets and timeline/onion-skin/exposure UX in small independently tested increments.
-7. After every source commit, wait for all GitHub Actions jobs and inspect logs, complete XML reports and artifacts before the next source commit.
+1. Inspect the next Actions run in full, including every step/log, all XML reports and archive integrity. Fix any compile or test regression before adding more source changes.
+2. Confirm the new integration test proves actual pixel mutation on the target frame/layer, linked-cel copy-on-write, undo/redo and persisted reopen.
+3. Validate the Sflip-owned host on the user's CMF Phone 1 through the user's own phone workflow; capture fresh evidence for project opening and the separate-layer native stroke test.
+4. Connect pose/anatomy planning to structured stroke plans that create genuinely new editable raster drawings across multiple frames. Major silhouette or anatomy changes require newly authored strokes, not transforms or holds.
+5. Add compact brush preset/dynamics controls and frame/exposure/onion-skin workflows only after the native host and drawing lifecycle are stable.
+6. After every source commit, wait for GitHub Actions to finish and inspect all jobs, logs, XML reports and artifacts before the next source commit.
 
 ## Change log
 
+- **2026-12-06:** Added the Sflip-owned editor host and direct imported-project launch route; added the native stroke dispatcher through the shared editor ViewModel. The combined follow-up removes per-batch full-project save preparation, fixes host compile wiring, and adds tests for native stroke/history/linked-cel/save-reopen behavior. Verification is pending the next Actions run.
 - **2026-12-06:** Established this native-only roadmap; incorporated selective Krita, Pencil2D and OpenToonz workflow lessons; explicitly excluded Mesh2Motion and 3D-first or motion-graphics scope.
