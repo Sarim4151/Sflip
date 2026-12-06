@@ -485,7 +485,7 @@ private fun MainAppScreen() {
                                     if (isLoadingLocalModel) CircularProgressIndicator(modifier = Modifier.height(18.dp))
                                     else Text(if (localScriptModelFile == null) "Choose local .litertlm model" else "Replace local script model")
                                 }
-                                Text("Use a LiteRT-LM text model such as Qwen3-0.6B. Download the .litertlm file on your phone, then select it here. Model weights stay outside the APK; CPU inference works offline after loading.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Recommended first device test: Qwen3.5-0.8B_int8.litertlm (text-only CPU bundle, approximately 965 MB), with this app's LiteRT-LM 0.19.1 runtime. Download the model file on your phone, then select it here. Model weights stay outside the APK and are loaded only for script interpretation. The smaller 487 MB mixed 4/8-bit bundle requires LiteRT-LM 0.20.0 or newer and is not the supported profile in this build. This text-only model cannot analyse reference images.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
