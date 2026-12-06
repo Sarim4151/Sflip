@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: sflip-gemini-import-${{ github.ref }}
@@ -114,3 +115,9 @@ jobs:
           git diff --cached --stat
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "feat: import reviewed Gemini scene-generation patch"
           git push origin HEAD:refs/heads/feature/in-app-diagnostics
+
+      - name: Dispatch the normal build and JVM test workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method POST repos/Sarim4151/Sflip/actions/workflows/build-apk.yml/dispatches -f ref=feature/in-app-diagnostics
