@@ -2,6 +2,7 @@ package com.sarim.frameoverlay.parser
 
 import android.graphics.PointF
 import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.CameraEffect
 import com.sarim.frameoverlay.model.CharacterSheet
@@ -77,6 +78,68 @@ object ScriptSceneGenerator {
             }
             ParsedScene(idx, title, lower, count, cameraEffect = cam)
         }
+    }
+
+    /**
+     * Renders from a semantic plan produced by LocalScriptBrain rather than scanning
+     * the original screenplay for scene/action keywords. The current drawing vocabulary
+     * is still bounded; this adapter is the bridge that will be replaced by subject-
+     * specific construction and pose solvers as those systems land.
+     */
+    fun generateFromProductionPlan(plan: AnimationProductionPlan): AnimationProject {
+        require(plan.scenes.isNotEmpty()) { "The semantic plan contains no scenes." }
+        CharacterBible.clear()
+        val scenes = plan.scenes.mapIndexed { index, scene ->
+            val sceneShots = plan.shots.filter { it.sceneId == scene.id }
+            val sceneActions = plan.actions.filter { it.sceneId == scene.id }
+            val sceneSubjects = plan.subjects.filter { subject ->
+                sceneActions.any { it.subjectId == subject.id } ||
+                    plan.subjects.size == 1
+            }
+            val semanticDescription = buildString {
+                append(scene.title)
+                sceneShots.forEach { append(" ").append(it.description) }
+                sceneSubjects.forEach { subject ->
+                    append(" sflip_actor ")
+                    append(subject.kind).append(" ")
+                    append(subject.species.orEmpty()).append(" ")
+                    append(subject.name).append(" ")
+                    append(subject.visualIdentity)
+                    append(" ")
+                    append(subject.continuityLocks.joinToString(" "))
+                }
+                sceneActions.forEach { action ->
+                    append(" ").append(action.actionName)
+                    append(" ").append(action.motionIntent)
+                    action.keyPoses.forEach { pose ->
+                        append(" ").append(pose.description)
+                        append(" ").append(pose.expression.orEmpty())
+                    }
+                }
+            }.trim().lowercase()
+            val camera = sceneShots.firstNotNullOfOrNull { shot ->
+                val intent = shot.cameraIntent.orEmpty().lowercase()
+                when {
+                    "zoom" in intent || "push in" in intent || "dolly in" in intent -> CameraEffect.ZOOM_IN
+                    "pan right" in intent -> CameraEffect.PAN_RIGHT
+                    "pan left" in intent -> CameraEffect.PAN_LEFT
+                    else -> null
+                }
+            } ?: CameraEffect.STATIC
+            ParsedScene(
+                index = index,
+                title = scene.title,
+                rawText = semanticDescription,
+                frameCount = scene.endFrameExclusive - scene.startFrame,
+                characterId = sceneSubjects.firstOrNull()?.id,
+                cameraEffect = camera,
+            )
+        }
+        return generateFromSpecs(
+            name = plan.name,
+            fps = plan.fps,
+            scenes = scenes,
+        )
     }
 
     fun generateFromScript(script: String, fps: Int = 24, defaultDurationSec: Float = 1.0f): AnimationProject {
@@ -281,7 +344,8 @@ object ScriptSceneGenerator {
             text.contains("sensei") || text.contains("boy") || text.contains("girl") ||
             text.contains("hero") || text.contains("warrior") || text.contains("walk") ||
             text.contains("run") || text.contains("wave") || text.contains("jump") ||
-            text.contains("talk") || text.contains("sketch") || text.contains("slash")
+            text.contains("talk") || text.contains("sketch") || text.contains("slash") ||
+            text.contains("sflip_actor")
 
         if (!mentionsHuman && strokes.isNotEmpty()) {
             return strokes to fills
