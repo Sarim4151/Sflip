@@ -133,9 +133,9 @@ For each pack and file, retain source/repository/page, creator, exact download U
 4. **Character construction knowledge:** model-sheet/turnaround/expression analysis and editable character bible.
 5. **Knowledge-to-creation bridge:** convert approved observations into original character construction constraints, pose plans, native stroke/path/fill commands and rig/mesh guidance. The native drawing engine creates the final editable artwork; never auto-insert reference art as output and never call image-generation services.
 6. **Continuity QA:** approved-sheet comparison, adjacent-frame checks, scene drift detection, human review and revision tracking.
-7. **Tool/style bridge:** verified brush knowledge and optional FlipaClip companion execution, with live-state verification.
+7. **Tool/style bridge:** verified native KinetiFrame brush knowledge and native editor drawing execution, with session/history/pixel evidence.
 
-Each stage must be independently useful and tested. Keep the phone's memory/storage bounded; avoid on-device diffusion/image-generation requirements. Reference collections can improve consistency and provide examples, but cannot guarantee perfect original artwork automatically.
+Each stage must be independently useful and tested. Keep the phone's memory/storage bounded. Do not require or enable diffusion/image-generation models for production artwork. Reference collections can improve consistency and provide examples, but cannot guarantee perfect original artwork automatically.
 
 
 ## Script-to-native-drawing contract
