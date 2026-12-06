@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.parser
 
+import android.graphics.Color
 import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
 import com.sarim.frameoverlay.model.AnimationProductionPlanValidator
 import com.sarim.frameoverlay.model.AnimationStage
@@ -100,4 +101,27 @@ class RedBallBouncePlanFactoryTest {
             frame.foregroundStrokes.first { it.layerIndex == floorLayer }.points == firstFloor
         })
     }
+
+    @Test
+    fun compiledBallAndFloorRenderAsExpectedColorsOnSeparateTransparentCels() {
+        val plan = requireNotNull(
+            RedBallBouncePlanFactory.createIfSupported(script, 24, AnimationStage(1920, 1080), 2f)
+        )
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        val ballLayer = project.layerNames.entries.single { it.value.startsWith("Red ball") }.key
+        val floorLayer = project.layerNames.entries.single { it.value.startsWith("Grey floor") }.key
+        val frame = project.frames.first()
+        val ballBitmap = KinetiFrameProjectImporter.renderLayer(frame, ballLayer, 640, 360)
+        val floorBitmap = KinetiFrameProjectImporter.renderLayer(frame, floorLayer, 640, 360)
+        try {
+            assertEquals(Color.rgb(220, 38, 38), ballBitmap.getPixel(320, 65))
+            assertEquals(Color.TRANSPARENT, ballBitmap.getPixel(320, 295))
+            assertEquals(Color.rgb(130, 132, 137), floorBitmap.getPixel(320, 295))
+            assertEquals(Color.TRANSPARENT, floorBitmap.getPixel(320, 65))
+        } finally {
+            ballBitmap.recycle()
+            floorBitmap.recycle()
+        }
+    }
+
 }
