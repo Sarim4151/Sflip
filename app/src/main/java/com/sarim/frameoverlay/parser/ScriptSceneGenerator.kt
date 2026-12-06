@@ -86,61 +86,37 @@ object ScriptSceneGenerator {
      * is still bounded; this adapter is the bridge that will be replaced by subject-
      * specific construction and pose solvers as those systems land.
      */
-    fun generateFromProductionPlan(plan: AnimationProductionPlan): AnimationProject {
-        require(plan.scenes.isNotEmpty()) { "The semantic plan contains no scenes." }
-        CharacterBible.clear()
-        val scenes = plan.scenes.mapIndexed { index, scene ->
-            val sceneShots = plan.shots.filter { it.sceneId == scene.id }
-            val sceneActions = plan.actions.filter { it.sceneId == scene.id }
-            val sceneSubjects = plan.subjects.filter { subject ->
-                sceneActions.any { it.subjectId == subject.id } ||
-                    plan.subjects.size == 1
-            }
-            val semanticDescription = buildString {
-                append(scene.title)
-                sceneShots.forEach { append(" ").append(it.description) }
-                sceneSubjects.forEach { subject ->
-                    append(" sflip_actor ")
-                    append(subject.kind).append(" ")
-                    append(subject.species.orEmpty()).append(" ")
-                    append(subject.name).append(" ")
-                    append(subject.visualIdentity)
-                    append(" ")
-                    append(subject.continuityLocks.joinToString(" "))
-                }
-                sceneActions.forEach { action ->
-                    append(" ").append(action.actionName)
-                    append(" ").append(action.motionIntent)
-                    action.keyPoses.forEach { pose ->
-                        append(" ").append(pose.description)
-                        append(" ").append(pose.expression.orEmpty())
-                    }
-                }
-            }.trim().lowercase()
-            val camera = sceneShots.firstNotNullOfOrNull { shot ->
-                val intent = shot.cameraIntent.orEmpty().lowercase()
-                when {
-                    "zoom" in intent || "push in" in intent || "dolly in" in intent -> CameraEffect.ZOOM_IN
-                    "pan right" in intent -> CameraEffect.PAN_RIGHT
-                    "pan left" in intent -> CameraEffect.PAN_LEFT
-                    else -> null
-                }
-            } ?: CameraEffect.STATIC
-            ParsedScene(
-                index = index,
-                title = scene.title,
-                rawText = semanticDescription,
-                frameCount = scene.endFrameExclusive - scene.startFrame,
-                characterId = sceneSubjects.firstOrNull()?.id,
-                cameraEffect = camera,
-            )
-        }
-        return generateFromSpecs(
-            name = plan.name,
-            fps = plan.fps,
-            scenes = scenes,
+    fun generateFromProductionPlan(plan: AnimationProductionPlan): AnimationProject =
+        SemanticSubjectRenderer.render(plan)
+
+    internal fun drawSemanticHumanSubject(
+        subjectId: String,
+        description: String,
+        progress: Float,
+        frameIndex: Int,
+    ): Pair<List<NormalizedStroke>, List<FillTarget>> {
+        val sheet = CharacterBible.resolveOrLock(subjectId, description)
+        return buildUniversalForeground(
+            text = "sflip_actor $description",
+            sheet = sheet,
+            rawT = progress.coerceIn(0f, 1f),
+            frameIndex = frameIndex,
+            includeSceneAssets = false,
+            includeObjects = false,
         )
     }
+
+    internal fun drawSemanticBackground(
+        description: String,
+        progress: Float,
+    ): Pair<List<NormalizedStroke>, List<FillTarget>> =
+        buildUniversalBackground(description, progress.coerceIn(0f, 1f))
+
+    internal fun applySemanticCamera(
+        frame: AnimationFrame,
+        effect: CameraEffect,
+        progress: Float,
+    ): AnimationFrame = applyCameraEffect(frame, effect, progress.coerceIn(0f, 1f))
 
     fun generateFromScript(script: String, fps: Int = 24, defaultDurationSec: Float = 1.0f): AnimationProject {
         CharacterBible.clear()
@@ -315,18 +291,22 @@ object ScriptSceneGenerator {
         text: String,
         sheet: CharacterSheet,
         rawT: Float,
-        frameIndex: Int
+        frameIndex: Int,
+        includeSceneAssets: Boolean = true,
+        includeObjects: Boolean = true,
     ): Pair<List<NormalizedStroke>, List<FillTarget>> {
-        // 1. Check Custom Premade Vector Stamp from AssetBank first
-        AssetBank.getAllStamps().firstOrNull { text.contains(it.id) || text.contains(it.name.lowercase()) }?.let { stamp ->
-            val dx = (rawT - 0.5f) * 0.16f
-            val shiftedStrokes = stamp.strokes.map { s -> s.copy(points = s.points.map { PointF((it.x + dx).coerceIn(0.02f, 0.98f), it.y) }) }
-            val shiftedFills = stamp.fills.map { f -> f.copy(point = PointF((f.point.x + dx).coerceIn(0.02f, 0.98f), f.point.y)) }
-            return shiftedStrokes to shiftedFills
+        // Legacy keyword-driven scene generation may use reusable stamps and science assets.
+        // Semantic subject rendering bypasses these scene-wide shortcuts so one subject cannot
+        // accidentally replace or duplicate the drawings of every other subject.
+        if (includeSceneAssets) {
+            AssetBank.getAllStamps().firstOrNull { text.contains(it.id) || text.contains(it.name.lowercase()) }?.let { stamp ->
+                val dx = (rawT - 0.5f) * 0.16f
+                val shiftedStrokes = stamp.strokes.map { s -> s.copy(points = s.points.map { PointF((it.x + dx).coerceIn(0.02f, 0.98f), it.y) }) }
+                val shiftedFills = stamp.fills.map { f -> f.copy(point = PointF((f.point.x + dx).coerceIn(0.02f, 0.98f), f.point.y)) }
+                return shiftedStrokes to shiftedFills
+            }
+            SceneAssetLibrary.buildScienceSubjectIfMatched(text, rawT)?.let { return it }
         }
-
-        // 2. Check Science Subjects
-        SceneAssetLibrary.buildScienceSubjectIfMatched(text, rawT)?.let { return it }
 
         val strokes = mutableListOf<NormalizedStroke>()
         val fills = mutableListOf<FillTarget>()
@@ -337,7 +317,7 @@ object ScriptSceneGenerator {
         val isTalking = text.contains("talk") || text.contains("speak") || text.contains("shout")
 
         // Always append any matched objects from the 50+ ObjectCatalog
-        ObjectCatalog.appendMatchedObjects(text, rawT, strokes, fills)
+        if (includeObjects) ObjectCatalog.appendMatchedObjects(text, rawT, strokes, fills)
 
         // If scene is purely vehicles/objects without human character keywords, return the composed objects
         val mentionsHuman = text.contains("kai") || text.contains("aria") || text.contains("luna") ||
