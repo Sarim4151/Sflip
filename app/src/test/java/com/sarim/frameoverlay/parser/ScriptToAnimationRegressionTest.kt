@@ -226,7 +226,7 @@ class ScriptToAnimationRegressionTest {
             AnimationProductionPlanValidator.requireValid(validPlan)
             val project = NativeScriptDrawingCompiler.compile(validPlan)
             assertEquals("$label should generate 48 frames at 24fps.", 48, project.frames.size)
-            val report = GeneratedAnimationVerifier.verify(validPlan, project)
+            val report = GeneratedAnimationVerifier.verify(validPlan, project, sourceScript = script)
             assertTrue("$label failed QA: ${report.failures}", report.passed)
             val maxDistinct = report.metrics.distinctFrameCountsByLayer.values.maxOrNull() ?: 0
             assertTrue("$label must have animated changing frames (maxDistinct=$maxDistinct).", maxDistinct >= 15)

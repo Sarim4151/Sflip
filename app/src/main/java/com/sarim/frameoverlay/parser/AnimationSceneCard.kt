@@ -980,12 +980,9 @@ object AnimationSceneCardScriptNormalizer {
         // Sky and floor must remain visually distinct even when the script uses the same
         // generic grey word for both. Prefer a lighter neutral sky over recoloring the floor.
         if (ground != null && sky == ground) {
-            val replacement = when {
-                ground == ColorRole.STONE && scriptSkyColor == ColorRole.STONE -> ColorRole.METAL
-                ground == ColorRole.METAL -> ColorRole.STONE
-                ground == ColorRole.SKY_BG -> ColorRole.HIGHLIGHT
-                else -> ColorRole.SKY_BG
-            }
+            // Preserve the requested floor color and use the sky palette role for the sky.
+            // A neutral grey floor should not turn the sky into metallic grey.
+            val replacement = if (ground == ColorRole.SKY_BG) ColorRole.HIGHLIGHT else ColorRole.SKY_BG
             repairs += "scene ${sceneIndex + 1} background: separated skyColor ${sky.name} -> ${replacement.name} to contrast with groundColor ${ground.name}"
             sky = replacement
         }
