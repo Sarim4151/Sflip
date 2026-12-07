@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.parser
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
@@ -157,19 +158,106 @@ private class LiteRtConversationSession(
     }
 }
 
+/** Runtime compatibility status for a local `.litertlm` model file against Sflip's pinned LiteRT-LM runtime. */
+enum class LocalModelCompatibility {
+    COMPATIBLE,
+    REQUIRES_NEWER_RUNTIME,
+    UNKNOWN,
+}
+
+/** Detected metadata and runtime guidance for a local `.litertlm` bundle. */
+data class LocalModelProfile(
+    val fileName: String,
+    val fileBytes: Long,
+    val familyLabel: String,
+    val quantizationLabel: String,
+    val requiredRuntime: String,
+    val compatibility: LocalModelCompatibility,
+    val guidance: String,
+) {
+    val sizeMegabytes: Double get() = fileBytes.toDouble() / (1024.0 * 1024.0)
+}
+
 /**
  * Text-only, on-device script interpretation. The model produces semantic intent;
  * Sflip's local drawing engine remains the only production-artwork renderer.
+ *
+ * Lifecycle policy (grounded in LiteRT-LM issue #4641):
+ * - Keeps the native [Engine] warm across consecutive script interpretations to avoid
+ *   repeated ~15-16 s cold reloads on mobile CPU.
+ * - Creates a fresh [Conversation] per request (never `Conversation.clone()`) and closes
+ *   only the [Conversation] in `finally` so KV-cache history stays isolated and native heap
+ *   stays flat across runs.
+ * - Releases the idle [Engine] explicitly via [release] or automatically under OS memory
+ *   pressure via [onTrimMemory].
  */
 object LocalScriptBrain {
+    const val PINNED_LITERTLM_RUNTIME = "0.19.1"
+    private const val MIXED48_MIN_BYTES = 450L * 1024L * 1024L
+    private const val MIXED48_MAX_BYTES = 520L * 1024L * 1024L
+    private const val INT8_08B_MIN_BYTES = 880L * 1024L * 1024L
+    private const val INT8_08B_MAX_BYTES = 1_060L * 1024L * 1024L
+
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "sflip-local-script-brain").apply { isDaemon = true }
     }
     private val dispatcher = executor.asCoroutineDispatcher()
     private val mutex = Mutex()
+    @Volatile
     private var engine: Engine? = null
-    private var conversation: Conversation? = null
+    @Volatile
     private var loadedPath: String? = null
+    @Volatile
+    private var loadedProfile: LocalModelProfile? = null
+
+    fun isLoaded(): Boolean = engine != null && loadedPath != null
+
+    fun loadedModelProfile(): LocalModelProfile? = loadedProfile
+
+    fun loadedModelPath(): String? = loadedPath
+
+    /** Classifies a local `.litertlm` file using filename hints and exact byte size ranges. */
+    fun inspectModelFile(modelFile: File, displayNameHint: String? = null): LocalModelProfile {
+        val name = (displayNameHint?.takeIf { it.isNotBlank() } ?: modelFile.name).trim()
+        val lower = name.lowercase()
+        val bytes = if (modelFile.isFile) modelFile.length() else 0L
+        return when {
+            "mixed48" in lower || "h1024" in lower || bytes in MIXED48_MIN_BYTES..MIXED48_MAX_BYTES ->
+                LocalModelProfile(
+                    fileName = name,
+                    fileBytes = bytes,
+                    familyLabel = "Qwen3.5-0.8B (Hadamard mixed 4/8-bit)",
+                    quantizationLabel = "mixed48_h1024",
+                    requiredRuntime = "0.20.0+",
+                    compatibility = LocalModelCompatibility.REQUIRES_NEWER_RUNTIME,
+                    guidance = "This ~464 MiB (486.5 MB) mixed 4/8-bit bundle requires litertlm-android 0.20.0 or newer; " +
+                        "this build pins $PINNED_LITERTLM_RUNTIME. Use Qwen3.5-0.8B_int8.litertlm (~965 MB) as the verified fallback, " +
+                        "or upgrade litertlm-android to 0.20.0+ before loading this file.",
+                )
+            "int8" in lower || bytes in INT8_08B_MIN_BYTES..INT8_08B_MAX_BYTES ->
+                LocalModelProfile(
+                    fileName = name,
+                    fileBytes = bytes,
+                    familyLabel = "Qwen3.5-0.8B (INT8)",
+                    quantizationLabel = "int8",
+                    requiredRuntime = PINNED_LITERTLM_RUNTIME,
+                    compatibility = LocalModelCompatibility.COMPATIBLE,
+                    guidance = "Supported on this build's pinned LiteRT-LM $PINNED_LITERTLM_RUNTIME CPU runtime (~965 MB). " +
+                        "Stays warm in RAM between runs until unloaded or trimmed by Android.",
+                )
+            else ->
+                LocalModelProfile(
+                    fileName = name,
+                    fileBytes = bytes,
+                    familyLabel = "Custom LiteRT-LM bundle",
+                    quantizationLabel = "unclassified",
+                    requiredRuntime = PINNED_LITERTLM_RUNTIME,
+                    compatibility = LocalModelCompatibility.UNKNOWN,
+                    guidance = "Custom .litertlm bundle (${"%.1f".format(bytes / (1024.0 * 1024.0))} MiB). " +
+                        "Run 'Test Local Model' to verify compatibility with LiteRT-LM $PINNED_LITERTLM_RUNTIME on CPU.",
+                )
+        }
+    }
 
     fun validateModelFile(modelFile: File) {
         require(modelFile.isFile && modelFile.extension.equals("litertlm", true)) {
@@ -180,20 +268,71 @@ object LocalScriptBrain {
         }
     }
 
-    suspend fun loadModel(context: Context, modelFile: File): String = withContext(dispatcher) {
+    /**
+     * Releases the warm native [Engine] when Android reports memory pressure or backgrounding,
+     * provided no inference call is actively holding the mutex.
+     */
+    @Suppress("DEPRECATION")
+    fun onTrimMemory(level: Int): Boolean {
+        val shouldEvict = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (!shouldEvict || !isLoaded()) return false
+        executor.execute {
+            if (mutex.tryLock()) {
+                try {
+                    if (engine != null) {
+                        SflipDiagnostics.log("model", "trim_memory_evict", mapOf("level" to level))
+                        runCatching { releaseLocked() }.onFailure { err ->
+                            SflipDiagnostics.log("model", "trim_memory_evict_failed", mapOf("level" to level), err)
+                        }
+                    }
+                } finally {
+                    mutex.unlock()
+                }
+            }
+        }
+        return true
+    }
+
+    suspend fun loadModel(context: Context, modelFile: File, displayNameHint: String? = null): String = withContext(dispatcher) {
         mutex.withLock {
-            SflipDiagnostics.log("model", "load_started", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length(), "isFile" to modelFile.isFile))
+            val profile = inspectModelFile(modelFile, displayNameHint)
+            SflipDiagnostics.log(
+                "model",
+                "load_started",
+                mapOf(
+                    "fileName" to modelFile.name,
+                    "fileBytes" to modelFile.length(),
+                    "isFile" to modelFile.isFile,
+                    "profile" to profile.quantizationLabel,
+                    "compatibility" to profile.compatibility.name,
+                ),
+            )
             try {
                 validateModelFile(modelFile)
             } catch (error: Throwable) {
                 SflipDiagnostics.log("model", "file_validation_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
                 throw error
             }
+            if (profile.compatibility == LocalModelCompatibility.REQUIRES_NEWER_RUNTIME) {
+                val err = IllegalStateException(profile.guidance)
+                SflipDiagnostics.log(
+                    "model",
+                    "runtime_incompatible",
+                    mapOf("profile" to profile.quantizationLabel, "pinnedRuntime" to PINNED_LITERTLM_RUNTIME, "requiredRuntime" to profile.requiredRuntime),
+                    err,
+                )
+                throw err
+            }
             val path = modelFile.canonicalPath
-            if (loadedPath == path && engine != null && conversation != null) {
-                return@withLock "On-device script brain is ready."
+            if (loadedPath == path && engine != null) {
+                SflipDiagnostics.log("model", "warm_cache_hit", mapOf("fileName" to modelFile.name, "profile" to profile.quantizationLabel))
+                return@withLock "On-device script brain is warm and ready (${profile.familyLabel})."
             }
             releaseLocked()
+            val loadStartNs = System.nanoTime()
             val candidate = Engine(
                 EngineConfig(
                     modelPath = path,
@@ -206,13 +345,21 @@ object LocalScriptBrain {
             try {
                 candidate.initialize()
                 currentCoroutineContext().ensureActive()
-                val nextConversation = candidate.createConversation(
-                    ConversationConfig(systemInstruction = Contents.of(SYSTEM_INSTRUCTION)),
-                )
                 engine = candidate
-                conversation = nextConversation
                 loadedPath = path
-                SflipDiagnostics.log("model", "load_succeeded", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length(), "backend" to "CPU"))
+                loadedProfile = profile
+                val loadMs = elapsedMs(loadStartNs)
+                SflipDiagnostics.log(
+                    "model",
+                    "load_succeeded",
+                    mapOf(
+                        "fileName" to modelFile.name,
+                        "fileBytes" to modelFile.length(),
+                        "backend" to "CPU",
+                        "profile" to profile.quantizationLabel,
+                        "modelLoadMs" to loadMs,
+                    ),
+                )
             } catch (error: Throwable) {
                 SflipDiagnostics.log("model", "load_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
                 if (candidate.isInitialized()) {
@@ -220,26 +367,64 @@ object LocalScriptBrain {
                 }
                 throw error
             }
-            "On-device script brain loaded."
+            "On-device script brain loaded (${profile.familyLabel})."
+        }
+    }
+
+    /** Creates an isolated fresh [Conversation] per call (never clones), always closing it in `finally`. */
+    private suspend fun runFreshConversation(
+        prompt: String,
+        timeoutMs: Long,
+        maxResponseChars: Int,
+        tag: String,
+    ): String {
+        val activeEngine = engine
+            ?: error("Load a local .litertlm script model before running inference.")
+        val convStartNs = System.nanoTime()
+        val freshConversation = activeEngine.createConversation(
+            ConversationConfig(systemInstruction = Contents.of(SYSTEM_INSTRUCTION)),
+        )
+        val convCreateMs = elapsedMs(convStartNs)
+        val inferStartNs = System.nanoTime()
+        try {
+            val response = collectLocalScriptResponse(
+                session = LiteRtConversationSession(freshConversation),
+                prompt = prompt,
+                timeoutMs = timeoutMs,
+                maxResponseChars = maxResponseChars,
+            )
+            val inferMs = elapsedMs(inferStartNs)
+            SflipDiagnostics.log(
+                tag,
+                "conversation_timings",
+                mapOf(
+                    "conversationCreateMs" to convCreateMs,
+                    "inferenceMs" to inferMs,
+                    "promptChars" to prompt.length,
+                    "responseChars" to response.length,
+                ),
+            )
+            return response
+        } finally {
+            runCatching { freshConversation.close() }
         }
     }
 
     suspend fun testLoadedModel(): String = withContext(dispatcher) {
         mutex.withLock {
-            val activeConversation = conversation
-                ?: error("Load a local .litertlm model before testing it.")
+            require(engine != null) { "Load a local .litertlm model before testing it." }
             SflipDiagnostics.log("model", "self_test_started")
-            val response = collectLocalScriptResponse(
-                session = LiteRtConversationSession(activeConversation),
+            val response = runFreshConversation(
                 prompt = "Reply with exactly the single word READY. Do not explain.",
                 timeoutMs = MODEL_TEST_TIMEOUT_MS,
                 maxResponseChars = MODEL_TEST_MAX_RESPONSE_CHARS,
+                tag = "model",
             ).trim()
             require(response.contains("READY", ignoreCase = true)) {
                 "The model initialized, but its test response was unexpected: ${response.take(120)}"
             }
             SflipDiagnostics.log("model", "self_test_succeeded", mapOf("responseChars" to response.length))
-            "Local model test passed. The model initialized and returned a response."
+            "Local model test passed. Model stays warm in RAM for your next run."
         }
     }
 
@@ -257,13 +442,11 @@ object LocalScriptBrain {
             }
             require(fps in 1..60) { "FPS must be between 1 and 60." }
             require(defaultDurationSec in 0.25f..30f) { "Default scene duration is outside the supported range." }
-            val activeConversation = conversation
-                ?: error("Load a local .litertlm script model before drawing from a script.")
-            val response = collectLocalScriptResponse(
-                session = LiteRtConversationSession(activeConversation),
+            val response = runFreshConversation(
                 prompt = buildPlanningPrompt(script, fps, stage, defaultDurationSec),
                 timeoutMs = INFERENCE_TIMEOUT_MS,
                 maxResponseChars = MAX_RESPONSE_CHARS,
+                tag = "planner",
             )
             SflipDiagnostics.logModelOutput(response)
             SflipDiagnostics.log("planner", "inference_completed", mapOf("responseChars" to response.length))
@@ -321,13 +504,11 @@ object LocalScriptBrain {
             }
             require(fps in 1..60) { "FPS must be between 1 and 60." }
             require(defaultDurationSec in 0.5f..30f) { "Default scene duration is outside the supported range." }
-            val activeConversation = conversation
-                ?: error("Load a local .litertlm script model before drawing from a script.")
-            val response = collectLocalScriptResponse(
-                session = LiteRtConversationSession(activeConversation),
+            val response = runFreshConversation(
                 prompt = buildSceneCardPrompt(script, fps, stage, defaultDurationSec),
                 timeoutMs = INFERENCE_TIMEOUT_MS,
                 maxResponseChars = SCENE_CARD_MAX_RESPONSE_CHARS,
+                tag = "scene_card",
             )
             SflipDiagnostics.logModelOutput(response)
             SflipDiagnostics.log("scene_card", "inference_completed", mapOf("responseChars" to response.length))
@@ -353,9 +534,16 @@ object LocalScriptBrain {
         stage: AnimationStage,
         defaultDurationSec: Float,
     ): AnimationProductionPlan {
+        val extractStartNs = System.nanoTime()
+        var jsonExtractMs = 0L
+        var decodeMs = 0L
         val parsedCard = try {
             val json = extractJsonObject(rawResponse)
-            AnimationSceneCardParser.decode(json)
+            jsonExtractMs = elapsedMs(extractStartNs)
+            val decodeStartNs = System.nanoTime()
+            AnimationSceneCardParser.decode(json).also {
+                decodeMs = elapsedMs(decodeStartNs)
+            }
         } catch (error: Throwable) {
             SflipDiagnostics.log(
                 "scene_card",
@@ -398,7 +586,9 @@ object LocalScriptBrain {
             return AnimationSceneCardPlanAssembler.assemble(parsedCard, fps, stage)
         }
 
+        val reconcileStartNs = System.nanoTime()
         val normalized = AnimationSceneCardScriptNormalizer.reconcile(parsedCard, script, fps)
+        val reconcileMs = elapsedMs(reconcileStartNs)
         SflipDiagnostics.log(
             "scene_card",
             "reconciled",
@@ -413,8 +603,12 @@ object LocalScriptBrain {
             ),
         )
 
+        val assembleStartNs = System.nanoTime()
+        var assembleMs = 0L
         val plan = try {
-            AnimationSceneCardPlanAssembler.assemble(normalized.card, fps, stage)
+            AnimationSceneCardPlanAssembler.assemble(normalized.card, fps, stage).also {
+                assembleMs = elapsedMs(assembleStartNs)
+            }
         } catch (error: Throwable) {
             SflipDiagnostics.log(
                 "scene_card",
@@ -432,96 +626,48 @@ object LocalScriptBrain {
                 "subjects" to plan.subjects.size,
                 "frames" to plan.totalFrames,
                 "repairsApplied" to normalized.repairs.size,
+                "jsonExtractMs" to jsonExtractMs,
+                "decodeMs" to decodeMs,
+                "reconcileMs" to reconcileMs,
+                "assembleMs" to assembleMs,
             ),
         )
         return plan
     }
 
-    private fun buildSceneCardPrompt(
+    /**
+     * Compact semantic scene-card prompt (~1.7k chars, zero literal numeric copy-bait)
+     * to reduce CPU prompt-prefill latency and stop small 0.8B models from copying example coordinates.
+     */
+    internal fun buildSceneCardPrompt(
         script: String,
         fps: Int,
         stage: AnimationStage,
         defaultDurationSec: Float,
     ): String = """
-        You are Sflip's on-device 2D animation story planner.
-        Understand the complete script, its chronology, recurring subjects and visible action beats.
-        Return ONLY one compact JSON object. No markdown or commentary.
+        Plan a 2D frame-by-frame animation from the script. Return ONLY one valid JSON object. No markdown, comments, points, assets, or audio.
+        Settings: fps=$fps, stage=${stage.widthPx}x${stage.heightPx}, defaultDurationSec=$defaultDurationSec.
 
-        The local drawing engine, not you, constructs vector contours and raster frames.
-        Do NOT output points, vertices, joints, full production-plan JSON, image files, URLs, assets,
-        image prompts, narration, dialogue audio, voice-over, music or sound effects.
+        Schema:
+        {"schemaVersion":1,"title":"<title>","unsupportedSubjects":[],"scenes":[{"title":"<title>","description":"<summary>","durationSeconds":<num>,"cameraIntent":"<fixed|pan_left|pan_right|zoom_in|zoom_out|wide_shot|close_up|follow>","background":{"skyColor":"<color>","groundColor":"<color|null>","groundY":<num>},"attachments":[],"subjects":[{"id":"<snake_id>","name":"<name>","description":"<appearance>","shape":"<SHAPE>","styleHint":"<optional>","color":"<COLOR>","x":<num>,"y":<num>,"width":<num>,"height":<num>,"motionName":"<MOTION>","motionIntent":"<beat>","direction":"<DIR>","easing":"<EASING>","holdAtEnd":<bool>,"bounceCount":<int|null>,"expression":"<neutral|happy|surprised|talking|sad>","facingLeft":<bool>,"keyframes":[{"progress":0.0,"x":<num>,"y":<num>},{"progress":1.0,"x":<num>,"y":<num>}]}]}]}
 
-        Fixed production settings: fps=$fps, stageWidth=${stage.widthPx}, stageHeight=${stage.heightPx}.
-        Use $defaultDurationSec seconds for a scene whose duration is not specified.
-        Split the script into chronological scenes. Preserve explicit timing and all important action beats.
+        Shapes: CIRCLE, RECTANGLE, ROUNDED_RECTANGLE, TRIANGLE, ELLIPSE, LINE, CURVE, ARC, PATH, POLYGON, BALL, BOX, HUMAN, ANIMAL (cat/dog/bird/butterfly/fish/rabbit/horse), TREE, VEHICLE (car/truck/rocket), FURNITURE (table/chair/sofa), ENVIRONMENT_OBJECT (door/window/road/house/roof/flower/leaf/cloud/sun/moon/hill/mountain/rock/branch/rain/water/spark), COMPOSITE.
+        Colors: BLUE, RED, GREEN, GREY, LIGHT_GREY, DARK_GREY, BROWN, YELLOW, ORANGE, WHITE, BLACK, SKY_BLUE, GRASS_GREEN, SILVER, NAVY.
+        Motions: move, slide, walk, run, chase, fall, bounce, roll, fly, swim, rotate, turn, scale, grow, jump, wave, sway, open_close, pick_up, place, converse, react, fall_rain, morph, follow_path, stop_and_hold, squash_and_stretch.
+        DIR: STATIONARY, UP, DOWN, LEFT_TO_RIGHT, RIGHT_TO_LEFT, CLOCKWISE, COUNTER_CLOCKWISE.
+        EASING: LINEAR, EASE_IN, EASE_OUT, EASE_IN_OUT, GRAVITY.
 
-        JSON schema (replace EVERY placeholder with values derived from the script — NEVER copy generic defaults):
-        {
-          "schemaVersion": 1,
-          "title": "<short project title>",
-          "unsupportedSubjects": [],
-          "scenes": [{
-            "title": "<short scene title>",
-            "description": "<brief visual summary>",
-            "durationSeconds": <number 0.5..30.0>,
-            "background": {"skyColor": "<color>", "groundColor": "<color or null>", "groundY": <0.55..0.95>},
-            "subjects": [{
-              "id": "<snake_case_id>",
-              "name": "<subject name with its color/shape>",
-              "description": "<visible color, shape and proportions>",
-              "shape": "<SUPPORTED_SHAPE>",
-              "color": "<COLOR_FROM_SCRIPT>",
-              "x": <start_x 0.05..0.95>,
-              "y": <start_y 0.05..0.95>,
-              "width": <width 0.02..0.85>,
-              "height": <height 0.02..0.85>,
-              "motionName": "<move|slide|fall|bounce|roll|rotate|scale|jump|follow_path|stop_and_hold|squash_and_stretch>",
-              "motionIntent": "<what changes and direction>",
-              "direction": "<LEFT_TO_RIGHT|RIGHT_TO_LEFT|UP|DOWN|CLOCKWISE|COUNTER_CLOCKWISE|STATIONARY>",
-              "easing": "<LINEAR|EASE_IN|EASE_OUT|EASE_IN_OUT|GRAVITY>",
-              "holdAtEnd": <true or false>,
-              "keyframes": [
-                {"progress": 0.0, "x": <start_x>, "y": <start_y>, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1},
-                {"progress": 1.0, "x": <end_x>, "y": <end_y>, "rotationDegrees": 0, "scaleX": 1, "scaleY": 1}
-              ]
-            }]
-          }]
-        }
+        Rules:
+        - Derive EVERY color, shape, proportion, and coordinate directly from the script.
+        - Keep skyColor and groundColor distinct.
+        - Match rectangle aspect to the script (wider than tall unless square or tall).
+        - For vertical-in-place actions (bounce, fall, jump, grow, wave, sway, converse, react), keep start x equal to end x and set direction STATIONARY unless the script explicitly requests horizontal travel. Never treat negated text ("do not move...") as requested motion.
+        - For rightward travel start x < end x; for leftward travel start x > end x; set holdAtEnd true when stopping.
+        - Keep recurring subject id, name, description, shape, color, width, and height identical across scenes. Never start an id with scene_bg_.
+        - Use optional "actions" for sequential beats and "attachments" ({childId,parentId,startProgress,endProgress}) when carrying objects.
 
-        Supported shapes (exact enum names; Kotlin builds the actual geometry):
-        - Primitives: CIRCLE, RECTANGLE, ROUNDED_RECTANGLE, TRIANGLE, ELLIPSE, LINE, CURVE, ARC, PATH, POLYGON (optional "sides": 3..16).
-        - Simple stylized semantic objects: BALL, BOX, HUMAN, ANIMAL (styleHint: cat, dog, bird, fish, rabbit, horse),
-          TREE (round, pine), VEHICLE (car, truck, rocket), FURNITURE (table, chair),
-          ENVIRONMENT_OBJECT (door, window, road, house, roof, flower, leaf, cloud, sun, moon, hill, mountain, rock).
-        - Novel simple objects: COMPOSITE with a "components" array of positioned primitive specs
-          ({id, primitive, color, offsetX, offsetY, width, height, depthOrder}) plus "approximationNote".
-        - Optional "depthPlane": FAR_BACKGROUND, ENVIRONMENT, MIDGROUND, SUBJECT, FOREGROUND. Optional "bounceCount": 1..4.
-        - Motions: move, slide, walk, run, fall, bounce, roll, fly, swim, rotate, turn, scale, grow, jump,
-          wave, sway, open_close, follow_path, stop_and_hold, squash_and_stretch, anticipation_follow_through.
-        - If a script requires detailed character illustration or cannot be approximated faithfully,
-          list it in unsupportedSubjects instead of faking a placeholder.
-
-        Strict semantic rules:
-        - Color: use exact ColorRole (WATER=blue, RED=red, FOLIAGE=green, STONE=grey, WOOD=brown, ACCENT=yellow/orange,
-          HIGHLIGHT=white, SHADOW=black, SKY_BG=sky blue, GROUND_PROP=grass green, METAL=silver, FABRIC=dark blue,
-          SKIN=peach, HAIR=dark brown) OR plain color words (BLUE, RED, GREEN, GREY, BROWN, YELLOW, ORANGE, WHITE, BLACK).
-          ALWAYS match the exact color written in the script. Never default to RED for a non-red object.
-        - Background separation: skyColor and groundColor MUST be distinct (e.g. skyColor "SKY_BG", groundColor "STONE" for a grey floor).
-        - Proportions: for a rectangular box/RECTANGLE, width MUST be visibly larger than height (e.g. width 0.24, height 0.15)
-          unless the script explicitly says "square" or "tall". Use ROUNDED_RECTANGLE only when rounded corners are requested.
-        - Motion & direction:
-          - Left-to-right: start x near 0.20, end x near 0.80 (start x < end x). NEVER use equal x for a slide/move/roll.
-          - Right-to-left: start x near 0.80, end x near 0.20 (start x > end x).
-          - If the subject stops at the end, set holdAtEnd=true and add a holding keyframe (e.g. progress 0.8 at end x, progress 1.0 at end x).
-          - For a stationary subject, omit keyframes and set motionName "stop_and_hold".
-          - Optional "actions" array can chain multiple sequential beats with startProgress/endProgress (0..1).
-        - Keep identical id, name, description, shape, color, width and height for recurring subjects across scenes.
-        - No subject ID may start with scene_bg_. Camera is fixed; if camera moves, list "camera movement" in unsupportedSubjects.
-        - Output strictly valid JSON only, no markdown fences, no trailing commas.
-
-        SCRIPT START
+        SCRIPT:
         $script
-        SCRIPT END
     """.trimIndent()
 
     suspend fun release() = withContext(NonCancellable + dispatcher) {
@@ -529,25 +675,21 @@ object LocalScriptBrain {
     }
 
     private fun releaseLocked() {
-        val activeConversation = conversation
         val activeEngine = engine
-        conversation = null
         engine = null
         loadedPath = null
-
-        var closeFailure: Throwable? = null
-        try {
-            activeConversation?.close()
-        } catch (error: Throwable) {
-            closeFailure = error
+        loadedProfile = null
+        if (activeEngine != null) {
+            val startNs = System.nanoTime()
+            try {
+                activeEngine.close()
+            } finally {
+                SflipDiagnostics.log("model", "released", mapOf("releaseMs" to elapsedMs(startNs)))
+            }
         }
-        try {
-            activeEngine?.close()
-        } catch (error: Throwable) {
-            if (closeFailure == null) closeFailure = error else closeFailure.addSuppressed(error)
-        }
-        closeFailure?.let { throw it }
     }
+
+    private fun elapsedMs(startNs: Long): Long = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
 
     private fun validateModelPlan(
         plan: AnimationProductionPlan,

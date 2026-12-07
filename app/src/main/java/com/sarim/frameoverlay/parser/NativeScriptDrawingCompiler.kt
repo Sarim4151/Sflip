@@ -83,9 +83,17 @@ object NativeScriptDrawingCompiler {
                 subjectsById[id] ?: error("Scene '" + scene.title + "' references missing subject '" + id + "'.")
             }.sortedBy { layerBySubjectId.getValue(it.id) }
             val sceneActions = plan.actions.filter { it.sceneId == scene.id }
+            val sceneShots = plan.shots.filter { it.sceneId == scene.id }
+            val sceneSpan = (scene.endFrameExclusive - scene.startFrame - 1).coerceAtLeast(1)
 
             SflipDiagnostics.log("compiler", "scene_started", mapOf("sceneIndex" to sceneIndex, "sceneId" to scene.id, "title" to scene.title, "startFrame" to scene.startFrame, "endFrameExclusive" to scene.endFrameExclusive, "subjectCount" to sceneSubjects.size, "actionCount" to sceneActions.size))
             for (frameIndex in scene.startFrame until scene.endFrameExclusive) {
+                val activeShot = sceneShots.firstOrNull { frameIndex in it.startFrame until it.endFrameExclusive }
+                val cameraKind = CameraIntentKind.parseOrNull(activeShot?.cameraIntent) ?: CameraIntentKind.FIXED
+                val shotStart = activeShot?.startFrame ?: scene.startFrame
+                val shotSpan = ((activeShot?.endFrameExclusive ?: scene.endFrameExclusive) - shotStart - 1).coerceAtLeast(1)
+                val shotProgress = ((frameIndex - shotStart).toFloat() / shotSpan.toFloat()).coerceIn(0f, 1f)
+                val sceneProgress = ((frameIndex - scene.startFrame).toFloat() / sceneSpan.toFloat()).coerceIn(0f, 1f)
                 val strokes = ArrayList<NormalizedStroke>()
                 val fills = ArrayList<FillTarget>()
                 sceneSubjects.forEach { subject ->
@@ -102,12 +110,31 @@ object NativeScriptDrawingCompiler {
                     val pxPerLocalX = (blueprint.scaleX * stageWidthPx).coerceAtLeast(1f)
                     val pxPerLocalY = (blueprint.scaleY * stageHeightPx).coerceAtLeast(1f)
 
+                    val morphTarget = subject.continuityLocks
+                        .firstOrNull { it.startsWith("morph:") }
+                        ?.removePrefix("morph:")
+                        ?.let { runCatching { AnimationSceneCardShape.valueOf(it) }.getOrNull() }
+                    val parallaxWeight = when (subject.layerRole) {
+                        com.sarim.frameoverlay.model.AnimationDrawingLayerRole.BACKGROUND ->
+                            if (subject.id.startsWith("scene_bg_")) 0f else 0.35f
+                        com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT -> 1.0f
+                        com.sarim.frameoverlay.model.AnimationDrawingLayerRole.FOREGROUND -> 1.15f
+                        com.sarim.frameoverlay.model.AnimationDrawingLayerRole.EFFECT -> 0.85f
+                    }
                     sortedParts.forEach { part ->
                         val contourId = "${subject.id}:${part.id}"
-                        val stagePoints = part.points.map { point ->
-                            toStagePoint(transformLocalPoint(point, part, joints, pose, pxPerLocalX, pxPerLocalY), blueprint)
+                        val localSourcePoints = if (morphTarget != null && part.closed && part.depthOrder == 0) {
+                            val targetContour = SubjectConstructorRegistry.canonicalMorphContour(morphTarget, samples = 24)
+                            SubjectConstructorRegistry.morphContours(part.points, targetContour, sceneProgress, samples = 24)
+                        } else {
+                            part.points
                         }
-                        val smoothed = smoothPath(stagePoints, part.closed, part.smooth)
+                        val stagePoints = localSourcePoints.map { point ->
+                            val rawStage = toStagePoint(transformLocalPoint(point, part, joints, pose, pxPerLocalX, pxPerLocalY), blueprint)
+                            applyCameraFraming(rawStage, cameraKind, shotProgress, parallaxWeight)
+                        }
+                        val effectiveSmooth = if (morphTarget != null && part.closed && part.depthOrder == 0) false else part.smooth
+                        val smoothed = smoothPath(stagePoints, part.closed, effectiveSmooth)
                         if (smoothed.size >= 2) {
                             require(strokes.size < MAX_STROKES_PER_FRAME) {
                                 "Frame " + frameIndex + " exceeds the $MAX_STROKES_PER_FRAME stroke limit. Simplify the drawing blueprint."
@@ -130,8 +157,9 @@ object NativeScriptDrawingCompiler {
                                 "Frame " + frameIndex + " exceeds the $MAX_FILLS_PER_FRAME fill limit. Simplify the drawing blueprint."
                             }
                             val localSeed = transformLocalPoint(part.fillSeed, part, joints, pose, pxPerLocalX, pxPerLocalY)
+                            val rawSeed = toStagePoint(localSeed, blueprint)
                             fills += FillTarget(
-                                point = toStagePoint(localSeed, blueprint),
+                                point = applyCameraFraming(rawSeed, cameraKind, shotProgress, parallaxWeight),
                                 layer = StrokeLayer.FOREGROUND,
                                 colorRole = part.fillRole,
                                 layerIndex = layerIndex,
@@ -246,6 +274,33 @@ object NativeScriptDrawingCompiler {
             (blueprint.anchorX + (point.x - 0.5f) * blueprint.scaleX).coerceIn(0f, 1f),
             (blueprint.anchorY + (point.y - 0.5f) * blueprint.scaleY).coerceIn(0f, 1f),
         )
+
+    /**
+     * Applies subtle depth-weighted 2D camera framing (pan, zoom, wide shot, close-up).
+     * Strictly a zero-op for [CameraIntentKind.FIXED] or unparallaxed base backdrops.
+     */
+    private fun applyCameraFraming(
+        point: PointF,
+        cameraKind: CameraIntentKind,
+        progress: Float,
+        parallaxWeight: Float,
+    ): PointF {
+        if (cameraKind == CameraIntentKind.FIXED || parallaxWeight <= 0f) return point
+        val t = progress.coerceIn(0f, 1f)
+        val (panX, zoom) = when (cameraKind) {
+            CameraIntentKind.FIXED -> 0f to 1f
+            CameraIntentKind.PAN_RIGHT -> (-0.12f * t * parallaxWeight) to 1f
+            CameraIntentKind.PAN_LEFT -> (0.12f * t * parallaxWeight) to 1f
+            CameraIntentKind.ZOOM_IN -> 0f to (1f + 0.24f * t * parallaxWeight)
+            CameraIntentKind.ZOOM_OUT -> 0f to (1.20f - 0.28f * t * parallaxWeight)
+            CameraIntentKind.WIDE_SHOT -> 0f to (1f - 0.16f * parallaxWeight)
+            CameraIntentKind.CLOSE_UP -> 0f to (1f + 0.22f * parallaxWeight)
+            CameraIntentKind.FOLLOW -> (-0.08f * t * parallaxWeight) to 1f
+        }
+        val nx = (0.5f + (point.x - 0.5f) * zoom + panX).coerceIn(0f, 1f)
+        val ny = (0.5f + (point.y - 0.5f) * zoom).coerceIn(0f, 1f)
+        return PointF(nx, ny)
+    }
 
     /**
      * Catmull-Rom sampling keeps organic contours smooth while preserving sharp corners on

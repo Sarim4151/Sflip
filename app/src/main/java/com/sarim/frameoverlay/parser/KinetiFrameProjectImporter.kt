@@ -45,7 +45,40 @@ import kotlin.math.floor
  */
 object KinetiFrameProjectImporter {
     private const val MAX_IMPORT_FRAMES = 10_000
+    /** Matches KinetiFrame's native CelExposureIndex ceiling for linked exposure holds. */
+    internal const val MAX_HOLD_EXPOSURE_FRAMES = 1_000
     private const val IMPORT_CACHE_BYTES = 24 * 1024 * 1024
+
+    /** Contiguous inclusive frame run `[startFrame..endFrameInclusive]` sharing identical raster content. */
+    internal data class CelExposureRun(
+        val startFrame: Int,
+        val endFrameInclusive: Int,
+    ) {
+        val heldTailCount: Int get() = (endFrameInclusive - startFrame).coerceAtLeast(0)
+    }
+
+    /** Groups a sequence of populated frame indices into contiguous identical runs for native exposure holds. */
+    internal fun computeIdenticalRuns(
+        populatedFrames: List<Int>,
+        sameAs: (prevFrame: Int, curFrame: Int) -> Boolean,
+    ): List<CelExposureRun> {
+        if (populatedFrames.isEmpty()) return emptyList()
+        val runs = ArrayList<CelExposureRun>()
+        var runStart = populatedFrames.first()
+        var prev = runStart
+        for (i in 1 until populatedFrames.size) {
+            val cur = populatedFrames[i]
+            if (cur == prev + 1 && sameAs(prev, cur)) {
+                prev = cur
+            } else {
+                runs += CelExposureRun(runStart, prev)
+                runStart = cur
+                prev = cur
+            }
+        }
+        runs += CelExposureRun(runStart, prev)
+        return runs
+    }
 
     suspend fun importProject(
         context: Context,
@@ -88,26 +121,91 @@ object KinetiFrameProjectImporter {
             val layerIds = layers.map { it.id }
             val hasExplicitLayers = AnimationLayerRouting.hasExplicitLayerRouting(project.frames)
 
-            // Cache only the immediately previous frame's rendered bitmap per layer so static
-            // backgrounds and trailing holds copy cleanly without re-running scanline/stroke math.
-            // Every frame still receives its own distinct owned Bitmap for independent cel editing.
+            val totalFrameCount = project.frames.size
+            val resolvedTotalFrames = maxOf(
+                totalFrameCount,
+                importedAudioTracks.maxOfOrNull { it.placement.startFrame + it.placement.durationFrames } ?: 0,
+            )
+            val useNativeExposureHolds = hasExplicitLayers && resolvedTotalFrames <= MAX_HOLD_EXPOSURE_FRAMES
             val lastContentByLayer = HashMap<String, AnimationLayerRouting.LayerContent>()
             val lastBitmapByLayer = HashMap<String, Bitmap>()
             var renderedCelCount = 0
             var reusedStaticCelCount = 0
+            var heldExposureFrames = 0
             val celQueueStartedAt = SystemClock.elapsedRealtime()
             try {
-                project.frames.forEachIndexed { frameIndex, frame ->
-                    if (!hasExplicitLayers) {
+                if (!hasExplicitLayers) {
+                    project.frames.forEachIndexed { frameIndex, frame ->
                         val bitmap = withContext(Dispatchers.Default) {
                             renderFrame(frame, width, height)
                         }
                         renderedCelCount++
                         // Preserve the original one-layer import path for older Sflip projects.
                         frameCache.putFrame("main", frameIndex, bitmap)
-                    } else {
-                        // Keep the white drawing paper separate so every imported artwork layer
-                        // remains independently editable and transparent outside its own pixels.
+                        onProgress(frameIndex + 1, totalFrameCount)
+                    }
+                } else if (useNativeExposureHolds) {
+                    // Single white Paper cel held across the entire timeline via KinetiFrame's native exposure index.
+                    val paper = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    paper.eraseColor(android.graphics.Color.WHITE)
+                    frameCache.putFrame("main", 0, paper)
+                    renderedCelCount++
+                    if (totalFrameCount > 1) {
+                        frameCache.holdDrawing(
+                            layerId = "main",
+                            first = 0,
+                            last = totalFrameCount - 1,
+                            totalFrames = totalFrameCount,
+                            sourceFrame = 0,
+                        )
+                        heldExposureFrames += totalFrameCount - 1
+                    }
+
+                    val artLayers = layers.drop(1)
+                    val totalSteps = (artLayers.sumOf { it.populatedFrames.size }).coerceAtLeast(1)
+                    var completedSteps = 0
+                    artLayers.forEach { layer ->
+                        val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
+                            ?: error("Invalid imported Sflip layer identity: ${layer.id}")
+                        val contentByFrame = HashMap<Int, AnimationLayerRouting.LayerContent>(totalFrameCount)
+                        val populated = ArrayList<Int>(totalFrameCount)
+                        project.frames.forEachIndexed { frameIndex, frame ->
+                            val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
+                            if (content.strokes.isNotEmpty() || content.fills.isNotEmpty()) {
+                                contentByFrame[frameIndex] = content
+                                populated += frameIndex
+                            }
+                        }
+                        val runs = computeIdenticalRuns(populated) { prev, cur ->
+                            sameLayerContent(contentByFrame.getValue(prev), contentByFrame.getValue(cur))
+                        }
+                        runs.forEach { run ->
+                            val sourceContent = contentByFrame.getValue(run.startFrame)
+                            val freshlyRendered = withContext(Dispatchers.Default) {
+                                renderLayerContent(sourceContent, width, height)
+                            }
+                            renderedCelCount++
+                            frameCache.putFrame(layer.id, run.startFrame, freshlyRendered)
+                            if (run.endFrameInclusive > run.startFrame) {
+                                frameCache.holdDrawing(
+                                    layerId = layer.id,
+                                    first = run.startFrame,
+                                    last = run.endFrameInclusive,
+                                    totalFrames = totalFrameCount,
+                                    sourceFrame = run.startFrame,
+                                )
+                                heldExposureFrames += run.heldTailCount
+                            }
+                            completedSteps += (run.endFrameInclusive - run.startFrame + 1)
+                            val scaledProgress = ((completedSteps.toLong() * totalFrameCount) / totalSteps).toInt().coerceIn(1, totalFrameCount)
+                            onProgress(scaledProgress, totalFrameCount)
+                        }
+                    }
+                    onProgress(totalFrameCount, totalFrameCount)
+                } else {
+                    // > 1,000 frame fallback (outside CelExposureIndex ceiling): only clone a bitmap when the
+                    // immediately following frame actually shares identical content (zero wasted copy on moving frames).
+                    project.frames.forEachIndexed { frameIndex, frame ->
                         val paper = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                         paper.eraseColor(android.graphics.Color.WHITE)
                         frameCache.putFrame("main", frameIndex, paper)
@@ -117,28 +215,45 @@ object KinetiFrameProjectImporter {
                                 ?: error("Invalid imported Sflip layer identity: ${layer.id}")
                             val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
                             if (content.strokes.isNotEmpty() || content.fills.isNotEmpty()) {
+                                val nextMatches = if (frameIndex + 1 < totalFrameCount) {
+                                    val nextContent = AnimationLayerRouting.contentForLayer(project.frames[frameIndex + 1], layerIndex)
+                                    sameLayerContent(content, nextContent)
+                                } else {
+                                    false
+                                }
                                 val prevContent = lastContentByLayer[layer.id]
                                 val prevBitmap = lastBitmapByLayer[layer.id]
                                 val bitmap = if (prevContent != null && prevBitmap != null &&
                                     !prevBitmap.isRecycled && sameLayerContent(prevContent, content)
                                 ) {
                                     reusedStaticCelCount++
-                                    prevBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                    if (nextMatches) {
+                                        prevBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                    } else {
+                                        lastBitmapByLayer.remove(layer.id)
+                                        lastContentByLayer.remove(layer.id)
+                                        prevBitmap
+                                    }
                                 } else {
                                     renderedCelCount++
                                     val freshlyRendered = withContext(Dispatchers.Default) {
                                         renderLayerContent(content, width, height)
                                     }
                                     prevBitmap?.takeIf { !it.isRecycled }?.recycle()
-                                    lastContentByLayer[layer.id] = content
-                                    lastBitmapByLayer[layer.id] = freshlyRendered.copy(Bitmap.Config.ARGB_8888, true)
+                                    if (nextMatches) {
+                                        lastContentByLayer[layer.id] = content
+                                        lastBitmapByLayer[layer.id] = freshlyRendered.copy(Bitmap.Config.ARGB_8888, true)
+                                    } else {
+                                        lastContentByLayer.remove(layer.id)
+                                        lastBitmapByLayer.remove(layer.id)
+                                    }
                                     freshlyRendered
                                 }
                                 frameCache.putFrame(layer.id, frameIndex, bitmap)
                             }
                         }
+                        onProgress(frameIndex + 1, totalFrameCount)
                     }
-                    onProgress(frameIndex + 1, project.frames.size)
                 }
             } finally {
                 lastBitmapByLayer.values.forEach { cached ->
@@ -149,8 +264,9 @@ object KinetiFrameProjectImporter {
             }
             val celQueueElapsedMs = SystemClock.elapsedRealtime() - celQueueStartedAt
             val cachePersistStartedAt = SystemClock.elapsedRealtime()
-            frameCache.persistAllToDisk(layerIds, project.frames.size)
+            frameCache.persistAllToDisk(layerIds, totalFrameCount)
             val cachePersistElapsedMs = SystemClock.elapsedRealtime() - cachePersistStartedAt
+            val nativeLinkedCels = if (useNativeExposureHolds) frameCache.exposures() else null
             SflipDiagnostics.log(
                 "importer",
                 "frame_cache_persisted",
@@ -158,34 +274,48 @@ object KinetiFrameProjectImporter {
                     "celQueueMs" to celQueueElapsedMs,
                     "cachePersistMs" to cachePersistElapsedMs,
                     "totalElapsedMs" to (SystemClock.elapsedRealtime() - importStartedAt),
+                    "nativeExposureHolds" to useNativeExposureHolds,
+                    "heldExposureFrames" to heldExposureFrames,
                 ),
             )
             SflipDiagnostics.log(
                 "importer",
                 "cels_rasterized",
                 mapOf(
-                    "frames" to project.frames.size,
+                    "frames" to totalFrameCount,
                     "layers" to layers.size,
                     "fps" to fps,
                     "stageWidth" to width,
                     "stageHeight" to height,
                     "renderedCels" to renderedCelCount,
                     "copiedHoldCels" to reusedStaticCelCount,
+                    "heldExposureFrames" to heldExposureFrames,
                 ),
             )
 
-            val saveDocument = ProjectSaveDocument(
-                project = ProjectDocument(
-                    id = manifest.projectId,
-                    stage = stage,
-                    fps = fps,
-                    layers = layers,
-                    assets = importedAudioTracks.associate { it.asset.id to it.asset },
-                    audioClips = importedAudioTracks.associate { it.placement.clipId to it.placement },
-                ),
-                frameLayers = (0 until project.frames.size).associateWith { layers },
-                totalFrames = maxOf(project.frames.size, importedAudioTracks.maxOfOrNull { it.placement.startFrame + it.placement.durationFrames } ?: 0),
+            val projectDocument = ProjectDocument(
+                id = manifest.projectId,
+                stage = stage,
+                fps = fps,
+                layers = layers,
+                assets = importedAudioTracks.associate { it.asset.id to it.asset },
+                audioClips = importedAudioTracks.associate { it.placement.clipId to it.placement },
             )
+            val frameLayerMap = (0 until totalFrameCount).associateWith { layers }
+            val saveDocument = if (nativeLinkedCels != null) {
+                ProjectSaveDocument(
+                    project = projectDocument,
+                    frameLayers = frameLayerMap,
+                    totalFrames = resolvedTotalFrames,
+                    linkedCels = nativeLinkedCels,
+                )
+            } else {
+                ProjectSaveDocument(
+                    project = projectDocument,
+                    frameLayers = frameLayerMap,
+                    totalFrames = resolvedTotalFrames,
+                )
+            }
             val saved = container.projectSaver.save(
                 projectId = manifest.projectId,
                 document = saveDocument,

@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +108,6 @@ import com.sarim.frameoverlay.pipeline.TimingCadence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -115,6 +115,8 @@ import java.io.File
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private val resumeSyncTick = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SflipDiagnostics.install(this)
@@ -128,27 +130,44 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             SflipTheme {
-                MainAppScreen()
+                MainAppScreen(resumeSyncTick = resumeSyncTick.intValue)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeSyncTick.intValue++
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        LocalScriptBrain.onTrimMemory(level)
     }
 }
 
 @Composable
-private fun MainAppScreen() {
+private fun MainAppScreen(resumeSyncTick: Int = 0) {
     val context = LocalContext.current
         val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-                                
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
     var activeProject by remember { mutableStateOf(FrameLoader.currentProject) }
     var activeProductionPlan by remember { mutableStateOf(FrameLoader.currentProductionPlan) }
 
-    var scriptText by remember { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
+    var scriptText by rememberSaveable { mutableStateOf(ScriptSceneGenerator.DEFAULT_SCRIPT) }
     var localScriptModelFile by remember { mutableStateOf(File(context.filesDir, "models/script-brain.litertlm").takeIf { it.isFile }) }
+    var localModelDisplayName by rememberSaveable { mutableStateOf<String?>(null) }
+    var isLocalModelLoaded by remember { mutableStateOf(LocalScriptBrain.isLoaded()) }
+    LaunchedEffect(resumeSyncTick) {
+        isLocalModelLoaded = LocalScriptBrain.isLoaded()
+    }
+    var preferFastDeterministicRoute by rememberSaveable { mutableStateOf(true) }
+    var lastPipelineTimingSummary by rememberSaveable { mutableStateOf<String?>(null) }
     var isLoadingLocalModel by remember { mutableStateOf(false) }
     var localTaskJob: Job? by remember { mutableStateOf(null) }
-    var localScriptBrainStatus by remember { mutableStateOf(if (localScriptModelFile != null) "Local model file found; load it before drawing." else "No on-device script model selected.") }
+    var localScriptBrainStatus by rememberSaveable { mutableStateOf(if (localScriptModelFile != null) "Local model file found; tap Test Local Model or Draw to initialize." else "No on-device script model selected.") }
     var pendingAudioImports by remember { mutableStateOf<List<AudioTrackImport>>(emptyList()) }
     var selectedAudioKind by remember { mutableStateOf(AudioTrackKind.BACKGROUND_MUSIC) }
     var selectedSoundEffectTrack by remember { mutableIntStateOf(1) }
@@ -156,9 +175,18 @@ private fun MainAppScreen() {
     var audioSourceText by remember { mutableStateOf("User-provided") }
     var audioLicenseText by remember { mutableStateOf("Unverified") }
     var audioAttributionText by remember { mutableStateOf("") }
-    var fps by remember { mutableIntStateOf(24) }
-    var selectedStage by remember { mutableStateOf(AnimationStage(1920, 1080)) }
-    var defaultDurationSec by remember { mutableFloatStateOf(1.0f) }
+    val stagePresets = remember {
+        listOf(
+            "Landscape 16:9" to AnimationStage(1920, 1080),
+            "Portrait 9:16" to AnimationStage(1080, 1920),
+            "Square 1:1" to AnimationStage(1080, 1080),
+        )
+    }
+    var fps by rememberSaveable { mutableIntStateOf(24) }
+    var stageWidthPx by rememberSaveable { mutableIntStateOf(1920) }
+    var stageHeightPx by rememberSaveable { mutableIntStateOf(1080) }
+    val selectedStage = AnimationStage(stageWidthPx, stageHeightPx)
+    var defaultDurationSec by rememberSaveable { mutableFloatStateOf(1.0f) }
 
     var selectedProvider by remember { mutableStateOf(AiModelProvider.GEMINI) }
     var apiKeyOrUrl by remember { mutableStateOf("") }
@@ -243,15 +271,31 @@ private fun MainAppScreen() {
                             throw error
                         }
                         if (backup.exists()) backup.delete()
-                        destination
+                        destination to displayName
                     }
                 }
                 isLoadingLocalModel = false
-                result.onSuccess { modelFile ->
-                    SflipDiagnostics.log("model", "file_selected", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()))
+                result.onSuccess { (modelFile, pickedDisplayName) ->
+                    val profile = LocalScriptBrain.inspectModelFile(modelFile, pickedDisplayName)
+                    if (LocalScriptBrain.isLoaded()) {
+                        runCatching { LocalScriptBrain.release() }
+                        isLocalModelLoaded = false
+                    }
+                    SflipDiagnostics.log(
+                        "model",
+                        "file_selected",
+                        mapOf(
+                            "fileName" to modelFile.name,
+                            "displayName" to pickedDisplayName,
+                            "fileBytes" to modelFile.length(),
+                            "profile" to profile.quantizationLabel,
+                            "compatibility" to profile.compatibility.name,
+                        ),
+                    )
                     localScriptModelFile = modelFile
-                    localScriptBrainStatus = "Local text model selected. It loads only while interpreting a script."
-                    Toast.makeText(context, "Local script model selected. It will load when you draw.", Toast.LENGTH_LONG).show()
+                    localModelDisplayName = pickedDisplayName
+                    localScriptBrainStatus = "${profile.familyLabel} (${"%.1f".format(profile.sizeMegabytes)} MiB) — ${profile.guidance}"
+                    Toast.makeText(context, "Selected ${profile.familyLabel}.", Toast.LENGTH_LONG).show()
                 }.onFailure { error ->
                     SflipDiagnostics.log("model", "file_selection_failed", error = error)
                     localScriptBrainStatus = error.message ?: "Could not load the local script model."
@@ -272,7 +316,8 @@ private fun MainAppScreen() {
                     is LoadedAnimationDocument.ProductionPlan -> {
                         activeProductionPlan = doc.plan
                         fps = doc.plan.fps.coerceIn(1, 30)
-                        selectedStage = doc.plan.stage
+                        stageWidthPx = doc.plan.stage.widthPx
+                        stageHeightPx = doc.plan.stage.heightPx
                         Toast.makeText(context, "Loaded production plan: ${doc.plan.name} (${doc.plan.totalFrames}f @ ${doc.plan.fps}fps)", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -519,7 +564,8 @@ private fun MainAppScreen() {
                                             localScriptBrainStatus = "Initializing the local model on the phone..."
                                             localTaskJob = scope.launch {
                                                 try {
-                                                    LocalScriptBrain.loadModel(context, modelFile)
+                                                    LocalScriptBrain.loadModel(context, modelFile, localModelDisplayName)
+                                                    isLocalModelLoaded = LocalScriptBrain.isLoaded()
                                                     localScriptBrainStatus = "Model initialized. Running a short local inference check..."
                                                     localScriptBrainStatus = LocalScriptBrain.testLoadedModel()
                                                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
@@ -531,9 +577,7 @@ private fun MainAppScreen() {
                                                     localScriptBrainStatus = error.message ?: "Local model test failed."
                                                     Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                                 } finally {
-                                                    withContext(NonCancellable) {
-                                                        runCatching { LocalScriptBrain.release() }
-                                                    }
+                                                    isLocalModelLoaded = LocalScriptBrain.isLoaded()
                                                     isLoadingLocalModel = false
                                                     localTaskJob = null
                                                 }
@@ -549,6 +593,46 @@ private fun MainAppScreen() {
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = { localTaskJob?.cancel() },
                                     ) { Text("Cancel Model Test") }
+                                }
+                                if (isLocalModelLoaded && !isLoadingLocalModel && !isGeneratingLocalDrawing && !isImportingToStudio) {
+                                    OutlinedButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching { LocalScriptBrain.release() }
+                                                isLocalModelLoaded = LocalScriptBrain.isLoaded()
+                                                localScriptBrainStatus = "Local model unloaded from RAM. It will reload on your next model run."
+                                            }
+                                        },
+                                    ) { Text("Unload Model from RAM") }
+                                }
+                                val detectedProfile = remember(localScriptModelFile, localScriptModelFile?.length(), localModelDisplayName) {
+                                    localScriptModelFile?.let { LocalScriptBrain.inspectModelFile(it, localModelDisplayName) }
+                                }
+                                if (detectedProfile != null) {
+                                    val residencyLabel = if (isLocalModelLoaded) "Warm in RAM" else "Cold (on disk)"
+                                    Text(
+                                        "Detected bundle: ${detectedProfile.familyLabel} • ${"%.1f".format(detectedProfile.sizeMegabytes)} MiB • " +
+                                            "Runtime: ${detectedProfile.requiredRuntime} (pinned ${LocalScriptBrain.PINNED_LITERTLM_RUNTIME}) • $residencyLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "Fast local parser for supported scenes",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Switch(
+                                        checked = preferFastDeterministicRoute,
+                                        onCheckedChange = { preferFastDeterministicRoute = it },
+                                        enabled = !isGeneratingLocalDrawing && !isImportingToStudio,
+                                    )
                                 }
                                 Text("Recommended first device test: Qwen3.5-0.8B_int8.litertlm (text-only CPU bundle, approximately 965 MB), with this app's LiteRT-LM 0.19.1 runtime. Download the model file on your phone, then select it here. Model weights stay outside the APK and are loaded only for script interpretation. The smaller 487 MB mixed 4/8-bit bundle requires LiteRT-LM 0.20.0 or newer and is not the supported profile in this build. This text-only model cannot analyse reference images.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Diagnostics are stored privately on this phone. Export the log after a failed attempt and share the .txt file for troubleshooting. Model output and technical errors are included. Your script is not logged directly, but the model may echo parts of it in its response; review the export before sharing. API credentials are redacted. Current log: ${SflipDiagnostics.logFileBytes(context)} bytes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -588,14 +672,13 @@ private fun MainAppScreen() {
                             modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
                             Text("Stage:")
-                            listOf(
-                                "Landscape 16:9" to AnimationStage(1920, 1080),
-                                "Portrait 9:16" to AnimationStage(1080, 1920),
-                                "Square 1:1" to AnimationStage(1080, 1080),
-                            ).forEach { (label, preset) ->
+                            stagePresets.forEach { (label, preset) ->
                                 FilterChip(
                                     selected = selectedStage == preset,
-                                    onClick = { selectedStage = preset },
+                                    onClick = {
+                                        stageWidthPx = preset.widthPx
+                                        stageHeightPx = preset.heightPx
+                                    },
                                     label = { Text(label) }
                                 )
                             }
@@ -617,21 +700,34 @@ private fun MainAppScreen() {
                                 SflipDiagnostics.log("pipeline", "started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx, "modelFile" to localScriptModelFile?.name, "modelBytes" to localScriptModelFile?.length()))
                                 localTaskJob = scope.launch {
                                     var diagnosticStage = "scene_card"
+                                    val pipelineStartMs = android.os.SystemClock.elapsedRealtime()
+                                    var planElapsedMs = 0L
+                                    var compileElapsedMs = 0L
+                                    var verifyElapsedMs = 0L
+                                    var importElapsedMs = 0L
+                                    var routeLabel = "local_model"
                                     try {
                                         val stageSpec = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
-                                        val redBallPlan = RedBallBouncePlanFactory.createIfSupported(
-                                            script = sourceScript,
-                                            fps = fps,
-                                            stage = stageSpec,
-                                            defaultDurationSec = defaultDurationSec,
-                                        )
-                                        val deterministicPlan = redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
-                                            script = sourceScript,
-                                            fps = fps,
-                                            stage = stageSpec,
-                                            defaultDurationSec = defaultDurationSec,
-                                        )
+                                        val planStartMs = android.os.SystemClock.elapsedRealtime()
+                                        val useDeterministic = preferFastDeterministicRoute || localScriptModelFile == null
+                                        val redBallPlan = if (useDeterministic) {
+                                            RedBallBouncePlanFactory.createIfSupported(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                stage = stageSpec,
+                                                defaultDurationSec = defaultDurationSec,
+                                            )
+                                        } else null
+                                        val deterministicPlan = if (useDeterministic) {
+                                            redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                stage = stageSpec,
+                                                defaultDurationSec = defaultDurationSec,
+                                            )
+                                        } else null
                                         val semanticPlan = if (deterministicPlan != null) {
+                                            routeLabel = if (redBallPlan != null) "deterministic_red_ball" else "deterministic_scene_card"
                                             diagnosticStage = "deterministic_scene_card"
                                             localScriptBrainStatus = if (redBallPlan != null) {
                                                 "Building the deterministic red-ball animation (local model skipped)..."
@@ -653,45 +749,54 @@ private fun MainAppScreen() {
                                             val selectedModelFile = localScriptModelFile
                                                 ?: error("This script needs the local .litertlm model because it is outside the supported deterministic scene library.")
                                             diagnosticStage = "model_load"
-                                            localScriptBrainStatus = "Initializing the local model on the phone..."
-                                            LocalScriptBrain.loadModel(context, selectedModelFile)
-                                            try {
-                                                diagnosticStage = "compact_scene_card_inference"
-                                                localScriptBrainStatus = "Understanding the script and planning its scenes..."
-                                                SflipDiagnostics.log(
-                                                    "pipeline",
-                                                    "compact_scene_card_started",
-                                                    mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx),
-                                                )
-                                                val assembledPlan = LocalScriptBrain.interpretSceneCardToPlan(
-                                                    script = sourceScript,
-                                                    fps = fps,
-                                                    stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
-                                                    defaultDurationSec = defaultDurationSec,
-                                                )
-                                                diagnosticStage = "scene_card_assembly"
-                                                SflipDiagnostics.log(
-                                                    "pipeline",
-                                                    "scene_card_assembled",
-                                                    mapOf("scenes" to assembledPlan.scenes.size, "subjects" to assembledPlan.subjects.size, "frames" to assembledPlan.totalFrames),
-                                                )
-                                                assembledPlan
-                                            } finally {
-                                                withContext(NonCancellable) {
-                                                    LocalScriptBrain.release()
-                                                }
+                                            val wasWarm = LocalScriptBrain.isLoaded()
+                                            localScriptBrainStatus = if (wasWarm) {
+                                                "Reusing warm local model in RAM..."
+                                            } else {
+                                                "Initializing the local model on the phone..."
                                             }
+                                            LocalScriptBrain.loadModel(context, selectedModelFile, localModelDisplayName)
+                                            isLocalModelLoaded = LocalScriptBrain.isLoaded()
+                                            diagnosticStage = "compact_scene_card_inference"
+                                            localScriptBrainStatus = "Understanding the script and planning its scenes..."
+                                            SflipDiagnostics.log(
+                                                "pipeline",
+                                                "compact_scene_card_started",
+                                                mapOf(
+                                                    "scriptChars" to sourceScript.length,
+                                                    "fps" to fps,
+                                                    "stageWidth" to selectedStage.widthPx,
+                                                    "stageHeight" to selectedStage.heightPx,
+                                                    "warmEngine" to wasWarm,
+                                                ),
+                                            )
+                                            val assembledPlan = LocalScriptBrain.interpretSceneCardToPlan(
+                                                script = sourceScript,
+                                                fps = fps,
+                                                stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
+                                                defaultDurationSec = defaultDurationSec,
+                                            )
+                                            diagnosticStage = "scene_card_assembly"
+                                            SflipDiagnostics.log(
+                                                "pipeline",
+                                                "scene_card_assembled",
+                                                mapOf("scenes" to assembledPlan.scenes.size, "subjects" to assembledPlan.subjects.size, "frames" to assembledPlan.totalFrames),
+                                            )
+                                            assembledPlan
                                         }
-                                        SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
+                                        planElapsedMs = android.os.SystemClock.elapsedRealtime() - planStartMs
+                                        SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("route" to routeLabel, "planMs" to planElapsedMs, "totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
 
                                         FrameLoader.setProductionPlan(semanticPlan)
                                         activeProductionPlan = semanticPlan
                                         diagnosticStage = "native_drawing_compile"
                                         localScriptBrainStatus = "Compiling editable native frame artwork..."
                                         SflipDiagnostics.log("pipeline", "compiler_started", mapOf("totalFrames" to semanticPlan.totalFrames, "subjects" to semanticPlan.subjects.size))
+                                        val compileStartMs = android.os.SystemClock.elapsedRealtime()
                                         val generated = withContext(Dispatchers.Default) {
                                             NativeScriptDrawingCompiler.compile(semanticPlan)
                                         }
+                                        compileElapsedMs = android.os.SystemClock.elapsedRealtime() - compileStartMs
                                         require(generated.frames.isNotEmpty()) {
                                             "The script did not produce any animation frames."
                                         }
@@ -704,7 +809,13 @@ private fun MainAppScreen() {
                                         }) {
                                             "At least one frame has no drawing content. The animation was not imported."
                                         }
-                                        val verification = GeneratedAnimationVerifier.verify(semanticPlan, generated)
+                                        val verifyStartMs = android.os.SystemClock.elapsedRealtime()
+                                        val verification = GeneratedAnimationVerifier.verify(
+                                            plan = semanticPlan,
+                                            project = generated,
+                                            sourceScript = sourceScript,
+                                        )
+                                        verifyElapsedMs = android.os.SystemClock.elapsedRealtime() - verifyStartMs
                                         SflipDiagnostics.log(
                                             "pipeline",
                                             "verification_report",
@@ -736,6 +847,7 @@ private fun MainAppScreen() {
                                         diagnosticStage = "native_studio_import"
                                         localScriptBrainStatus = "Importing frames into the native animation studio..."
                                         SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
+                                        val importStartMs = android.os.SystemClock.elapsedRealtime()
                                         val importedProjectId = KinetiFrameProjectImporter.importProject(
                                             context = context,
                                             project = generated,
@@ -746,7 +858,29 @@ private fun MainAppScreen() {
                                                 scope.launch { studioImportProgress = completed }
                                             }
                                         }
-                                        SflipDiagnostics.log("pipeline", "studio_import_succeeded", mapOf("projectId" to importedProjectId.toString(), "frames" to generated.frames.size))
+                                        importElapsedMs = android.os.SystemClock.elapsedRealtime() - importStartMs
+                                        val totalElapsedMs = android.os.SystemClock.elapsedRealtime() - pipelineStartMs
+                                        lastPipelineTimingSummary =
+                                            "Last run ($routeLabel): plan ${"%.2f".format(planElapsedMs / 1000.0)}s • " +
+                                            "compile ${"%.2f".format(compileElapsedMs / 1000.0)}s • " +
+                                            "verify ${verifyElapsedMs}ms • " +
+                                            "import ${"%.2f".format(importElapsedMs / 1000.0)}s • " +
+                                            "total ${"%.2f".format(totalElapsedMs / 1000.0)}s"
+                                        SflipDiagnostics.log(
+                                            "pipeline",
+                                            "timing_summary",
+                                            mapOf(
+                                                "route" to routeLabel,
+                                                "planMs" to planElapsedMs,
+                                                "compileMs" to compileElapsedMs,
+                                                "verifyMs" to verifyElapsedMs,
+                                                "importMs" to importElapsedMs,
+                                                "totalMs" to totalElapsedMs,
+                                                "warningCount" to verification.warnings.size,
+                                                "modelWarm" to LocalScriptBrain.isLoaded(),
+                                            ),
+                                        )
+                                        SflipDiagnostics.log("pipeline", "studio_import_succeeded", mapOf("projectId" to importedProjectId.toString(), "frames" to generated.frames.size, "importMs" to importElapsedMs))
                                         pendingAudioImports = emptyList()
                                         val strokeCount = activeProject.frames.sumOf {
                                             it.backgroundStrokes.size + it.foregroundStrokes.size
@@ -770,10 +904,8 @@ private fun MainAppScreen() {
                                         localScriptBrainStatus = error.message ?: "Local script drawing failed."
                                         Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
                                     } finally {
-                                        SflipDiagnostics.log("pipeline", "finished", mapOf("lastStage" to diagnosticStage))
-                                        withContext(NonCancellable) {
-                                            runCatching { LocalScriptBrain.release() }
-                                        }
+                                        SflipDiagnostics.log("pipeline", "finished", mapOf("lastStage" to diagnosticStage, "modelWarm" to LocalScriptBrain.isLoaded()))
+                                        isLocalModelLoaded = LocalScriptBrain.isLoaded()
                                         isGeneratingLocalDrawing = false
                                         isImportingToStudio = false
                                         localTaskJob = null
@@ -793,6 +925,13 @@ private fun MainAppScreen() {
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { localTaskJob?.cancel() },
                             ) { Text("Cancel Current Step") }
+                        }
+                        lastPipelineTimingSummary?.let { summary ->
+                            Text(
+                                summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
 
                         OutlinedButton(

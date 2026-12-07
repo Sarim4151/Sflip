@@ -27,7 +27,7 @@ object DeterministicSceneCardFallback {
         RegexOption.IGNORE_CASE,
     )
     private val unsupportedNounPattern = Regex(
-        """\b(dragon|spaceship|airplane|helicopter|butterfly|robot|monster|alien|castle|city|ocean|explosion|fire|lightning|rain|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
+        """\b(dragon|spaceship|airplane|helicopter|robot|monster|alien|castle|city|ocean|explosion|fire|lightning|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val durationSecPattern = Regex("""\b(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b""", RegexOption.IGNORE_CASE)
@@ -78,6 +78,7 @@ object DeterministicSceneCardFallback {
         EntityTemplate("polygon", Regex("""\b(?:pentagon|hexagon|octagon|diamond|star|polygon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.POLYGON, "polygon", null, 0.18f, 0.18f, ColorRole.ACCENT),
         EntityTemplate("rocket", Regex("""\brocket\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "rocket", "rocket", 0.14f, 0.30f, ColorRole.HIGHLIGHT),
         EntityTemplate("car", Regex("""\b(?:car|truck|bus|van|vehicle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "car", "car", 0.24f, 0.15f, ColorRole.RED),
+        EntityTemplate("butterfly", Regex("""\b(?:butterfly|moth|monarch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "butterfly", "butterfly", 0.09f, 0.08f, ColorRole.ACCENT),
         EntityTemplate("bird", Regex("""\b(?:bird|sparrow|robin|crow|eagle|owl|pigeon|dove|parrot)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "bird", "bird", 0.12f, 0.11f, ColorRole.WATER),
         EntityTemplate("fish", Regex("""\b(?:fish|goldfish|shark|salmon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "fish", "fish", 0.16f, 0.11f, ColorRole.ACCENT),
         EntityTemplate("rabbit", Regex("""\b(?:rabbit|bunny|hare)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "rabbit", "rabbit", 0.14f, 0.16f, ColorRole.HIGHLIGHT),
@@ -86,6 +87,7 @@ object DeterministicSceneCardFallback {
         EntityTemplate("cat", Regex("""\b(?:cat|kitten|fox)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "cat", "cat", 0.16f, 0.15f, ColorRole.ACCENT),
         EntityTemplate("human", Regex("""\b(?:boy|girl|person|human|man|woman|child|character|figure)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "character", "human", 0.14f, 0.34f, ColorRole.FABRIC),
         EntityTemplate("table", Regex("""\b(?:table|desk|bench)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "table", "table", 0.24f, 0.24f, ColorRole.WOOD, isSupportProp = true),
+        EntityTemplate("sofa", Regex("""\b(?:sofa|couch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "sofa", "sofa", 0.30f, 0.22f, ColorRole.FABRIC, isSupportProp = true),
         EntityTemplate("chair", Regex("""\b(?:chair|stool|seat)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "chair", "chair", 0.16f, 0.22f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("door", Regex("""\bdoor\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "door", "door", 0.16f, 0.42f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("window", Regex("""\bwindow\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "window", "window", 0.16f, 0.18f, ColorRole.SKY_BG, isSupportProp = true),
@@ -96,7 +98,10 @@ object DeterministicSceneCardFallback {
         EntityTemplate("cloud", Regex("""\b(?:clouds|cloud)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "cloud", "cloud", 0.20f, 0.12f, ColorRole.HIGHLIGHT, isSkyProp = true),
         EntityTemplate("sun", Regex("""\bsun\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "sun", "sun", 0.14f, 0.14f, ColorRole.ACCENT, isSkyProp = true),
         EntityTemplate("moon", Regex("""\bmoon\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "moon", "moon", 0.12f, 0.12f, ColorRole.HIGHLIGHT, isSkyProp = true),
-        EntityTemplate("rock", Regex("""\b(?:rock|boulder)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rock", "rock", 0.14f, 0.11f, ColorRole.STONE, isSupportProp = true),
+        EntityTemplate("branch", Regex("""\b(?:branch|bough|twig|limb)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "branch", "branch", 0.28f, 0.12f, ColorRole.WOOD, isSupportProp = true),
+        EntityTemplate("rain", Regex("""\b(?:rain|raindrops?|drizzle|downpour)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rain", "rain", 0.78f, 0.56f, ColorRole.WATER),
+        EntityTemplate("water", Regex("""\b(?:pond|lake|river|puddle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "water", "water", 0.40f, 0.16f, ColorRole.WATER, isSupportProp = true),
+        EntityTemplate("rock", Regex("""\b(?:rock|boulder|stone)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rock", "rock", 0.14f, 0.11f, ColorRole.STONE, isSupportProp = true),
         EntityTemplate("hill", Regex("""\b(?:mountain|hill)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "hill", "hill", 0.42f, 0.30f, ColorRole.GROUND_PROP, isSupportProp = true),
     )
 
@@ -287,7 +292,7 @@ object DeterministicSceneCardFallback {
                 supportProps.size == 1 -> if (tmpl.key == "table") 0.26f else 0.76f
                 else -> (0.22f + idx * (0.56f / max(1, supportProps.size - 1))).coerceIn(0.18f, 0.82f)
             }
-            val propY = restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
+            val propY = if (tmpl.key == "branch") 0.36f else restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
             val isSwayingTree = tmpl.key == "tree" && Regex("""\b(sway|sways|swaying|wind)\b""").containsMatchIn(lower)
             val isInteractiveDoor = tmpl.key == "door" && Regex("""\b(open|opens|close|closes)\b""").containsMatchIn(lower)
 
@@ -475,7 +480,7 @@ object DeterministicSceneCardFallback {
                 motionIntent = text.take(300),
                 keyframes = emptyList(),
                 styleHint = tmpl.styleHint ?: ent.matchedWord,
-                depthPlane = DepthPlane.SUBJECT.name,
+                depthPlane = if (tmpl.key == "rain") DepthPlane.EFFECT.name else DepthPlane.SUBJECT.name,
                 bounceCount = bounces,
                 actions = actorActions,
             )
@@ -545,8 +550,20 @@ object DeterministicSceneCardFallback {
                 AnimationSceneCardAction("stop_and_hold", 0.88f, 1.0f),
             )
         }
-        // Test F pattern: bird flies from tree and lands on roof.
-        if (tmpl.key == "bird" && Regex("""\b(fly|flies|flying|lands?)\b""").containsMatchIn(lower)) {
+        // Rain streaks fall diagonally across the mid-sky above the floor.
+        if (tmpl.key == "rain") {
+            return listOf(
+                AnimationSceneCardAction("fall_rain", 0.0f, 1.0f, fromX = 0.50f, fromY = 0.48f, toX = 0.48f, toY = 0.56f),
+            )
+        }
+        // Butterfly flutters across the upper garden path.
+        if (tmpl.key == "butterfly") {
+            return listOf(
+                AnimationSceneCardAction("fly", 0.0f, 1.0f, fromX = 0.36f, fromY = 0.44f, toX = 0.84f, toY = 0.24f, holdAtEnd = false),
+            )
+        }
+        // Test F pattern: bird flies from tree and lands on roof or branch.
+        if (tmpl.key == "bird" && Regex("""\b(fly|flies|flying|lands?|perch|perches)\b""").containsMatchIn(lower)) {
             val landPos = if (toProp != null) {
                 SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, toProp, SpatialRelation.ON, groundY)
             } else {
@@ -594,10 +611,14 @@ object DeterministicSceneCardFallback {
             )
         }
         // Test D / general travel to prop and stop beside it.
-        val destX = if (toProp != null) {
+        val motionConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(text)
+        val destX = if (motionConstraints.forbidHorizontalMovement) {
+            startX
+        } else if (toProp != null) {
             SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, toProp, SpatialRelation.BESIDE, groundY).x
-        } else if (Regex("""\bfrom\s+(?:the\s+)?right\b""").containsMatchIn(lower)) 0.20f else 0.78f
+        } else if (motionConstraints.explicitHorizontalDirection < 0) 0.20f else 0.78f
         val verb = when {
+            Regex("""\b(chase|chases|chasing|pursue|follows?)\b""").containsMatchIn(lower) -> "chase"
             Regex("""\b(run|runs|running|sprint|gallop)\b""").containsMatchIn(lower) -> "run"
             Regex("""\b(walk|walks|walking|stroll)\b""").containsMatchIn(lower) -> "walk"
             Regex("""\b(slide|slides|sliding|glide)\b""").containsMatchIn(lower) -> "slide"

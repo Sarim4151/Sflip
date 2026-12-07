@@ -40,6 +40,10 @@ data class AnimationSceneCardScene(
     val durationSeconds: Float,
     val background: AnimationSceneCardBackground,
     val subjects: List<AnimationSceneCardSubject>,
+    val cameraIntent: String? = null,
+    val transitionOut: SceneTransitionKind = SceneTransitionKind.CUT,
+    val attachments: List<AttachmentConstraint> = emptyList(),
+    val cameraKeyframes: List<CameraShotKeyframe> = emptyList(),
 )
 
 data class AnimationSceneCardBackground(
@@ -123,6 +127,9 @@ data class AnimationSceneCardSubject(
     val bounceCount: Int? = null,
     val components: List<SubjectComponentSpec> = emptyList(),
     val approximationNote: String? = null,
+    val expression: String? = null,
+    val facingLeft: Boolean = false,
+    val morphTargetShape: AnimationSceneCardShape? = null,
 )
 
 data class AnimationSceneCardKeyframe(
@@ -177,6 +184,8 @@ object AnimationSceneCardParser {
         "RABBIT" to AnimationSceneCardShape.ANIMAL,
         "HORSE" to AnimationSceneCardShape.ANIMAL,
         "FOX" to AnimationSceneCardShape.ANIMAL,
+        "BUTTERFLY" to AnimationSceneCardShape.ANIMAL,
+        "MOTH" to AnimationSceneCardShape.ANIMAL,
         "CAR" to AnimationSceneCardShape.VEHICLE,
         "TRUCK" to AnimationSceneCardShape.VEHICLE,
         "BUS" to AnimationSceneCardShape.VEHICLE,
@@ -186,6 +195,8 @@ object AnimationSceneCardParser {
         "TABLE" to AnimationSceneCardShape.FURNITURE,
         "DESK" to AnimationSceneCardShape.FURNITURE,
         "BENCH" to AnimationSceneCardShape.FURNITURE,
+        "SOFA" to AnimationSceneCardShape.FURNITURE,
+        "COUCH" to AnimationSceneCardShape.FURNITURE,
         "CLOUD" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
         "SUN" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
         "MOON" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
@@ -201,6 +212,14 @@ object AnimationSceneCardParser {
         "ROAD" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
         "FLOWER" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
         "LEAF" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "RAIN" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "WATER" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "POND" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "RIVER" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "BRANCH" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "STONE" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "SPARK" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
+        "PARTICLE" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
         "ENV_OBJECT" to AnimationSceneCardShape.ENVIRONMENT_OBJECT,
     )
 
@@ -354,6 +373,9 @@ object AnimationSceneCardParser {
                     bounceCount = if (subject.has("bounceCount") && !subject.isNull("bounceCount")) subject.optInt("bounceCount") else null,
                     components = parseOptionalComponents(subject.optJSONArray("components")),
                     approximationNote = subject.optNullableString("approximationNote"),
+                    expression = subject.optNullableString("expression"),
+                    facingLeft = subject.optBoolean("facingLeft", false),
+                    morphTargetShape = subject.optNullableString("morphTargetShape")?.let { parseShape(it) },
                 ).also { validateSubject(it, sceneIndex, subjectIndex) }
             }
             require(subjects.map { it.id }.distinct().size == subjects.size) {
@@ -376,9 +398,47 @@ object AnimationSceneCardParser {
                 durationSeconds = duration,
                 background = background,
                 subjects = subjects,
+                cameraIntent = scene.optNullableString("cameraIntent"),
+                transitionOut = SceneTransitionKind.parseOrNull(scene.optNullableString("transitionOut")) ?: SceneTransitionKind.CUT,
+                attachments = parseOptionalAttachments(scene.optJSONArray("attachments")),
+                cameraKeyframes = parseOptionalCameraKeyframes(scene.optJSONArray("cameraKeyframes")),
             )
         }
         return AnimationSceneCard(version, title, scenes, unsupportedSubjects).also { validateStableSubjects(it) }
+    }
+
+    private fun parseOptionalAttachments(array: JSONArray?): List<AttachmentConstraint> {
+        if (array == null) return emptyList()
+        require(array.length() <= 16) { "Scene attachments must contain at most 16 constraints." }
+        return (0 until array.length()).mapNotNull { idx ->
+            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+            val childId = obj.optString("childId", "").trim()
+            val parentId = obj.optString("parentId", "").trim()
+            if (childId.isBlank() || parentId.isBlank()) return@mapNotNull null
+            AttachmentConstraint(
+                childId = childId,
+                parentId = parentId,
+                jointId = obj.optString("jointId", "right_arm").trim().ifBlank { "right_arm" },
+                offsetX = obj.optDouble("offsetX", 0.04).toFloat().coerceIn(-0.4f, 0.4f),
+                offsetY = obj.optDouble("offsetY", -0.02).toFloat().coerceIn(-0.4f, 0.4f),
+                startProgress = obj.optDouble("startProgress", 0.0).toFloat().coerceIn(0f, 1f),
+                endProgress = obj.optDouble("endProgress", 1.0).toFloat().coerceIn(0f, 1f),
+            )
+        }
+    }
+
+    private fun parseOptionalCameraKeyframes(array: JSONArray?): List<CameraShotKeyframe> {
+        if (array == null) return emptyList()
+        require(array.length() <= 16) { "Camera keyframes must contain at most 16 entries." }
+        return (0 until array.length()).mapNotNull { idx ->
+            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+            CameraShotKeyframe(
+                progress = obj.optDouble("progress", idx.toDouble() / max(1, array.length() - 1)).toFloat().coerceIn(0f, 1f),
+                panX = obj.optDouble("panX", 0.0).toFloat().coerceIn(-0.4f, 0.4f),
+                panY = obj.optDouble("panY", 0.0).toFloat().coerceIn(-0.4f, 0.4f),
+                zoom = obj.optDouble("zoom", 1.0).toFloat().coerceIn(0.6f, 2.0f),
+            )
+        }.sortedBy { it.progress }
     }
 
     private fun parseOptionalComponents(array: JSONArray?): List<SubjectComponentSpec> {
@@ -602,14 +662,6 @@ object AnimationSceneCardScriptNormalizer {
         """\b(?:(?:clear|bright|dark|light|night|evening|sunset|plain|solid)\s+)?(?:[a-z]+\s+){0,2}(sky|background|backdrop|wall)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val leftToRightPattern = Regex(
-        """\bleft\b[\s\S]{0,40}\bright\b|\bfrom\s+(?:the\s+)?left\b|\btowards?\s+(?:the\s+)?right\b|\brightward\b|\bto\s+(?:the\s+)?right\b""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val rightToLeftPattern = Regex(
-        """\bright\b[\s\S]{0,40}\bleft\b|\bfrom\s+(?:the\s+)?right\b|\btowards?\s+(?:the\s+)?left\b|\bleftward\b|\bto\s+(?:the\s+)?left\b""",
-        RegexOption.IGNORE_CASE,
-    )
     private val downwardPattern = Regex(
         """\b(fall|falls|falling|drop|drops|dropping|downward|from\s+above|top\s+to\s+bottom)\b""",
         RegexOption.IGNORE_CASE,
@@ -681,26 +733,12 @@ object AnimationSceneCardScriptNormalizer {
         val scriptSkyMention = skyMentionPattern.find(scriptTrimmed)?.value
         val scriptSkyColor = scriptSkyMention?.let { matchSkyColor(it) }
 
-        val scriptHasLeftToRight = leftToRightPattern.containsMatchIn(scriptTrimmed)
-        val scriptHasRightToLeft = rightToLeftPattern.containsMatchIn(scriptTrimmed)
-        val scriptDirection = when {
-            scriptHasLeftToRight && !scriptHasRightToLeft -> 1
-            scriptHasRightToLeft && !scriptHasLeftToRight -> -1
-            scriptHasLeftToRight && scriptHasRightToLeft -> {
-                val lrIndex = leftToRightPattern.find(scriptTrimmed)?.range?.first ?: Int.MAX_VALUE
-                val rlIndex = rightToLeftPattern.find(scriptTrimmed)?.range?.first ?: Int.MAX_VALUE
-                if (lrIndex <= rlIndex) 1 else -1
-            }
-            else -> 0
-        }
-        val scriptWantsStopHold = stopHoldPattern.containsMatchIn(scriptTrimmed)
+        val motionConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(scriptTrimmed)
+        val scriptDirection = motionConstraints.explicitHorizontalDirection
+        val scriptForbidsHorizontal = motionConstraints.forbidHorizontalMovement
+        val scriptWantsStopHold = motionConstraints.wantsStopHold
         val scriptHasGroundContact = groundContactPattern.containsMatchIn(scriptTrimmed)
-        val scriptPureStationary = pureStationaryPattern.containsMatchIn(scriptTrimmed) &&
-            !horizontalTravelPattern.containsMatchIn(scriptTrimmed) &&
-            !downwardPattern.containsMatchIn(scriptTrimmed) &&
-            !upwardPattern.containsMatchIn(scriptTrimmed) &&
-            !Regex("""\b(bounce|bounces|jump|jumps|rotate|rotates|spin|spins|scale|grow|shrink)\b""", RegexOption.IGNORE_CASE)
-                .containsMatchIn(scriptTrimmed)
+        val scriptPureStationary = motionConstraints.isPureStationary
 
         // Track last raw and repaired positions across scenes for clean multi-scene hold continuity.
         val lastRawEndX = mutableMapOf<String, Float>()
@@ -793,6 +831,7 @@ object AnimationSceneCardScriptNormalizer {
                         script = scriptTrimmed,
                         isSingleInScene = isSingleInScene,
                         scriptDirection = scriptDirection,
+                        scriptForbidsHorizontal = scriptForbidsHorizontal,
                         scriptWantsStopHold = scriptWantsStopHold,
                         scriptHasGroundContact = scriptHasGroundContact,
                         repairs = repairs,
@@ -941,10 +980,10 @@ object AnimationSceneCardScriptNormalizer {
         // Sky and floor must remain visually distinct even when the script uses the same
         // generic grey word for both. Prefer a lighter neutral sky over recoloring the floor.
         if (ground != null && sky == ground) {
-            val replacement = when (ground) {
-                ColorRole.STONE -> ColorRole.METAL
-                ColorRole.METAL -> ColorRole.STONE
-                ColorRole.SKY_BG -> ColorRole.HIGHLIGHT
+            val replacement = when {
+                ground == ColorRole.STONE && scriptSkyColor == ColorRole.STONE -> ColorRole.METAL
+                ground == ColorRole.METAL -> ColorRole.STONE
+                ground == ColorRole.SKY_BG -> ColorRole.HIGHLIGHT
                 else -> ColorRole.SKY_BG
             }
             repairs += "scene ${sceneIndex + 1} background: separated skyColor ${sky.name} -> ${replacement.name} to contrast with groundColor ${ground.name}"
@@ -960,33 +999,39 @@ object AnimationSceneCardScriptNormalizer {
         script: String,
         isSingleInScene: Boolean,
         scriptDirection: Int,
+        scriptForbidsHorizontal: Boolean,
         scriptWantsStopHold: Boolean,
         scriptHasGroundContact: Boolean,
         repairs: MutableList<String>,
     ): AnimationSceneCardSubject {
+        val cleanedScript = ActionSemanticsRegistry.stripNegatedMotionClauses(script)
         val motionText = "${subject.motionName} ${subject.motionIntent}"
-        val combinedMotionText = if (isSingleInScene) "$motionText $script" else motionText
+        val cleanedMotionText = ActionSemanticsRegistry.stripNegatedMotionClauses(motionText)
+        val combinedMotionText = if (isSingleInScene) "$cleanedMotionText $cleanedScript" else cleanedMotionText
         val inferredKind = MotionKind.infer(combinedMotionText)
+        val contract = ActionSemanticsRegistry.contractFor(inferredKind)
         val modelDirection = MotionDirection.parseOrNull(subject.direction)
-        // For a bounce, model-invented direction is not authoritative. Only an explicit
-        // left/right cue in the user's script permits horizontal travel.
-        val explicitDir = if (inferredKind == MotionKind.BOUNCE && scriptDirection == 0) null else modelDirection
+        // For in-place-by-default actions (bounce, jump, fall, wave, sway, grow, converse, react, morph),
+        // model-invented horizontal direction is ignored unless the user's non-negated script requests it.
+        val suppressModelDir = (isSingleInScene && scriptForbidsHorizontal) ||
+            (contract.forbidHorizontalWhenUnqualified && scriptDirection == 0)
+        val explicitDir = if (suppressModelDir) null else modelDirection
+        val motionTextDir = if (suppressModelDir) 0 else ActionSemanticsRegistry.detectHorizontalDirection(motionText)
 
         val localDir = when {
+            isSingleInScene && scriptForbidsHorizontal -> 0
             explicitDir == MotionDirection.LEFT_TO_RIGHT -> 1
             explicitDir == MotionDirection.RIGHT_TO_LEFT -> -1
-            leftToRightPattern.containsMatchIn(motionText) -> 1
-            rightToLeftPattern.containsMatchIn(motionText) -> -1
+            motionTextDir != 0 -> motionTextDir
             isSingleInScene -> scriptDirection
             else -> 0
         }
 
-        val isHorizontalTravel = if (inferredKind == MotionKind.BOUNCE) {
-            scriptDirection != 0
-        } else {
-            inferredKind in setOf(MotionKind.SLIDE, MotionKind.MOVE, MotionKind.ROLL) ||
-                horizontalTravelPattern.containsMatchIn(combinedMotionText) ||
-                (inferredKind == MotionKind.JUMP && localDir != 0)
+        val isHorizontalTravel = when {
+            isSingleInScene && scriptForbidsHorizontal -> false
+            contract.forbidHorizontalWhenUnqualified -> scriptDirection != 0
+            else -> contract.allowsImplicitHorizontalTravel ||
+                horizontalTravelPattern.containsMatchIn(combinedMotionText)
         }
         val wantsHold = subject.holdAtEnd == true ||
             stopHoldPattern.containsMatchIn(motionText) ||
@@ -1073,7 +1118,7 @@ object AnimationSceneCardScriptNormalizer {
 
         // A bounce is a vertical arc by default. Replace contradictory or underspecified
         // model keyframes with a deterministic one-bounce trajectory and keep X fixed.
-        if (inferredKind == MotionKind.BOUNCE && scriptDirection == 0) {
+        if (inferredKind == MotionKind.BOUNCE && (scriptDirection == 0 || scriptForbidsHorizontal)) {
             val keys = subject.keyframes
             val xSpan = if (keys.isEmpty()) 0f else keys.maxOf { it.x } - keys.minOf { it.x }
             val ySpan = if (keys.isEmpty()) 0f else keys.maxOf { it.y } - keys.minOf { it.y }
@@ -1203,18 +1248,38 @@ object AnimationSceneCardScriptNormalizer {
             }
         }
 
-        // Otherwise ground-snap if floating on a floor-grounded non-falling action (e.g. jump in place).
-        if (snapFloor && restY != null) {
-            val nextKeys = if (subject.keyframes.isEmpty()) {
-                emptyList()
-            } else {
-                subject.keyframes.map { it.copy(y = restY) }
-            }
-            repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: seated onto floor y=${subject.y} -> $restY"
-            return subject.copy(y = restY, keyframes = nextKeys)
+        // Clamp model-invented horizontal drift on non-bounce in-place actions (e.g. jump, fall, wave, grow, rotate, scale)
+        // whenever no horizontal direction was requested or the script explicitly forbids horizontal travel.
+        val clampInPlaceX = (isSingleInScene && scriptForbidsHorizontal) ||
+            (contract.forbidHorizontalWhenUnqualified && scriptDirection == 0 && localDir == 0)
+        val rawXSpan = if (subject.keyframes.size >= 2) {
+            subject.keyframes.maxOf { it.x } - subject.keyframes.minOf { it.x }
+        } else {
+            0f
+        }
+        var working = subject
+        if (clampInPlaceX && rawXSpan > 0.02f) {
+            val lockedX = subject.x.coerceIn(0.08f, 0.92f)
+            working = working.copy(
+                x = lockedX,
+                direction = "STATIONARY",
+                keyframes = working.keyframes.map { it.copy(x = lockedX) },
+            )
+            repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: clamped unintended horizontal drift (span=${"%.3f".format(rawXSpan)}) to fixed x=$lockedX for in-place $inferredKind"
         }
 
-        return subject
+        // Otherwise ground-snap if floating on a floor-grounded non-falling action (e.g. jump in place).
+        if (snapFloor && restY != null) {
+            val nextKeys = if (working.keyframes.isEmpty()) {
+                emptyList()
+            } else {
+                working.keyframes.map { it.copy(y = restY) }
+            }
+            repairs += "subject '${subject.id}' scene ${sceneIndex + 1}: seated onto floor y=${working.y} -> $restY"
+            return working.copy(y = restY, keyframes = nextKeys)
+        }
+
+        return working
     }
 
     private fun shouldSnapToGround(subject: AnimationSceneCardSubject, groundY: Float): Boolean {
@@ -1301,11 +1366,11 @@ object AnimationSceneCardScriptNormalizer {
         AnimationSceneCardShape.BALL -> listOf("ball", "sphere", "orb")
         AnimationSceneCardShape.BOX -> listOf("box", "crate", "cube", "package", "parcel", "block", "rectangle")
         AnimationSceneCardShape.HUMAN -> listOf("person", "human", "character", "boy", "girl", "man", "woman", "figure")
-        AnimationSceneCardShape.ANIMAL -> listOf("animal", "cat", "dog", "fox", "pet", "rabbit", "bunny", "wolf", "horse", "bird", "fish")
+        AnimationSceneCardShape.ANIMAL -> listOf("animal", "cat", "dog", "fox", "pet", "rabbit", "bunny", "wolf", "horse", "bird", "fish", "butterfly", "moth")
         AnimationSceneCardShape.TREE -> listOf("tree", "pine", "oak", "sapling")
-        AnimationSceneCardShape.VEHICLE -> listOf("car", "truck", "bus", "van", "vehicle")
-        AnimationSceneCardShape.FURNITURE -> listOf("table", "chair", "desk", "bench", "stool")
-        AnimationSceneCardShape.ENVIRONMENT_OBJECT -> listOf("cloud", "sun", "moon", "rock", "mountain", "hill", "house", "building", "roof", "door", "window", "road", "flower", "leaf")
+        AnimationSceneCardShape.VEHICLE -> listOf("car", "truck", "bus", "van", "vehicle", "rocket")
+        AnimationSceneCardShape.FURNITURE -> listOf("table", "chair", "desk", "bench", "stool", "sofa", "couch")
+        AnimationSceneCardShape.ENVIRONMENT_OBJECT -> listOf("cloud", "sun", "moon", "rock", "stone", "mountain", "hill", "house", "building", "roof", "door", "window", "road", "flower", "leaf", "rain", "water", "pond", "river", "branch", "spark")
         AnimationSceneCardShape.COMPOSITE -> listOf("object", "item", "prop", "composite")
     }
 
@@ -1412,6 +1477,28 @@ object AnimationSceneCardPlanAssembler {
                 )
             }
 
+            // Apply temporary parent-child attachment constraints (pick-up / carry / place).
+            scene.attachments.forEach { constraint ->
+                val parentIdx = actions.indexOfLast { it.sceneId == sceneId && it.subjectId == constraint.parentId }
+                val childIdx = actions.indexOfLast { it.sceneId == sceneId && it.subjectId == constraint.childId }
+                val parentBp = subjectsById[constraint.parentId]?.drawingBlueprint
+                val childBp = subjectsById[constraint.childId]?.drawingBlueprint
+                if (parentIdx >= 0 && childIdx >= 0 && parentBp != null && childBp != null) {
+                    val parentAction = actions[parentIdx]
+                    val childAction = actions[childIdx]
+                    val attachedPoses = MotionGeneratorRegistry.applyAttachmentConstraint(
+                        childPoses = childAction.keyPoses,
+                        childBlueprint = childBp,
+                        parentPoses = parentAction.keyPoses,
+                        parentBlueprint = parentBp,
+                        constraint = constraint,
+                        sceneStartFrame = sceneStart,
+                        frameCount = frameCount,
+                    )
+                    actions[childIdx] = childAction.copy(keyPoses = attachedPoses)
+                }
+            }
+
             scenes += AnimationScenePlan(
                 id = sceneId,
                 title = scene.title,
@@ -1425,7 +1512,7 @@ object AnimationSceneCardPlanAssembler {
                 startFrame = sceneStart,
                 endFrameExclusive = sceneEnd,
                 description = scene.description.ifBlank { scene.title },
-                cameraIntent = "fixed camera",
+                cameraIntent = scene.cameraIntent?.takeIf { it.isNotBlank() } ?: "fixed camera",
             )
             sceneStart = sceneEnd
         }

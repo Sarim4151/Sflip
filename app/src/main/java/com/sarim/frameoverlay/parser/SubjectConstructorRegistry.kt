@@ -76,17 +76,32 @@ object SubjectConstructorRegistry {
         stylePreset: ArtStylePreset = ArtStylePreset.FLAT_CARTOON,
     ): AnimationSubjectPlan {
         val constructed = constructorFor(subject.shape).construct(subject, stage)
-        val styledParts = if (stylePreset == ArtStylePreset.OUTLINE_ONLY) {
-            constructed.parts.map { it.copy(fillRole = null, fillSeed = null) }
+        val orientedJoints = if (subject.facingLeft) {
+            constructed.joints.map { it.copy(bindX = (1f - it.bindX).coerceIn(0f, 1f)) }
+        } else {
+            constructed.joints
+        }
+        val orientedParts = if (subject.facingLeft) {
+            constructed.parts.map { part ->
+                part.copy(
+                    points = part.points.map { pt -> AnimationDrawingPoint((1f - pt.x).coerceIn(0f, 1f), pt.y) },
+                    fillSeed = part.fillSeed?.let { seed -> AnimationDrawingPoint((1f - seed.x).coerceIn(0f, 1f), seed.y) },
+                )
+            }
         } else {
             constructed.parts
+        }
+        val styledParts = if (stylePreset == ArtStylePreset.OUTLINE_ONLY) {
+            orientedParts.map { it.copy(fillRole = null, fillSeed = null) }
+        } else {
+            orientedParts
         }
         val blueprint = AnimationDrawingBlueprint(
             anchorX = subject.x.coerceIn(0f, 1f),
             anchorY = subject.y.coerceIn(0f, 1f),
             scaleX = constructed.scaleX.coerceIn(0.02f, 1.5f),
             scaleY = constructed.scaleY.coerceIn(0.02f, 1.5f),
-            joints = constructed.joints,
+            joints = orientedJoints,
             parts = styledParts,
         )
         val depth = DepthPlane.parseOrNull(subject.depthPlane)
@@ -112,6 +127,9 @@ object SubjectConstructorRegistry {
                 add(subject.color.name)
                 add(subject.description)
                 subject.styleHint?.let { add("style:$it") }
+                subject.expression?.takeIf { it.isNotBlank() }?.let { add("expression:${it.lowercase()}") }
+                if (subject.facingLeft) add("facing:left")
+                subject.morphTargetShape?.let { add("morph:${it.name}") }
             },
             drawingBlueprint = blueprint,
         )
@@ -690,7 +708,7 @@ object SubjectConstructorRegistry {
             ),
             AnimationDrawingPartPlan("left_eye", "head", listOf(AnimationDrawingPoint(0.45f, 0.185f), AnimationDrawingPoint(0.45f, 0.205f)), false, ColorRole.OUTLINE, null, null, 9, false),
             AnimationDrawingPartPlan("right_eye", "head", listOf(AnimationDrawingPoint(0.55f, 0.185f), AnimationDrawingPoint(0.55f, 0.205f)), false, ColorRole.OUTLINE, null, null, 10, false),
-            AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.245f), AnimationDrawingPoint(0.50f, 0.26f), AnimationDrawingPoint(0.54f, 0.245f)), false, ColorRole.OUTLINE, null, null, 11, true),
+            buildHumanMouthPart(subject),
             AnimationDrawingPartPlan("right_arm", "right_arm", rectanglePoints(0.64f, 0.35f, 0.74f, 0.58f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.46f), 12, false),
             AnimationDrawingPartPlan("right_hand", "right_arm", ellipsePoints(0.69f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.61f), 13, true),
         )
@@ -701,7 +719,7 @@ object SubjectConstructorRegistry {
             parts = parts,
             kind = "human",
             bottomLocalY = 0.96f,
-            secondaryJointIds = listOf("left_leg", "right_leg", "left_arm", "right_arm"),
+            secondaryJointIds = listOf("left_leg", "right_leg", "left_arm", "right_arm", "head"),
         )
     }
 
@@ -709,6 +727,51 @@ object SubjectConstructorRegistry {
         val desc = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
         val col = subject.color
         return when {
+            Regex("""\b(butterfly|moth|monarch|dragonfly)\b""").containsMatchIn(desc) -> {
+                val joints = listOf(
+                    AnimationDrawingJointPlan("root", null, 0.50f, 0.52f),
+                    AnimationDrawingJointPlan("left_wing", "root", 0.48f, 0.50f),
+                    AnimationDrawingJointPlan("right_wing", "root", 0.52f, 0.50f),
+                )
+                val parts = listOf(
+                    AnimationDrawingPartPlan(
+                        "left_upper_wing", "left_wing",
+                        ellipsePoints(0.28f, 0.36f, 0.20f, 0.16f, 14),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.28f, 0.36f), 0, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "left_lower_wing", "left_wing",
+                        ellipsePoints(0.32f, 0.62f, 0.15f, 0.13f, 12),
+                        true, ColorRole.OUTLINE, ColorRole.HIGHLIGHT, AnimationDrawingPoint(0.32f, 0.62f), 1, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "right_upper_wing", "right_wing",
+                        ellipsePoints(0.72f, 0.36f, 0.20f, 0.16f, 14),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.72f, 0.36f), 2, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "right_lower_wing", "right_wing",
+                        ellipsePoints(0.68f, 0.62f, 0.15f, 0.13f, 12),
+                        true, ColorRole.OUTLINE, ColorRole.HIGHLIGHT, AnimationDrawingPoint(0.68f, 0.62f), 3, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "thorax", "root",
+                        ellipsePoints(0.50f, 0.52f, 0.045f, 0.22f, 12),
+                        true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.52f), 4, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "antenna_l", "root",
+                        listOf(AnimationDrawingPoint(0.49f, 0.30f), AnimationDrawingPoint(0.42f, 0.16f)),
+                        false, ColorRole.OUTLINE, null, null, 5, false,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "antenna_r", "root",
+                        listOf(AnimationDrawingPoint(0.51f, 0.30f), AnimationDrawingPoint(0.58f, 0.16f)),
+                        false, ColorRole.OUTLINE, null, null, 6, false,
+                    ),
+                )
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "butterfly", 0.76f, listOf("left_wing", "right_wing"))
+            }
             Regex("""\b(bird|sparrow|robin|crow|eagle|owl|pigeon|dove|duck|parrot)\b""").containsMatchIn(desc) -> {
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.56f),
@@ -898,9 +961,19 @@ object SubjectConstructorRegistry {
 
     private fun buildFurniture(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {
         val descriptor = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
+        val isSofa = Regex("""\b(sofa|couch|loveseat)\b""").containsMatchIn(descriptor)
         val isChair = Regex("""\b(chair|stool|seat)\b""").containsMatchIn(descriptor)
         val fill = subject.color
-        val parts = if (isChair) {
+        val parts = if (isSofa) {
+            listOf(
+                AnimationDrawingPartPlan("backrest", "root", rectanglePoints(0.10f, 0.24f, 0.90f, 0.62f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.42f), 0, false),
+                AnimationDrawingPartPlan("seat_cushion", "root", rectanglePoints(0.12f, 0.56f, 0.88f, 0.82f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.69f), 1, false),
+                AnimationDrawingPartPlan("arm_left", "root", rectanglePoints(0.05f, 0.42f, 0.16f, 0.84f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.105f, 0.63f), 2, false),
+                AnimationDrawingPartPlan("arm_right", "root", rectanglePoints(0.84f, 0.42f, 0.95f, 0.84f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.895f, 0.63f), 3, false),
+                AnimationDrawingPartPlan("leg_left", "root", rectanglePoints(0.10f, 0.84f, 0.18f, 0.95f), true, ColorRole.OUTLINE, ColorRole.WOOD, AnimationDrawingPoint(0.14f, 0.895f), 4, false),
+                AnimationDrawingPartPlan("leg_right", "root", rectanglePoints(0.82f, 0.84f, 0.90f, 0.95f), true, ColorRole.OUTLINE, ColorRole.WOOD, AnimationDrawingPoint(0.86f, 0.895f), 5, false),
+            )
+        } else if (isChair) {
             listOf(
                 AnimationDrawingPartPlan("backrest", "root", rectanglePoints(0.20f, 0.08f, 0.32f, 0.56f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.26f, 0.32f), 0, false),
                 AnimationDrawingPartPlan("left_leg", "root", rectanglePoints(0.20f, 0.56f, 0.31f, 0.95f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.255f, 0.75f), 1, false),
@@ -1000,6 +1073,100 @@ object SubjectConstructorRegistry {
                 ),
                 "terrain", 0.95f,
             )
+            Regex("""\b(rain|raindrop|raindrops|drizzle|downpour|shower)\b""").containsMatchIn(descriptor) -> {
+                val dropColor = if (subject.color == ColorRole.OUTLINE) ColorRole.WATER else subject.color
+                val drops = listOf(
+                    0.12f to 0.10f, 0.28f to 0.24f, 0.44f to 0.12f, 0.60f to 0.28f,
+                    0.76f to 0.14f, 0.88f to 0.32f, 0.18f to 0.56f, 0.36f to 0.66f,
+                    0.54f to 0.52f, 0.72f to 0.64f, 0.84f to 0.72f, 0.24f to 0.82f,
+                ).mapIndexed { idx, (dx, dy) ->
+                    AnimationDrawingPartPlan(
+                        id = "drop_$idx",
+                        jointId = "root",
+                        points = listOf(
+                            AnimationDrawingPoint(dx, dy),
+                            AnimationDrawingPoint((dx - 0.03f).coerceIn(0.01f, 0.99f), (dy + 0.12f).coerceIn(0.01f, 0.99f)),
+                        ),
+                        closed = false,
+                        strokeRole = dropColor,
+                        depthOrder = idx,
+                        smooth = false,
+                    )
+                }
+                ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), drops, "rain", 0.95f)
+            }
+            Regex("""\b(water|pond|lake|river|puddle|wave|waves)\b""").containsMatchIn(descriptor) -> {
+                val waterColor = if (subject.color == ColorRole.OUTLINE) ColorRole.WATER else subject.color
+                val parts = listOf(
+                    AnimationDrawingPartPlan(
+                        "water_body", "root",
+                        listOf(
+                            AnimationDrawingPoint(0.04f, 0.42f),
+                            AnimationDrawingPoint(0.24f, 0.34f),
+                            AnimationDrawingPoint(0.50f, 0.44f),
+                            AnimationDrawingPoint(0.76f, 0.34f),
+                            AnimationDrawingPoint(0.96f, 0.42f),
+                            AnimationDrawingPoint(0.96f, 0.94f),
+                            AnimationDrawingPoint(0.04f, 0.94f),
+                            AnimationDrawingPoint(0.04f, 0.42f),
+                        ),
+                        true, ColorRole.OUTLINE, waterColor, AnimationDrawingPoint(0.50f, 0.70f), 0, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "ripple_1", "root",
+                        listOf(AnimationDrawingPoint(0.18f, 0.62f), AnimationDrawingPoint(0.36f, 0.58f), AnimationDrawingPoint(0.52f, 0.62f)),
+                        false, ColorRole.HIGHLIGHT, null, null, 1, true,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "ripple_2", "root",
+                        listOf(AnimationDrawingPoint(0.54f, 0.76f), AnimationDrawingPoint(0.70f, 0.72f), AnimationDrawingPoint(0.84f, 0.76f)),
+                        false, ColorRole.HIGHLIGHT, null, null, 2, true,
+                    ),
+                )
+                ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts, "water", 0.94f)
+            }
+            Regex("""\b(branch|bough|limb|twig|perch)\b""").containsMatchIn(descriptor) -> {
+                val parts = listOf(
+                    AnimationDrawingPartPlan(
+                        "main_branch", "root",
+                        listOf(
+                            AnimationDrawingPoint(0.04f, 0.56f),
+                            AnimationDrawingPoint(0.50f, 0.46f),
+                            AnimationDrawingPoint(0.96f, 0.40f),
+                            AnimationDrawingPoint(0.96f, 0.50f),
+                            AnimationDrawingPoint(0.50f, 0.58f),
+                            AnimationDrawingPoint(0.04f, 0.68f),
+                            AnimationDrawingPoint(0.04f, 0.56f),
+                        ),
+                        true, ColorRole.OUTLINE, ColorRole.WOOD, AnimationDrawingPoint(0.50f, 0.52f), 0, false,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "leaf_tip", "root",
+                        ellipsePoints(0.86f, 0.34f, 0.09f, 0.06f, 10),
+                        true, ColorRole.OUTLINE, ColorRole.FOLIAGE, AnimationDrawingPoint(0.86f, 0.34f), 1, true,
+                    ),
+                )
+                ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts, "branch", 0.68f)
+            }
+            Regex("""\b(spark|sparks|particle|particles|burst|dust|confetti)\b""").containsMatchIn(descriptor) -> {
+                val rayCount = 8
+                val rays = (0 until rayCount).map { idx ->
+                    val angle = 2f * PI.toFloat() * idx / rayCount.toFloat()
+                    AnimationDrawingPartPlan(
+                        id = "ray_$idx",
+                        jointId = "root",
+                        points = listOf(
+                            AnimationDrawingPoint((0.50f + 0.14f * cos(angle)).coerceIn(0f, 1f), (0.50f + 0.14f * sin(angle)).coerceIn(0f, 1f)),
+                            AnimationDrawingPoint((0.50f + 0.44f * cos(angle)).coerceIn(0f, 1f), (0.50f + 0.44f * sin(angle)).coerceIn(0f, 1f)),
+                        ),
+                        closed = false,
+                        strokeRole = subject.color,
+                        depthOrder = idx,
+                        smooth = false,
+                    )
+                }
+                ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), rays, "particle", 0.94f)
+            }
             Regex("""\b(rock|boulder|stone)\b""").containsMatchIn(descriptor) -> ConstructedSubjectGeometry(
                 subject.width, subject.height, rootOnly(),
                 listOf(
@@ -1101,6 +1268,97 @@ object SubjectConstructorRegistry {
             AnimationDrawingPoint((cx + r * cos(angle)).coerceIn(0f, 1f), (cy + r * sin(angle)).coerceIn(0f, 1f))
         }
         return pts + pts.first()
+    }
+
+    private fun buildHumanMouthPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
+        val expr = (subject.expression ?: "${subject.description} ${subject.styleHint.orEmpty()}").lowercase()
+        return when {
+            Regex("""\b(surprised|shocked|startled|gasp|amazed)\b""").containsMatchIn(expr) ->
+                AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.032f, 0.028f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 11, true)
+            Regex("""\b(talking|speaking|chatting|shouting)\b""").containsMatchIn(expr) ->
+                AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.042f, 0.020f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 11, true)
+            Regex("""\b(sad|frown|worried|angry)\b""").containsMatchIn(expr) ->
+                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.26f), AnimationDrawingPoint(0.50f, 0.242f), AnimationDrawingPoint(0.54f, 0.26f)), false, ColorRole.OUTLINE, null, null, 11, true)
+            else ->
+                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.245f), AnimationDrawingPoint(0.50f, 0.26f), AnimationDrawingPoint(0.54f, 0.245f)), false, ColorRole.OUTLINE, null, null, 11, true)
+        }
+    }
+
+    /** Returns a canonical closed local contour for shape-morph interpolation targets. */
+    fun canonicalMorphContour(targetShape: AnimationSceneCardShape, samples: Int = 24): List<AnimationDrawingPoint> {
+        val raw = when (targetShape) {
+            AnimationSceneCardShape.CIRCLE, AnimationSceneCardShape.BALL -> ellipsePoints(0.5f, 0.5f, 0.45f, 0.45f, samples)
+            AnimationSceneCardShape.ELLIPSE -> ellipsePoints(0.5f, 0.5f, 0.46f, 0.34f, samples)
+            AnimationSceneCardShape.TRIANGLE -> listOf(
+                AnimationDrawingPoint(0.50f, 0.05f),
+                AnimationDrawingPoint(0.95f, 0.94f),
+                AnimationDrawingPoint(0.05f, 0.94f),
+                AnimationDrawingPoint(0.50f, 0.05f),
+            )
+            AnimationSceneCardShape.POLYGON -> starPoints(5, 0.5f, 0.5f, 0.45f, 0.22f)
+            AnimationSceneCardShape.ROUNDED_RECTANGLE -> roundedRectanglePoints(0.06f, 0.08f, 0.94f, 0.92f, 0.24f, 4)
+            else -> rectanglePoints(0.06f, 0.08f, 0.94f, 0.92f).let { it + it.first() }
+        }
+        return resampleClosedContour(raw, samples)
+    }
+
+    /** Resamples any closed polyline to [sampleCount] evenly arc-length-spaced vertices (plus closing point). */
+    fun resampleClosedContour(input: List<AnimationDrawingPoint>, sampleCount: Int = 24): List<AnimationDrawingPoint> {
+        val n = sampleCount.coerceIn(6, 48)
+        if (input.size < 2) return input
+        val closed = if (input.first() == input.last()) input else input + input.first()
+        val segLens = FloatArray(closed.size - 1)
+        var total = 0f
+        for (i in segLens.indices) {
+            val dx = closed[i + 1].x - closed[i].x
+            val dy = closed[i + 1].y - closed[i].y
+            val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            segLens[i] = len
+            total += len
+        }
+        if (total < 0.0001f) return List(n + 1) { closed.first() }
+        val result = ArrayList<AnimationDrawingPoint>(n + 1)
+        for (k in 0 until n) {
+            val targetDist = (k.toFloat() / n.toFloat()) * total
+            var acc = 0f
+            var pt = closed.last()
+            for (s in segLens.indices) {
+                val l = segLens[s]
+                if (acc + l >= targetDist || s == segLens.lastIndex) {
+                    val lt = if (l <= 0.0001f) 0f else ((targetDist - acc) / l).coerceIn(0f, 1f)
+                    pt = AnimationDrawingPoint(
+                        (closed[s].x + (closed[s + 1].x - closed[s].x) * lt).coerceIn(0f, 1f),
+                        (closed[s].y + (closed[s + 1].y - closed[s].y) * lt).coerceIn(0f, 1f),
+                    )
+                    break
+                }
+                acc += l
+            }
+            result += pt
+        }
+        result += result.first()
+        return result
+    }
+
+    /** Linearly morphs two resampled closed contours by normalized blend factor [t] in `[0, 1]`. */
+    fun morphContours(
+        source: List<AnimationDrawingPoint>,
+        target: List<AnimationDrawingPoint>,
+        t: Float,
+        samples: Int = 24,
+    ): List<AnimationDrawingPoint> {
+        val clampedT = t.coerceIn(0f, 1f)
+        val a = resampleClosedContour(source, samples)
+        val b = resampleClosedContour(target, samples)
+        val count = min(a.size, b.size)
+        val out = ArrayList<AnimationDrawingPoint>(count)
+        for (i in 0 until count) {
+            out += AnimationDrawingPoint(
+                (a[i].x + (b[i].x - a[i].x) * clampedT).coerceIn(0f, 1f),
+                (a[i].y + (b[i].y - a[i].y) * clampedT).coerceIn(0f, 1f),
+            )
+        }
+        return out
     }
 
     private fun polygonCentroid(points: List<AnimationDrawingPoint>): AnimationDrawingPoint {

@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,14 +86,21 @@ import kotlin.math.min
  * StudioViewModel to Sflip's automation bridge. No second renderer or detached frame cache.
  */
 class NativeEditorActivity : ComponentActivity() {
+    override fun finish() {
+        SflipDiagnostics.log("editor", "finished")
+        super.finish()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (projectId.isNullOrBlank()) {
+            SflipDiagnostics.log("editor", "missing_project_id")
             finish()
             return
         }
+        SflipDiagnostics.log("editor", "opened", mapOf("projectId" to projectId))
         val factory = appViewModelFactory((application as KinetiFrameApplication).container)
         setContent {
             val settings: SettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(factory = factory)
@@ -115,7 +126,13 @@ class NativeEditorActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                             color = MaterialTheme.colorScheme.background,
                         ) {
-                            NativeEditorHost(projectId = projectId, onExit = { finish() })
+                            NativeEditorHost(
+                                projectId = projectId,
+                                onExit = {
+                                    SflipDiagnostics.log("editor", "exit_requested", mapOf("projectId" to projectId))
+                                    finish()
+                                },
+                            )
                         }
                     }
                 }
@@ -164,18 +181,22 @@ private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
     val document = loadedDocument
     when {
         loadError != null -> {
+            BackHandler(onBack = onExit)
             Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text("Could not open this animation project.", style = MaterialTheme.typography.titleMedium)
                 Text(loadError.orEmpty(), modifier = Modifier.padding(top = 8.dp))
-                OutlinedButton(onClick = onExit, modifier = Modifier.padding(top = 16.dp)) { Text("Back") }
+                OutlinedButton(onClick = onExit, modifier = Modifier.padding(top = 16.dp)) { Text("Back to Sflip") }
             }
         }
-        document == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-            Text(" Opening native animation project…", modifier = Modifier.padding(top = 64.dp))
+        document == null -> {
+            BackHandler(onBack = onExit)
+            Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+                Text("Opening native animation project…", modifier = Modifier.padding(top = 64.dp))
+            }
         }
         else -> {
             val initialState = remember(document) {
@@ -214,13 +235,34 @@ private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
                 )
             }
 
-            BackHandler(onBack = onExit)
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    TextButton(onClick = onExit) { Text("Back to Sflip") }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TextButton(onClick = onExit) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to Sflip",
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Back to Sflip")
+                        }
+                        Text(
+                            text = "${document.totalFrames} frames • ${document.project.fps} FPS",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     EditorScreen(
@@ -235,6 +277,9 @@ private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
                     )
                 }
             }
+            // Registered AFTER EditorScreen so system predictive-back / back button reliably
+            // returns to MainActivity in Compose's LIFO BackHandler dispatcher stack.
+            BackHandler(enabled = true, onBack = onExit)
         }
     }
 }

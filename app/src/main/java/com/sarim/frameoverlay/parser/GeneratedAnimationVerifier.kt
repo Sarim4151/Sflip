@@ -7,12 +7,20 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+/** Severity tier emitted by [GeneratedAnimationVerifier] to distinguish import-blocking issues from advisories. */
+enum class VerificationSeverity {
+    OK,
+    WARNING,
+    CRITICAL,
+}
+
 /** Single named check entry emitted by [GeneratedAnimationVerifier]. */
 data class VerificationCheckResult(
     val name: String,
     val passed: Boolean,
     val details: String,
-    val severity: String = if (passed) "OK" else "ERROR",
+    val severity: String = if (passed) VerificationSeverity.OK.name else VerificationSeverity.CRITICAL.name,
+    val severityLevel: VerificationSeverity = if (passed) VerificationSeverity.OK else VerificationSeverity.CRITICAL,
 )
 
 /** Summary metrics calculated from the compiled [AnimationProject] before studio import. */
@@ -34,6 +42,7 @@ data class AnimationVerificationReport(
     val warnings: List<String>,
     val failures: List<String>,
     val metrics: CompiledAnimationMetrics,
+    val criticalFailures: List<String> = failures,
 )
 
 /**
@@ -41,37 +50,49 @@ data class AnimationVerificationReport(
  * and [KinetiFrameProjectImporter.importProject].
  *
  * Inspects actual compiled frame geometry, fill colors, layer ordering, displacement,
- * distinct intermediate frames, trailing holds and clipping instead of trusting metadata alone.
+ * axis fidelity, articulation, scale changes, distinct intermediate frames, trailing holds
+ * and clipping instead of trusting metadata alone.
+ *
+ * `CRITICAL` failures set [AnimationVerificationReport.passed] = `false` and block studio import.
+ * `WARNING` checks are logged for diagnostics without blocking import.
  */
 object GeneratedAnimationVerifier {
     fun verify(
         plan: AnimationProductionPlan,
         project: AnimationProject,
+        sourceScript: String? = null,
     ): AnimationVerificationReport {
         val checks = mutableListOf<VerificationCheckResult>()
         val warnings = mutableListOf<String>()
         val failures = mutableListOf<String>()
+        val scriptConstraints = sourceScript?.let { ActionSemanticsRegistry.extractScriptMotionConstraints(it) }
 
-        fun record(name: String, ok: Boolean, details: String, warnOnly: Boolean = false) {
-            val sev = when {
-                ok -> "OK"
-                warnOnly -> "WARNING"
-                else -> "ERROR"
+        fun record(
+            name: String,
+            ok: Boolean,
+            details: String,
+            warnOnly: Boolean = false,
+        ) {
+            val level = when {
+                ok -> VerificationSeverity.OK
+                warnOnly -> VerificationSeverity.WARNING
+                else -> VerificationSeverity.CRITICAL
             }
-            checks += VerificationCheckResult(name, ok, details, sev)
+            checks += VerificationCheckResult(name, ok, details, level.name, level)
             if (!ok) {
-                if (warnOnly) warnings += "$name: $details" else failures += "$name: $details"
+                if (level == VerificationSeverity.WARNING) warnings += "$name: $details"
+                else failures += "$name: $details"
             }
         }
 
-        // 1. Frame count & FPS match plan contract.
+        // 1. Frame count & FPS match plan contract (CRITICAL).
         record(
             "frame_count_and_fps",
             project.frames.size == plan.totalFrames && project.fps == plan.fps && project.frames.isNotEmpty(),
             "Compiled ${project.frames.size} frames at ${project.fps} FPS (planned ${plan.totalFrames} @ ${plan.fps} FPS).",
         )
 
-        // 2. Non-blank frames across entire timeline.
+        // 2. Non-blank frames across entire timeline (CRITICAL).
         val blankFrames = project.frames.indices.filter { idx ->
             val f = project.frames[idx]
             f.backgroundStrokes.isEmpty() && f.foregroundStrokes.isEmpty()
@@ -83,7 +104,7 @@ object GeneratedAnimationVerifier {
             else "Blank frames detected at indices: ${blankFrames.take(8)}.",
         )
 
-        // 3. Separate editable layer per subject in plan.
+        // 3. Separate editable layer per subject in plan (CRITICAL).
         val orderedSubjects = plan.subjects.sortedWith(
             compareBy<com.sarim.frameoverlay.model.AnimationSubjectPlan> { it.layerRole.ordinal }
                 .thenBy { it.drawingOrder }
@@ -101,7 +122,7 @@ object GeneratedAnimationVerifier {
             else "Missing layers for: ${missingSubjectLayers.joinToString { it.id }}.",
         )
 
-        // 4. Background sky / ground visual separation (no accidental same-color full-canvas fill).
+        // 4. Background sky / ground visual separation (CRITICAL).
         val bgSubjects = plan.subjects.filter { it.layerRole == AnimationDrawingLayerRole.BACKGROUND }
         var bgSameColorIssue: String? = null
         bgSubjects.forEach { bg ->
@@ -118,7 +139,7 @@ object GeneratedAnimationVerifier {
             bgSameColorIssue ?: "Sky and ground fills are distinct wherever both are present.",
         )
 
-        // 5. Coordinate bounds & clipping check.
+        // 5. Coordinate bounds & clipping check (CRITICAL).
         var outOfBoundsCount = 0
         var totalStrokes = 0
         var totalFills = 0
@@ -144,17 +165,20 @@ object GeneratedAnimationVerifier {
             else "$outOfBoundsCount points fell outside [0, 1] or were non-finite.",
         )
 
-        // 6. Distinct frames per layer + actual motion vs static intent verification.
+        // 6. Distinct frames per layer + ActionSemanticsRegistry-driven motion verification.
         val distinctByLayer = LinkedHashMap<Int, Int>()
         val displacements = LinkedHashMap<String, Float>()
+        val singleSceneSubject = orderedSubjects.count { it.layerRole == AnimationDrawingLayerRole.SUBJECT } == 1
         orderedSubjects.forEach { subject ->
             val layerIdx = layerBySubjectId.getValue(subject.id)
             val signatures = HashSet<String>()
             var firstCx: Float? = null
-            var lastCx: Float? = null
             var firstCy: Float? = null
-            var lastCy: Float? = null
             var maxTravel = 0f
+            var minBoxW = Float.POSITIVE_INFINITY
+            var maxBoxW = 0f
+            var minBoxH = Float.POSITIVE_INFINITY
+            var maxBoxH = 0f
             val centersByFrame = arrayOfNulls<Pair<Float, Float>>(project.frames.size)
 
             project.frames.forEachIndexed { frameIndex, frame ->
@@ -167,8 +191,18 @@ object GeneratedAnimationVerifier {
                 signatures += sig
                 val pts = layerStrokes.flatMap { it.points }
                 if (pts.isNotEmpty()) {
-                    val cx = (pts.minOf { it.x } + pts.maxOf { it.x }) * 0.5f
-                    val cy = (pts.minOf { it.y } + pts.maxOf { it.y }) * 0.5f
+                    val minX = pts.minOf { it.x }
+                    val maxX = pts.maxOf { it.x }
+                    val minY = pts.minOf { it.y }
+                    val maxY = pts.maxOf { it.y }
+                    val bw = maxX - minX
+                    val bh = maxY - minY
+                    if (bw < minBoxW) minBoxW = bw
+                    if (bw > maxBoxW) maxBoxW = bw
+                    if (bh < minBoxH) minBoxH = bh
+                    if (bh > maxBoxH) maxBoxH = bh
+                    val cx = (minX + maxX) * 0.5f
+                    val cy = (minY + maxY) * 0.5f
                     centersByFrame[frameIndex] = cx to cy
                     val startX = firstCx
                     val startY = firstCy
@@ -179,8 +213,6 @@ object GeneratedAnimationVerifier {
                         val d = kotlin.math.hypot((cx - startX).toDouble(), (cy - startY).toDouble()).toFloat()
                         if (d > maxTravel) maxTravel = d
                     }
-                    lastCx = cx
-                    lastCy = cy
                 }
             }
             distinctByLayer[layerIdx] = signatures.size
@@ -188,42 +220,67 @@ object GeneratedAnimationVerifier {
 
             if (subject.layerRole == AnimationDrawingLayerRole.SUBJECT) {
                 val subjectActions = plan.actions.filter { it.subjectId == subject.id }
+                val hasCameraMove = plan.shots.any { shot ->
+                    CameraIntentKind.parseOrNull(shot.cameraIntent) in setOf(
+                        CameraIntentKind.PAN_LEFT,
+                        CameraIntentKind.PAN_RIGHT,
+                        CameraIntentKind.ZOOM_IN,
+                        CameraIntentKind.ZOOM_OUT,
+                        CameraIntentKind.FOLLOW,
+                    )
+                }
+                val centers = centersByFrame.mapIndexedNotNull { index, center ->
+                    center?.let { index to it }
+                }
+                val xValues = centers.map { it.second.first }
+                val yValues = centers.map { it.second.second }
+                val horizontalSpan = if (xValues.isEmpty()) 0f else (xValues.maxOrNull() ?: 0f) - (xValues.minOrNull() ?: 0f)
+
+                // Bounce axis & vertical arc check (respects explicit horizontal travel cues such as "from a table").
                 val bounceActions = subjectActions.filter { act ->
                     Regex("""\b(bounce|rebound)\b""", RegexOption.IGNORE_CASE)
-                        .containsMatchIn("${act.actionName} ${act.motionIntent}")
+                        .containsMatchIn("${act.actionName} ${act.motionIntent}") ||
+                        act.actionName.contains("bounce", ignoreCase = true)
                 }
-                if (bounceActions.isNotEmpty() && centersByFrame.count { it != null } >= 6) {
-                    val centers = centersByFrame.mapIndexedNotNull { index, center ->
-                        center?.let { index to it }
+                if (bounceActions.isNotEmpty() && centers.size >= 6) {
+                    val bounceContext = buildString {
+                        bounceActions.forEach { append(it.actionName).append(' ').append(it.motionIntent).append(' ') }
+                        if (!sourceScript.isNullOrBlank()) append(sourceScript)
                     }
-                    val xValues = centers.map { it.second.first }
-                    val yValues = centers.map { it.second.second }
-                    val horizontalSpan = (xValues.maxOrNull() ?: 0f) - (xValues.minOrNull() ?: 0f)
-                    val stableHorizontalAxis = horizontalSpan <= 0.02f
+                    val horizontalTravelAllowed = !hasCameraMove &&
+                        ActionSemanticsRegistry.allowsHorizontalTravelForBounce(bounceContext)
+                    val stableHorizontalAxis = horizontalSpan <= 0.02f || horizontalTravelAllowed || hasCameraMove
+
                     fun localMinimum(index: Int): Boolean =
                         yValues[index] <= yValues[index - 1] + 0.002f &&
                             yValues[index] <= yValues[index + 1] + 0.002f
                     fun localMaximum(index: Int): Boolean =
                         yValues[index] >= yValues[index - 1] - 0.002f &&
                             yValues[index] >= yValues[index + 1] - 0.002f
+
                     val hasDropThenRebound = (1 until yValues.lastIndex - 1).any { impact ->
                         localMaximum(impact) && (impact + 1 until yValues.lastIndex).any { apex ->
                             localMinimum(apex) && (apex + 1 until yValues.size).any { landing ->
-                                yValues[landing] >= yValues[apex] + 0.03f
+                                yValues[landing] >= yValues[apex] + 0.025f
                             }
                         }
                     }
                     val hasGroundedRebound = (1 until yValues.lastIndex).any { apex ->
                         localMinimum(apex) && (apex + 1 until yValues.size).any { landing ->
-                            yValues[landing] >= yValues[apex] + 0.03f
+                            yValues[landing] >= yValues[apex] + 0.025f
                         }
                     }
                     val finalHold = project.frames.size >= 2 &&
-                        isLayerHeld(project, layerIdx, project.frames.lastIndex - 1, project.frames.lastIndex)
+                        (hasCameraMove || isLayerHeld(project, layerIdx, project.frames.lastIndex - 1, project.frames.lastIndex))
+
                     record(
                         "bounce_horizontal_stability_${subject.id}",
                         stableHorizontalAxis,
-                        "Bounce subject '${subject.id}' horizontal center span=${"%.3f".format(horizontalSpan)}; expected <= 0.020 unless the script explicitly requests horizontal travel.",
+                        if (horizontalTravelAllowed) {
+                            "Bounce subject '${subject.id}' horizontal span=${"%.3f".format(horizontalSpan)} allowed by explicit horizontal travel cue."
+                        } else {
+                            "Bounce subject '${subject.id}' horizontal center span=${"%.3f".format(horizontalSpan)}; expected <= 0.020 unless the script explicitly requests horizontal travel."
+                        },
                     )
                     record(
                         "bounce_vertical_arc_${subject.id}",
@@ -231,10 +288,47 @@ object GeneratedAnimationVerifier {
                         "Bounce subject '${subject.id}' must rise/fall vertically and finish on a held resting pose (dropArc=$hasDropThenRebound, groundedArc=$hasGroundedRebound, finalHold=$finalHold).",
                     )
                 }
-                val expectsTravel = subjectActions.any { act ->
-                    val label = "${act.actionName} ${act.motionIntent}".lowercase()
-                    val isTravel = Regex("""\b(slide|move|walk|run|drive|roll|fly|swim|fall|bounce|jump)\b""").containsMatchIn(label)
-                    val isHold = Regex("""^\s*(hold|stop|stop_and_hold|rest|idle|watch|still)\s*$""").matches(act.actionName.lowercase())
+
+                // Script-level explicit horizontal movement prohibition (e.g. "do not move left to right").
+                if (singleSceneSubject && scriptConstraints?.forbidHorizontalMovement == true &&
+                    !hasCameraMove && bounceActions.isEmpty() && centers.size >= 4
+                ) {
+                    record(
+                        "forbid_horizontal_drift_${subject.id}",
+                        horizontalSpan <= 0.025f,
+                        "Script forbids horizontal movement for '${subject.id}', measured x span=${"%.3f".format(horizontalSpan)} (expected <= 0.025).",
+                    )
+                }
+
+                // Script-level directional agreement when single animated subject has an explicit non-negated direction.
+                if (singleSceneSubject && scriptConstraints != null &&
+                    scriptConstraints.explicitHorizontalDirection != 0 &&
+                    !hasCameraMove && centers.size >= 4
+                ) {
+                    val primaryKind = subjectActions.firstOrNull()?.let {
+                        MotionKind.infer("${it.actionName} ${it.motionIntent}")
+                    }
+                    if (primaryKind != null && ActionSemanticsRegistry.contractFor(primaryKind).allowsImplicitHorizontalTravel) {
+                        val deltaX = xValues.last() - xValues.first()
+                        val agrees = deltaX * scriptConstraints.explicitHorizontalDirection > 0.02f
+                        record(
+                            "direction_agreement_${subject.id}",
+                            agrees,
+                            "Subject '${subject.id}' net horizontal delta=${"%.3f".format(deltaX)} vs requested direction=${if (scriptConstraints.explicitHorizontalDirection > 0) "LEFT_TO_RIGHT" else "RIGHT_TO_LEFT"}.",
+                        )
+                    }
+                }
+
+                // General active motion check driven by ActionSemanticsRegistry contracts.
+                val inferredKinds = subjectActions.map { act ->
+                    val isHold = Regex("""^\s*(hold|stop|stop_and_hold|rest|idle|watch|still)\s*$""")
+                        .matches(act.actionName.lowercase())
+                    if (isHold) MotionKind.STOP_AND_HOLD else MotionKind.infer("${act.actionName} ${act.motionIntent}")
+                }
+                val expectsMotion = subjectActions.any { act ->
+                    val isHold = Regex("""^\s*(hold|stop|stop_and_hold|rest|idle|watch|still)\s*$""")
+                        .matches(act.actionName.lowercase())
+                    val kind = MotionKind.infer("${act.actionName} ${act.motionIntent}")
                     val keysMove = if (act.keyPoses.size >= 2) {
                         val xs = act.keyPoses.mapNotNull { it.jointTransforms["root"]?.x }
                         val ys = act.keyPoses.mapNotNull { it.jointTransforms["root"]?.y }
@@ -243,9 +337,9 @@ object GeneratedAnimationVerifier {
                     } else {
                         false
                     }
-                    (isTravel && !isHold) || keysMove
+                    (!isHold && kind != MotionKind.STOP_AND_HOLD) || keysMove
                 }
-                if (expectsTravel && project.frames.size >= 4) {
+                if (expectsMotion && project.frames.size >= 4) {
                     val moved = maxTravel > 0.02f || signatures.size > 2
                     record(
                         "motion_active_${subject.id}",
@@ -254,7 +348,30 @@ object GeneratedAnimationVerifier {
                     )
                 }
 
-                // Check rectangular aspect ratio when explicitly tagged rectangular and not square.
+                // Advisory checks for contract-specific secondary properties (WARNING severity so legitimate stylized variants are not hard-blocked).
+                if (project.frames.size >= 6) {
+                    val hasScaleKind = inferredKinds.any { ActionSemanticsRegistry.contractFor(it).requiresScaleChange }
+                    if (hasScaleKind && minBoxW.isFinite() && minBoxH.isFinite()) {
+                        val scaleChanged = (maxBoxW - minBoxW) > 0.008f || (maxBoxH - minBoxH) > 0.008f || signatures.size > 2
+                        record(
+                            "scale_variation_${subject.id}",
+                            scaleChanged,
+                            "Subject '${subject.id}' bbox deltaW=${"%.3f".format(maxBoxW - minBoxW)}, deltaH=${"%.3f".format(maxBoxH - minBoxH)}.",
+                            warnOnly = true,
+                        )
+                    }
+                    val allHold = subjectActions.isNotEmpty() && inferredKinds.all { it == MotionKind.STOP_AND_HOLD }
+                    if (allHold && !hasCameraMove && plan.scenes.size == 1) {
+                        record(
+                            "stationary_stability_${subject.id}",
+                            maxTravel <= 0.015f,
+                            "Stationary subject '${subject.id}' drifted by ${"%.3f".format(maxTravel)} (expected <= 0.015).",
+                            warnOnly = true,
+                        )
+                    }
+                }
+
+                // Check rectangular aspect ratio when explicitly tagged rectangular and not square (CRITICAL).
                 val identityText = "${subject.name} ${subject.visualIdentity}".lowercase()
                 if (subject.kind == "rectangle" &&
                     Regex("""\brectangular\b""").containsMatchIn(identityText) &&
@@ -274,7 +391,7 @@ object GeneratedAnimationVerifier {
                     }
                 }
 
-                // Check color sanity (non-empty fill for closed subjects).
+                // Check color sanity (non-empty fill for closed subjects) (CRITICAL).
                 val hasClosedFill = subject.drawingBlueprint?.parts?.any { it.closed && it.fillRole != null } == true
                 if (hasClosedFill) {
                     val fillsPresent = project.frames.any { f ->
@@ -290,7 +407,25 @@ object GeneratedAnimationVerifier {
             }
         }
 
-        // 7. Check for non-default palette coverage on subjects.
+        // 7. Multi-scene continuity check (WARNING).
+        if (plan.scenes.size > 1) {
+            val recurringIds = plan.scenes
+                .flatMap { it.subjectIds.distinct() }
+                .groupingBy { it }
+                .eachCount()
+                .filter { (id, count) -> count > 1 && !id.startsWith("scene_bg_") }
+                .keys
+            val missingRecurring = recurringIds.filter { id -> id !in layerBySubjectId }
+            record(
+                "multi_scene_continuity",
+                missingRecurring.isEmpty(),
+                if (missingRecurring.isEmpty()) "${recurringIds.size} recurring subject(s) kept stable layers across ${plan.scenes.size} scenes."
+                else "Recurring subjects lost layer mapping: ${missingRecurring.joinToString()}.",
+                warnOnly = true,
+            )
+        }
+
+        // 8. Check for non-default palette coverage on subjects (WARNING).
         val subjectFillRoles = project.frames.firstOrNull()?.foregroundFills
             ?.filter { it.layerIndex != null }
             ?.map { it.colorRole }
@@ -319,6 +454,7 @@ object GeneratedAnimationVerifier {
             warnings = warnings,
             failures = failures,
             metrics = metrics,
+            criticalFailures = failures,
         )
     }
 

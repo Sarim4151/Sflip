@@ -69,7 +69,76 @@ enum class CameraIntentKind {
     PAN_RIGHT,
     ZOOM_IN,
     ZOOM_OUT,
+    WIDE_SHOT,
+    CLOSE_UP,
+    FOLLOW;
+
+    companion object {
+        fun parseOrNull(raw: String?): CameraIntentKind? {
+            if (raw.isNullOrBlank()) return null
+            val lower = raw.trim().lowercase()
+            return when {
+                "pan left" in lower || "pan_left" in lower -> PAN_LEFT
+                "pan right" in lower || "pan_right" in lower -> PAN_RIGHT
+                "zoom in" in lower || "zoom_in" in lower || "push in" in lower -> ZOOM_IN
+                "zoom out" in lower || "zoom_out" in lower || "pull out" in lower || "pull back" in lower -> ZOOM_OUT
+                "follow" in lower || "track" in lower -> FOLLOW
+                "fixed" in lower || "static" in lower || "locked" in lower -> FIXED
+                "wide shot" in lower || "wide_shot" in lower || "establishing" in lower -> WIDE_SHOT
+                "close up" in lower || "close-up" in lower || "close_up" in lower -> CLOSE_UP
+                else -> runCatching { valueOf(lower.uppercase().replace('-', '_').replace(' ', '_')) }.getOrNull()
+            }
+        }
+    }
 }
+
+/** Supported transition styles between consecutive multi-scene segments. */
+enum class SceneTransitionKind {
+    CUT,
+    FADE,
+    HOLD;
+
+    companion object {
+        fun parseOrNull(raw: String?): SceneTransitionKind? {
+            if (raw.isNullOrBlank()) return null
+            val key = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
+            return runCatching { valueOf(key) }.getOrNull()
+        }
+    }
+}
+
+/** Temporary parent-child attachment constraint for pick-up, carry and place interactions. */
+data class AttachmentConstraint(
+    val childId: String,
+    val parentId: String,
+    val jointId: String = "right_arm",
+    val offsetX: Float = 0.04f,
+    val offsetY: Float = -0.02f,
+    val startProgress: Float = 0f,
+    val endProgress: Float = 1f,
+)
+
+/** Keyframed 2D camera framing state applied with depth-weighted parallax during compilation. */
+data class CameraShotKeyframe(
+    val progress: Float,
+    val panX: Float = 0f,
+    val panY: Float = 0f,
+    val zoom: Float = 1f,
+)
+
+/** Lightweight semantic state snapshot attached to a character or prop. */
+data class SubjectStateTag(
+    val expression: String = "neutral",
+    val facingLeft: Boolean = false,
+    val attachedTo: String? = null,
+)
+
+/** Declarative shape transformation target interpolated smoothly across frames. */
+data class MorphTargetSpec(
+    val targetShape: AnimationSceneCardShape,
+    val startProgress: Float = 0f,
+    val endProgress: Float = 1f,
+)
 
 /** Supported deterministic 2D drawing style presets. */
 enum class ArtStylePreset {
@@ -267,10 +336,15 @@ object SpatialLayoutSolver {
     private fun topSurfaceOffset(target: AnimationSceneCardSubject): Float {
         val hint = "${target.name} ${target.description} ${target.styleHint.orEmpty()}".lowercase()
         return when (target.shape) {
-            AnimationSceneCardShape.FURNITURE -> if ("chair" in hint) 0.02f else 0.28f
+            AnimationSceneCardShape.FURNITURE -> when {
+                "chair" in hint || "sofa" in hint || "couch" in hint -> 0.02f
+                else -> 0.28f
+            }
             AnimationSceneCardShape.TREE -> 0.36f
             AnimationSceneCardShape.ENVIRONMENT_OBJECT -> when {
                 "house" in hint || "roof" in hint || "building" in hint -> 0.32f
+                "branch" in hint -> 0.08f
+                "rock" in hint || "stone" in hint -> 0.24f
                 else -> 0.35f
             }
             else -> 0.44f

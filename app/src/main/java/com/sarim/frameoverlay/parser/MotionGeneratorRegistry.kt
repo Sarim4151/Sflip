@@ -72,6 +72,7 @@ enum class MotionKind {
     SLIDE,
     WALK,
     RUN,
+    CHASE,
     FALL,
     BOUNCE,
     ROLL,
@@ -85,6 +86,12 @@ enum class MotionKind {
     WAVE,
     SWAY,
     OPEN_CLOSE,
+    PICK_UP,
+    PLACE,
+    CONVERSE,
+    REACT,
+    FALL_RAIN,
+    MORPH,
     FOLLOW_PATH,
     STOP_AND_HOLD,
     SQUASH_AND_STRETCH,
@@ -101,8 +108,15 @@ enum class MotionKind {
                 Regex("""\b(wave|waves|waving)\b""").containsMatchIn(lower) -> WAVE
                 Regex("""\b(sway|sways|swaying|wind)\b""").containsMatchIn(lower) -> SWAY
                 Regex("""\b(open|opens|opening|close|closes|closing|open_close|shut|shuts)\b""").containsMatchIn(lower) -> OPEN_CLOSE
+                Regex("""\b(morph|morphs|morphing|transform|transforms|transforming|turns?\s+into|changes?\s+into)\b""").containsMatchIn(lower) -> MORPH
+                Regex("""\b(pick\s+up|picks\s+up|picking\s+up|lift|lifts|lifting|grab|grabs|grabbing)\b""").containsMatchIn(lower) -> PICK_UP
+                Regex("""\b(place|places|placing|put\s+down|puts\s+down|set\s+down|sets\s+down)\b""").containsMatchIn(lower) -> PLACE
+                Regex("""\b(converse|converses|conversing|talk|talks|talking|chat|chats|chatting|speak|speaks|speaking|gesture|gestures)\b""").containsMatchIn(lower) -> CONVERSE
+                Regex("""\b(react|reacts|reacting|startle|startles|startled|surprised|flinch|flinches|gasp|gasps)\b""").containsMatchIn(lower) -> REACT
+                Regex("""\b(fall_rain|rain\s+falls|raining|drizzle|downpour)\b""").containsMatchIn(lower) -> FALL_RAIN
+                Regex("""\b(chase|chases|chasing|pursue|pursues|pursuing|follows?\s+(?:after|it|him|her|them))\b""").containsMatchIn(lower) -> CHASE
                 Regex("""\b(grow|grows|growing|bloom|blooms|sprout|sprouts)\b""").containsMatchIn(lower) -> GROW
-                Regex("""\b(run|runs|running|sprint|sprints|dash|dashes|gallop|chase|chases)\b""").containsMatchIn(lower) -> RUN
+                Regex("""\b(run|runs|running|sprint|sprints|dash|dashes|gallop)\b""").containsMatchIn(lower) -> RUN
                 Regex("""\b(walk|walks|walking|stroll|strolls|march|marches|enter|enters)\b""").containsMatchIn(lower) -> WALK
                 Regex("""\b(roll|rolls|rolling)\b""").containsMatchIn(lower) -> ROLL
                 Regex("""\b(fall|falls|falling|drop|drops|dropping)\b""").containsMatchIn(lower) -> FALL
@@ -338,11 +352,34 @@ object MotionGeneratorRegistry {
         // Map each keyframe progress cleanly to strictly increasing frame offsets inside [0, frameCount - 1].
         val mappedFrames = resolveDistinctFrameIndices(keys.map { it.progress }, sceneStartFrame, frameCount)
 
-        // When only 2 coarse keyframes are supplied for special physics motions, use the dedicated generator.
-        if (keys.size == 2) {
+        val isThreeKeyTrailingHold = keys.size == 3 &&
+            abs(keys[2].x - keys[1].x) < 0.0005f &&
+            abs(keys[2].y - keys[1].y) < 0.0005f &&
+            abs(keys[2].rotationDegrees - keys[1].rotationDegrees) < 0.05f &&
+            abs(keys[2].scaleX - keys[1].scaleX) < 0.0005f &&
+            abs(keys[2].scaleY - keys[1].scaleY) < 0.0005f &&
+            kind in setOf(
+                MotionKind.BOUNCE, MotionKind.JUMP, MotionKind.FALL,
+                MotionKind.WALK, MotionKind.RUN, MotionKind.CHASE,
+                MotionKind.FLY, MotionKind.SWIM, MotionKind.WAVE,
+                MotionKind.SWAY, MotionKind.OPEN_CLOSE, MotionKind.GROW,
+                MotionKind.PICK_UP, MotionKind.PLACE, MotionKind.CONVERSE,
+                MotionKind.REACT, MotionKind.FALL_RAIN, MotionKind.MORPH,
+                MotionKind.SQUASH_AND_STRETCH, MotionKind.ANTICIPATION_FOLLOW_THROUGH,
+            )
+
+        // When 2 coarse keyframes (or a 3-keyframe coarse move + trailing flat hold on a physics/articulation kind)
+        // are supplied, route to the dedicated procedural generator instead of linear segment interpolation.
+        if (keys.size == 2 || isThreeKeyTrailingHold) {
             val first = keys.first()
-            val last = keys.last()
-            val holdFrac = if (subject.holdAtEnd == true) 0.20f else 0f
+            val last = if (isThreeKeyTrailingHold) keys[1] else keys.last()
+            val holdFrac = if (isThreeKeyTrailingHold) {
+                (1f - keys[1].progress).coerceIn(0.05f, 0.50f)
+            } else if (subject.holdAtEnd == true) {
+                0.20f
+            } else {
+                0f
+            }
             val dx = last.x - first.x
             val dy = last.y - first.y
             val dr = last.rotationDegrees - first.rotationDegrees
@@ -356,8 +393,10 @@ object MotionGeneratorRegistry {
                     MotionKind.STOP_AND_HOLD
                 kind in setOf(
                     MotionKind.BOUNCE, MotionKind.JUMP, MotionKind.FALL, MotionKind.ROLL,
-                    MotionKind.WALK, MotionKind.RUN, MotionKind.FLY, MotionKind.SWIM,
+                    MotionKind.WALK, MotionKind.RUN, MotionKind.CHASE, MotionKind.FLY, MotionKind.SWIM,
                     MotionKind.WAVE, MotionKind.SWAY, MotionKind.OPEN_CLOSE, MotionKind.GROW,
+                    MotionKind.PICK_UP, MotionKind.PLACE, MotionKind.CONVERSE, MotionKind.REACT,
+                    MotionKind.FALL_RAIN, MotionKind.MORPH,
                     MotionKind.TURN, MotionKind.SQUASH_AND_STRETCH,
                     MotionKind.ANTICIPATION_FOLLOW_THROUGH, MotionKind.ROTATE,
                     MotionKind.SCALE, MotionKind.SLIDE, MotionKind.STOP_AND_HOLD,
@@ -612,6 +651,147 @@ object MotionGeneratorRegistry {
 
         register(MotionKind.RUN) { spec ->
             sampleGaitMotion(spec, cycles = 4.0f, legSwingDeg = 36f, armSwingDeg = 30f, bobAmp = 0.022f, leanDeg = 6f, label = "Running cycle")
+        }
+
+        register(MotionKind.CHASE) { spec ->
+            sampleGaitMotion(spec, cycles = 4.5f, legSwingDeg = 40f, armSwingDeg = 32f, bobAmp = 0.026f, leanDeg = 9f, label = "Energetic pursuit cycle")
+        }
+
+        register(MotionKind.PICK_UP) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val bend = sin(t * PI.toFloat())
+                val sy = lerp(1f, 0.86f, bend * 0.7f)
+                val sx = (1f / sy).coerceIn(0.95f, 1.18f)
+                val armDeg = if (t < 0.5f) lerp(0f, 52f, t * 2f) else lerp(52f, -38f, (t - 0.5f) * 2f)
+                val sec = buildMap {
+                    if ("right_arm" in spec.secondaryJointIds) put("right_arm", armDeg)
+                    if ("left_arm" in spec.secondaryJointIds) put("left_arm", armDeg * 0.6f)
+                }
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = lerp(spec.startX, spec.endX, MotionEasing.EASE_IN_OUT.evaluate(t)),
+                    y = pinBottomY(lerp(spec.startY, spec.endY, t), sy, spec),
+                    rotationDegrees = bend * 8f,
+                    scaleX = sx,
+                    scaleY = sy,
+                    description = if (t < 0.5f) "Reaching down to grasp" else "Lifting object",
+                    secondaryJointRotations = sec,
+                )
+            }
+        }
+
+        register(MotionKind.PLACE) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val bend = sin(t * PI.toFloat())
+                val sy = lerp(1f, 0.88f, bend * 0.65f)
+                val sx = (1f / sy).coerceIn(0.95f, 1.16f)
+                val armDeg = if (t < 0.55f) lerp(-38f, 48f, t / 0.55f) else lerp(48f, 0f, (t - 0.55f) / 0.45f)
+                val sec = buildMap {
+                    if ("right_arm" in spec.secondaryJointIds) put("right_arm", armDeg)
+                    if ("left_arm" in spec.secondaryJointIds) put("left_arm", armDeg * 0.5f)
+                }
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = lerp(spec.startX, spec.endX, MotionEasing.EASE_IN_OUT.evaluate(t)),
+                    y = pinBottomY(lerp(spec.startY, spec.endY, t), sy, spec),
+                    rotationDegrees = bend * 6f,
+                    scaleX = sx,
+                    scaleY = sy,
+                    description = if (t < 0.55f) "Lowering object gently" else "Recovering upright stance",
+                    secondaryJointRotations = sec,
+                )
+            }
+        }
+
+        register(MotionKind.CONVERSE) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val gesture = sin(t * 6f * PI.toFloat())
+                val nod = sin(t * 4f * PI.toFloat()) * 4.5f
+                val sec = buildMap {
+                    if ("right_arm" in spec.secondaryJointIds) put("right_arm", -32f + gesture * 26f)
+                    if ("left_arm" in spec.secondaryJointIds) put("left_arm", -18f - gesture * 18f)
+                    if ("head" in spec.secondaryJointIds) put("head", nod)
+                }
+                val subtleBob = abs(sin(t * 4f * PI.toFloat())) * 0.005f
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = spec.startX,
+                    y = (spec.startY - subtleBob).coerceIn(0.06f, 0.94f),
+                    rotationDegrees = nod * 0.4f,
+                    description = "Expressive conversational gesture",
+                    secondaryJointRotations = sec,
+                )
+            }
+        }
+
+        register(MotionKind.REACT) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val hop = when {
+                    t < 0.18f -> 0f
+                    t < 0.55f -> sin(((t - 0.18f) / 0.37f) * PI.toFloat()) * 0.07f
+                    else -> 0f
+                }
+                val sy = when {
+                    t < 0.18f -> lerp(1f, 0.86f, t / 0.18f)
+                    t < 0.42f -> lerp(0.86f, 1.15f, (t - 0.18f) / 0.24f)
+                    t < 0.72f -> lerp(1.15f, 0.94f, (t - 0.42f) / 0.30f)
+                    else -> lerp(0.94f, 1f, (t - 0.72f) / 0.28f)
+                }
+                val sx = (1f / sy).coerceIn(0.84f, 1.20f)
+                val arms = sin(min(1f, t * 2.5f) * PI.toFloat()) * -78f
+                val sec = buildMap {
+                    if ("left_arm" in spec.secondaryJointIds) put("left_arm", -arms)
+                    if ("right_arm" in spec.secondaryJointIds) put("right_arm", arms)
+                }
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = spec.startX,
+                    y = (pinBottomY(spec.startY, sy, spec) - hop).coerceIn(0.06f, 0.94f),
+                    scaleX = sx,
+                    scaleY = sy,
+                    description = "Startled anticipation and reaction",
+                    secondaryJointRotations = sec,
+                )
+            }
+        }
+
+        register(MotionKind.FALL_RAIN) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val cycle = (t * 2.37f) % 1f
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = (spec.startX - cycle * 0.04f).coerceIn(0.05f, 0.95f),
+                    y = (spec.startY + (cycle - 0.5f) * 0.18f).coerceIn(0.06f, 0.94f),
+                    description = "Continuous diagonal rain streaks",
+                )
+            }
+        }
+
+        register(MotionKind.MORPH) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val pulse = 1f + sin(t * PI.toFloat()) * 0.10f
+                val invPulse = (1f / pulse).coerceIn(0.85f, 1.15f)
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = lerp(spec.startX, spec.endX, MotionEasing.EASE_IN_OUT.evaluate(t)),
+                    y = lerp(spec.startY, spec.endY, MotionEasing.EASE_IN_OUT.evaluate(t)),
+                    scaleX = pulse,
+                    scaleY = invPulse,
+                    description = "Smooth shape morph transition",
+                )
+            }
         }
 
         register(MotionKind.FLY) { spec ->
@@ -1269,6 +1449,71 @@ object MotionGeneratorRegistry {
             MotionDirection.DOWN, MotionDirection.DOWN_LEFT, MotionDirection.DOWN_RIGHT -> restY
             MotionDirection.UP, MotionDirection.UP_LEFT, MotionDirection.UP_RIGHT -> (fromY - 0.30f).coerceIn(0.15f, 0.85f)
             else -> fromY
+        }
+    }
+
+    /**
+     * Rewrites a child subject's root key poses inside `[startFrame..endFrame]` so the child
+     * travels solidly with its parent subject during pick-up / carry / place interactions.
+     */
+    fun applyAttachmentConstraint(
+        childPoses: List<AnimationKeyPosePlan>,
+        childBlueprint: AnimationDrawingBlueprint,
+        parentPoses: List<AnimationKeyPosePlan>,
+        parentBlueprint: AnimationDrawingBlueprint,
+        constraint: AttachmentConstraint,
+        sceneStartFrame: Int,
+        frameCount: Int,
+    ): List<AnimationKeyPosePlan> {
+        if (childPoses.isEmpty() || parentPoses.isEmpty() || frameCount < 2) return childPoses
+        val attachStart = sceneStartFrame + (constraint.startProgress.coerceIn(0f, 1f) * (frameCount - 1)).roundToInt()
+        val attachEnd = sceneStartFrame + (constraint.endProgress.coerceIn(0f, 1f) * (frameCount - 1)).roundToInt()
+        if (attachEnd < attachStart) return childPoses
+        val parentByFrame = parentPoses.associateBy { it.frameIndex }
+        var lastCarriedStageX: Float? = null
+        return childPoses.map { pose ->
+            val f = pose.frameIndex
+            when {
+                f in attachStart..attachEnd -> {
+                    val pPose = parentByFrame[f]
+                        ?: parentPoses.minByOrNull { abs(it.frameIndex - f) }
+                        ?: return@map pose
+                    val pRoot = pPose.jointTransforms["root"] ?: AnimationTransform2D(0f, 0f)
+                    val pStageX = parentBlueprint.anchorX + pRoot.x * parentBlueprint.scaleX
+                    val pStageY = parentBlueprint.anchorY + pRoot.y * parentBlueprint.scaleY
+                    val targetStageX = (pStageX + constraint.offsetX).coerceIn(0.05f, 0.95f)
+                    val targetStageY = (pStageY + constraint.offsetY).coerceIn(0.05f, 0.95f)
+                    lastCarriedStageX = targetStageX
+                    val cRoot = pose.jointTransforms["root"] ?: AnimationTransform2D(0f, 0f)
+                    val updatedRoot = cRoot.copy(
+                        x = (targetStageX - childBlueprint.anchorX) / childBlueprint.scaleX,
+                        y = (targetStageY - childBlueprint.anchorY) / childBlueprint.scaleY,
+                    )
+                    pose.copy(
+                        description = "Carried by ${constraint.parentId}",
+                        jointTransforms = pose.jointTransforms + ("root" to updatedRoot),
+                    )
+                }
+                f > attachEnd -> {
+                    val carriedX = lastCarriedStageX
+                    if (carriedX != null) {
+                        val cRoot = pose.jointTransforms["root"] ?: AnimationTransform2D(0f, 0f)
+                        val curStageX = childBlueprint.anchorX + cRoot.x * childBlueprint.scaleX
+                        // If child had no separate post-release motion, keep it resting where the parent placed it.
+                        if (abs(curStageX - childBlueprint.anchorX) < 0.005f) {
+                            val placedRoot = cRoot.copy(
+                                x = (carriedX - childBlueprint.anchorX) / childBlueprint.scaleX,
+                            )
+                            pose.copy(jointTransforms = pose.jointTransforms + ("root" to placedRoot))
+                        } else {
+                            pose
+                        }
+                    } else {
+                        pose
+                    }
+                }
+                else -> pose
+            }
         }
     }
 
