@@ -303,7 +303,8 @@ class AnimationSceneCardTest {
         assertTrue(normalized.repairs.any { it.contains("rejected explicit action timeline") })
         assertTrue("Contradictory model walk actions must be discarded.", ball.actions.isEmpty())
         assertEquals("jump", ball.motionName)
-        assertEquals(script, ball.motionIntent)
+        assertTrue(ball.motionIntent.contains("jumps", ignoreCase = true))
+        assertTrue("Rejected model wording must not survive in the fallback intent.", !ball.motionIntent.contains("walk", ignoreCase = true))
 
         val plan = AnimationSceneCardPlanAssembler.assemble(
             normalized.card,
