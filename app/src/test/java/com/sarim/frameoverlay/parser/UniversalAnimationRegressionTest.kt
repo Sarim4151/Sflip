@@ -545,12 +545,12 @@ class UniversalAnimationRegressionTest {
 
     // --- Test: LocalModelProfile detection for INT8 vs mixed48_h1024 ---
     @Test
-    fun modelProfileClassifiesInt8CompatibleAndMixed48RequiresNewerRuntime() {
+    fun modelProfileClassifiesInt8AndMixed48CompatibleWithPinnedRuntime() {
         val tmpMixed = File.createTempFile("test-", ".litertlm")
         val tmpInt8 = File.createTempFile("test-", ".litertlm")
         try {
             val mixedProfile = LocalScriptBrain.inspectModelFile(tmpMixed, "Qwen3.5-0.8B_mixed48_h1024.litertlm")
-            assertEquals(LocalModelCompatibility.REQUIRES_NEWER_RUNTIME, mixedProfile.compatibility)
+            assertEquals(LocalModelCompatibility.COMPATIBLE, mixedProfile.compatibility)
             assertEquals("0.20.0+", mixedProfile.requiredRuntime)
 
             val int8Profile = LocalScriptBrain.inspectModelFile(tmpInt8, "Qwen3.5-0.8B_int8.litertlm")
