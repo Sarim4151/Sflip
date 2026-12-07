@@ -192,7 +192,7 @@ data class LocalModelProfile(
  *   pressure via [onTrimMemory].
  */
 object LocalScriptBrain {
-    const val PINNED_LITERTLM_RUNTIME = "0.19.1"
+    const val PINNED_LITERTLM_RUNTIME = "0.20.1"
     private const val MIXED48_MIN_BYTES = 450L * 1024L * 1024L
     private const val MIXED48_MAX_BYTES = 520L * 1024L * 1024L
     private const val INT8_08B_MIN_BYTES = 880L * 1024L * 1024L
@@ -229,10 +229,10 @@ object LocalScriptBrain {
                     familyLabel = "Qwen3.5-0.8B (Hadamard mixed 4/8-bit)",
                     quantizationLabel = "mixed48_h1024",
                     requiredRuntime = "0.20.0+",
-                    compatibility = LocalModelCompatibility.REQUIRES_NEWER_RUNTIME,
-                    guidance = "This ~464 MiB (486.5 MB) mixed 4/8-bit bundle requires litertlm-android 0.20.0 or newer; " +
-                        "this build pins $PINNED_LITERTLM_RUNTIME. Use Qwen3.5-0.8B_int8.litertlm (~965 MB) as the verified fallback, " +
-                        "or upgrade litertlm-android to 0.20.0+ before loading this file.",
+                    compatibility = LocalModelCompatibility.COMPATIBLE,
+                    guidance = "Supported by this build's LiteRT-LM $PINNED_LITERTLM_RUNTIME CPU runtime. " +
+                        "This is the smaller mixed 4/8-bit Qwen3.5-0.8B bundle (~464 MiB / 486.5 MB). " +
+                        "It is text-only; it does not provide image understanding.",
                 )
             "int8" in lower || bytes in INT8_08B_MIN_BYTES..INT8_08B_MAX_BYTES ->
                 LocalModelProfile(

@@ -1,49 +1,61 @@
-# Local Model Compatibility & Runtime Evaluation (`MODEL_COMPATIBILITY_GEMINI.md`)
+# Local Model Compatibility & Runtime Evaluation
 
-**Pinned runtime in `app/build.gradle.kts`:** `com.google.ai.edge.litertlm:litertlm-android:0.19.1` (`VERIFIED` in uploaded archive `1687cb1ba656c0c4879540ece5a366b2487c2d40`).
-**Target device:** Nothing CMF Phone 1 (Android 16, 6 GB RAM, CPU backend).
+**Current Android runtime:** com.google.ai.edge.litertlm:litertlm-android:0.20.1
+**App backend:** CPU (kept intentionally; do not switch to GPU without separate numeric-accuracy and device validation).
+**Target device:** Nothing CMF Phone 1 (Android 16, 6 GB RAM).
 
-## Measured Device Baseline (`sflip-diagnostics-1796590741791.txt`) — `VERIFIED`
+## Runtime upgrade — 2026-12-07
 
-On-device file inspected in log: `script-brain.litertlm`, **`964,657,152` bytes** (~964.7 MB), CPU backend:
+- Upgraded the Android dependency from 0.19.1 to 0.20.1, the latest stable LiteRT-LM release available on 2026-12-07.
+- The official LiteRT-LM Kotlin API documentation specifies the Android Maven artifact com.google.ai.edge.litertlm:litertlm-android.
+- Compared upstream Kotlin source declarations at v0.19.1 and v0.20.1: Sflip-used EngineConfig, Engine.initialize(), Engine.createConversation(), Conversation.isAlive, Conversation.cancelProcess(), and callback Conversation.sendMessageAsync(..., maxOutputToken = ...) remain available with compatible signatures. 0.20.1 adds optional tool-choice parameters; Sflip does not need to change its existing call.
+- This project uses Kotlin 2.4.21, so the Kotlin metadata compatibility warning for older compilers does not apply.
+- Google Maven resolution and full app compilation must still pass in GitHub Actions before the upgrade is considered build-verified.
 
-| Run | Prompt Type | Prompt Chars | Model Load | Inference | Teardown | Compile | Studio Import | Total Pipeline | Outcome |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Run 1 (self-test) | Self-test `READY` | — | 19.22 s | 3.35 s | — | — | — | — | Returned `READY` (released immediately) |
-| Run 1 (full plan) | Full production plan | 4,694 | 16.44 s | 141.69 s | — | — | — | — | Failed schema decode (`human_001`) |
-| Run 2 (blue box) | Old v0 scene card | 3,907 | 16.10 s | 66.58 s | 1.10 s | 0.26 s | 19.04 s | ~103.1 s | Wrong color (`RED`), `0.18x0.18`, `x=0.5->0.5` |
-| Run 3 (red ball) | v1 scene card | 5,318 | 15.69 s | 78.17 s | 1.75 s | 0.20 s | 19.06 s | 115.32 s | Copied prompt bait (`0.20->0.80`, `0.24x0.15`, `LEFT_TO_RIGHT`); `background_floor_separation` failed |
+## Candidate Qwen3.5-0.8B bundles
 
-**Key diagnostic findings (`VERIFIED`):**
-- Releasing the `Engine` after self-test and after every run imposed an avoidable **15.69–16.44 s** cold load penalty on every subsequent generation.
-- Expanding the v1 prompt from 3,907 to 5,318 chars added **+11.59 s** of CPU inference latency (`66.58 s -> 78.17 s`) on nearly identical output length (`1,125` vs `1,111` chars).
-- Embedding concrete example numbers (`0.20`, `0.80`, `0.24`, `0.15`, `LEFT_TO_RIGHT`) caused the 0.8B model to copy them literally into an in-place vertical bounce script.
-- Studio import spent **19.06 s** persisting 48 full-HD white `Paper` frames, 48 background frames (47 copied), and unnecessary `.copy()` clones of moving frames (`renderedCels: 40, copiedHoldCels: 56`).
+| Bundle | Size | Required runtime | Sflip profile after upgrade |
+|---|---:|---|---|
+| Qwen3.5-0.8B_mixed48_h1024.litertlm | 486,539,264 bytes (464 MiB / ~486.5 MB) | LiteRT-LM >= 0.20.0 | Compatible with pinned 0.20.1; CPU path selected by Sflip |
+| Qwen3.5-0.8B_int8.litertlm | ~965 MB | LiteRT-LM 0.19.x CPU and newer compatible runtimes | Compatible CPU fallback |
+| Qwen3.5-0.8B_int8_gpu_composite_v0190.litertlm | ~888 MB | GPU-specific 0.19.x build | Not selected; do not use as CPU model |
+| Qwen3.5-0.8B-VL_int8.litertlm | ~1.30 GB | Text + image model, with separate backend caveats | Not the 487 MB candidate |
 
-## Candidate Qwen3.5-0.8B Bundles Evaluated
+The 487 MB mixed48 model is text-only. It does not include the vision tower and must not be treated as an image-understanding model. Sflip visual detection/analysis remains a separate capability.
 
-| Bundle | Source / Repo | Weight Size | License | Required LiteRT-LM Runtime | Status in This Build |
-|---|---|---:|---|---|---|
-| `Qwen3.5-0.8B_int8.litertlm` | [litert-community/Qwen3.5-0.8B](https://huggingface.co/litert-community/Qwen3.5-0.8B) | 964,861,904 B (~920.2 MiB; device log had 964,657,152 B prior build) | Apache 2.0 ([Qwen3.5-0.8B LICENSE](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE)) | `0.19.1` | **Supported default (`COMPATIBLE`)** — `VERIFIED` on CPU in user log |
-| `Qwen3.5-0.8B_mixed48_h1024.litertlm` (released 2026-11-20, sha256 `61c65dbc…`) | [litert-community/Qwen3.5-0.8B](https://huggingface.co/litert-community/Qwen3.5-0.8B) | 486,539,264 B (464.00 MiB) | Apache 2.0 | **`>= 0.20.0`** | **Detected & guarded (`REQUIRES_NEWER_RUNTIME`)** — `UNVERIFIED` on CMF Phone 1 |
+## Device baseline (historical, measured before the upgrade)
 
-## Why `litertlm-android:0.19.1` Remains Pinned in This Delivery
+The previous 0.19.1 CPU build ran the ~965 MB INT8 bundle on the user's CMF Phone 1:
 
-- `litertlm-android:0.20.0` is cited in [LiteRT-LM issue #2211](https://github.com/google-ai-edge/LiteRT-LM/issues/2211) and [LiteRT-LM releases](https://github.com/google-ai-edge/LiteRT-LM/releases), whereas [mvnrepository](https://mvnrepository.com/artifact/com.google.ai.edge.litertlm/litertlm-android) indexed `0.19.1` (`VERIFIED` from search snippets).
-- Because this sandbox cannot run Gradle against Google Maven, bumping `app/build.gradle.kts` to `0.20.0` without verifying dependency resolution, JNI executor metadata changes, and API signatures could break your GitHub Actions build (`UNVERIFIED`).
-- Instead, `LocalScriptBrain.inspectModelFile(...)` automatically identifies `int8` (~965 MB) vs. `mixed48_h1024` (~486.5 MB / 464 MiB), blocks loading `mixed48_h1024` on `0.19.1` with a clear actionable error message before a cryptic native crash, and preserves `int8` as the working fallback.
+| Measurement | Previous device result |
+|---|---:|
+| Model load | ~15.7–19.2 s |
+| Full-plan inference | ~141.7 s |
+| Scene-card inference | ~66.6–78.2 s |
+| Native drawing compile | ~0.2–0.3 s |
+| Studio import | ~19.0 s |
 
-## Opt-In Upgrade Steps to Test `mixed48_h1024` on `feature/in-app-diagnostics`
+Observed issues included schema decode failure on full plans and a scene-card result that copied numeric prompt examples rather than following the requested action. These results are a baseline, not a claim about the new model.
 
-1. In `app/build.gradle.kts`, update line 100 from `0.19.1` to `0.20.0` (or the latest release listed at [LiteRT-LM releases](https://github.com/google-ai-edge/LiteRT-LM/releases)):
-   ```kotlin
-   implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
-   ```
-2. In `LocalScriptBrain.kt`, update `PINNED_LITERTLM_RUNTIME = "0.20.0"` and switch `mixed48_h1024` `compatibility` from `REQUIRES_NEWER_RUNTIME` to `COMPATIBLE`.
-3. Push to `feature/in-app-diagnostics`, verify GitHub Actions compilation & unit tests pass, then benchmark both `int8` and `mixed48_h1024` on CMF Phone 1 with **"Fast local parser for supported scenes"** toggled OFF and export the diagnostic log to compare real `modelLoadMs` and `inferenceMs`.
+## Runtime and execution policy
 
-## Runtime Safety Notes (Grounded)
+- Keep Backend.CPU() as Sflip's default. Historical 0.19.1 device evidence reported numeric corruption on a GPU path; upgrading the runtime does not prove the CMF Phone 1 GPU path is numerically safe.
+- Keep the native Engine warm between inferences and create a fresh Conversation for each request; do not use Conversation.clone().
+- Run inference off the UI thread and keep existing cancellation, timeout, response-size and diagnostics behavior.
+- Do not bundle model weights into the APK. Users select a local .litertlm file; model data stays on-device.
+- The model interprets script semantics only. Sflip's deterministic local drawing engine remains responsible for all production artwork; no cloud image generation is introduced.
 
-- **Keep CPU backend default:** [LiteRT-LM issue #4749](https://github.com/google-ai-edge/LiteRT-LM/issues/4749) reports numeric mangling on the GPU backend in `0.19.1` while CPU produces exact digits — critical for normalized JSON coordinates.
-- **Never call `Conversation.clone()`:** [LiteRT-LM issue #4641](https://github.com/google-ai-edge/LiteRT-LM/issues/4641) documents that creating a fresh `Conversation` per request keeps Android CPU native heap flat (`872 -> 836 MB`), whereas `clone()` with MTP leaks ~30 MB per request. Sflip v2 creates and closes a fresh `Conversation` on every call while keeping `Engine` warm.
-- **Thinking tags:** Qwen3.5 LiteRT bundles pre-close `<think> </think>` in the embedded template ([llamadart #1827](https://github.com/leehack/llamadart/issues/1827)), matching the clean non-thinking JSON observed in `sflip-diagnostics-1796590741791.txt`.
+## Verification gates
+
+1. Static source check: app dependency and LocalScriptBrain.PINNED_LITERTLM_RUNTIME both say 0.20.1; mixed48 profile is no longer blocked as requiring a newer runtime.
+2. Unit tests: mixed48 is classified as compatible and requires 0.20.0+; INT8 fallback remains compatible.
+3. GitHub Actions: Google Maven resolves litertlm-android:0.20.1; all project verification tasks, JVM tests, APK build, signature verification and artifact checks pass.
+4. Phone verification: after CI passes, install the generated APK on CMF Phone 1, load the mixed48 model, run the built-in model self-test, then run the same animation acceptance script used for the INT8 baseline. Export diagnostics to compare model load, inference latency, memory pressure and output quality.
+5. Do not declare the model proven on-device until step 4 passes. Keep INT8 as the fallback until then.
+
+## Upstream references
+
+- LiteRT-LM releases: https://github.com/google-ai-edge/LiteRT-LM/releases
+- Kotlin API / Android Gradle setup: https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md
+- Qwen3.5-0.8B LiteRT model files and runtime matrix: https://huggingface.co/litert-community/Qwen3.5-0.8B
+- Upstream Kotlin API comparison: https://github.com/google-ai-edge/LiteRT-LM/compare/v0.19.1...v0.20.1

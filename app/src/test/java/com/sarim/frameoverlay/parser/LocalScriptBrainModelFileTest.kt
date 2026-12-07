@@ -1,10 +1,27 @@
 package com.sarim.frameoverlay.parser
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalScriptBrainModelFileTest {
+    @Test
+    fun mixed48QwenModelIsCompatibleWithPinnedRuntime() {
+        val profile = LocalScriptBrain.inspectModelFile(File("Qwen3.5-0.8B_mixed48_h1024.litertlm"))
+        assertEquals("0.20.1", LocalScriptBrain.PINNED_LITERTLM_RUNTIME)
+        assertEquals("0.20.0+", profile.requiredRuntime)
+        assertEquals(LocalModelCompatibility.COMPATIBLE, profile.compatibility)
+        assertTrue(profile.guidance.contains("text-only"))
+    }
+
+    @Test
+    fun int8CpuFallbackRemainsCompatibleAfterRuntimeUpgrade() {
+        val profile = LocalScriptBrain.inspectModelFile(File("Qwen3.5-0.8B_int8.litertlm"))
+        assertEquals(LocalModelCompatibility.COMPATIBLE, profile.compatibility)
+        assertEquals(LocalScriptBrain.PINNED_LITERTLM_RUNTIME, profile.requiredRuntime)
+    }
+
     @Test
     fun acceptsCompleteLiteRtModelFile() {
         val file = File.createTempFile("sflip-model-", ".litertlm")
