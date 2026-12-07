@@ -851,7 +851,16 @@ object AnimationSceneCardScriptNormalizer {
                 if (actionsContradictScript) {
                     repairs += "subject '${rawSubject.id}' scene ${sceneIndex + 1}: rejected explicit action timeline that conflicts with script motion intent"
                 }
-                val motionSubject = if (actionsContradictScript) baseSubject.copy(actions = emptyList()) else baseSubject
+                val motionSubject = if (actionsContradictScript) {
+                    val fallbackKind = requestedKinds.firstOrNull() ?: MotionKind.infer(subjectScript)
+                    baseSubject.copy(
+                        actions = emptyList(),
+                        motionName = fallbackKind.name.lowercase(),
+                        motionIntent = subjectScript,
+                    )
+                } else {
+                    baseSubject
+                }
                 val updated = if (hasExplicitActions && !actionsContradictScript) {
                     baseSubject
                 } else if (subjectIsPureStationary) {
