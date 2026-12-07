@@ -112,6 +112,10 @@ class AnimationSceneCardTest {
         val ball = plan.subjects.single { it.id == "ball" }
         val firstPose = plan.actions.single { it.subjectId == "ball" }.keyPoses.first().jointTransforms.getValue("root")
         assertEquals("ON relation centers the ball over its support target.", 0.6f, firstPose.x * ball.drawingBlueprint!!.scaleX + ball.drawingBlueprint.anchorX, 0.03f)
+        val ballPoses = plan.actions.single { it.subjectId == "ball" }.keyPoses
+        assertTrue("Spatial placement must remain true through authored keyframes.", ballPoses.all { pose ->
+            kotlin.math.abs(pose.jointTransforms.getValue("root").x * ball.drawingBlueprint!!.scaleX + ball.drawingBlueprint.anchorX - 0.6f) < 0.03f
+        })
         val project = NativeScriptDrawingCompiler.compile(plan)
         val ballLayer = project.layerNames.entries.single { it.value.startsWith("Red ball") }.key
         fun centerX(frame: Int): Float = GeneratedAnimationVerifier.layerBoundingBox(project, frame, ballLayer)!!.let { (it[0] + it[2]) * 0.5f }

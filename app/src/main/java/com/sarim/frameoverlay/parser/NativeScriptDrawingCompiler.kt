@@ -160,7 +160,7 @@ object NativeScriptDrawingCompiler {
                             val localSeed = transformLocalPoint(part.fillSeed, part, joints, pose, pxPerLocalX, pxPerLocalY)
                             val rawSeed = toStagePoint(localSeed, blueprint)
                             fills += FillTarget(
-                                point = applyCameraFraming(rawSeed, cameraKind, shotProgress, parallaxWeight),
+                                point = applyCameraFraming(rawSeed, cameraKind, shotProgress, parallaxWeight, activeShot?.cameraKeyframes.orEmpty()),
                                 layer = StrokeLayer.FOREGROUND,
                                 colorRole = part.fillRole,
                                 layerIndex = layerIndex,

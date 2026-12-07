@@ -1,6 +1,8 @@
 package com.sarim.frameoverlay.parser
 
 import com.sarim.frameoverlay.model.AnimationActionPlan
+import com.sarim.frameoverlay.model.AnimationCameraKeyframePlan
+import com.sarim.frameoverlay.model.AnimationSpatialRelationPlan
 import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
 import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
 import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
@@ -1777,16 +1779,43 @@ object AnimationSceneCardPlanAssembler {
 
     private fun resolveSpatialRelations(subjects: List<AnimationSceneCardSubject>, relations: List<SceneGraphRelation>, groundY: Float): List<AnimationSceneCardSubject> {
         if (relations.isEmpty()) return subjects
+        require(relations.groupBy { it.subjectId }.values.all { it.size == 1 }) {
+            "Each subject may have only one static spatial placement constraint in a scene."
+        }
         val byId = subjects.associateBy { it.id }.toMutableMap()
-        relations.forEach { relation ->
-            val subject = byId[relation.subjectId] ?: error("Spatial relation references missing subject '\${relation.subjectId}'.")
-            val target = byId[relation.targetId] ?: error("Spatial relation references missing target '\${relation.targetId}'.")
-            val placement = SpatialLayoutSolver.resolve(subject.shape, subject.width, subject.height, target, relation.relation, groundY)
-            byId[subject.id] = subject.copy(x = placement.x, y = placement.y, depthPlane = placement.suggestedDepthPlane?.name ?: subject.depthPlane)
+        val pending = relations.toMutableList()
+        while (pending.isNotEmpty()) {
+            // Resolve targets first so chained relations do not depend on model JSON ordering.
+            val ready = pending.filter { relation -> pending.none { it.subjectId == relation.targetId } }
+            require(ready.isNotEmpty()) { "Spatial relations contain a dependency cycle." }
+            ready.forEach { relation ->
+                val subject = byId[relation.subjectId] ?: error("Missing relation subject: ${relation.subjectId}")
+                val target = byId[relation.targetId] ?: error("Missing relation target: ${relation.targetId}")
+                val placement = SpatialLayoutSolver.resolve(subject.shape, subject.width, subject.height, target, relation.relation, groundY)
+                val deltaX = placement.x - subject.x
+                val deltaY = placement.y - subject.y
+                // Preserve the constraint across explicit motion instead of only moving the bind pose.
+                val shifted = subject.copy(
+                    x = placement.x,
+                    y = placement.y,
+                    keyframes = subject.keyframes.map { key -> key.copy(x = (key.x + deltaX).coerceIn(0f, 1f), y = (key.y + deltaY).coerceIn(0f, 1f)) },
+                    actions = subject.actions.map { action ->
+                        action.copy(
+                            fromX = action.fromX?.let { (it + deltaX).coerceIn(0f, 1f) },
+                            fromY = action.fromY?.let { (it + deltaY).coerceIn(0f, 1f) },
+                            toX = action.toX?.let { (it + deltaX).coerceIn(0f, 1f) },
+                            toY = action.toY?.let { (it + deltaY).coerceIn(0f, 1f) },
+                            waypoints = action.waypoints.map { point -> point.copy(x = (point.x + deltaX).coerceIn(0f, 1f), y = (point.y + deltaY).coerceIn(0f, 1f)) },
+                        )
+                    },
+                    depthPlane = placement.suggestedDepthPlane?.name ?: subject.depthPlane,
+                )
+                byId[subject.id] = shifted
+            }
+            pending.removeAll(ready.toSet())
         }
         return subjects.map { byId.getValue(it.id) }
     }
-
     private fun createBackgroundSubject(
         id: String,
         scene: AnimationSceneCardScene,
