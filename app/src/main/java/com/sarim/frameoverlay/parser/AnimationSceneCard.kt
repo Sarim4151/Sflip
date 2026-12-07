@@ -912,12 +912,66 @@ object AnimationSceneCardScriptNormalizer {
             return Regex("""\b(?:$alternatives)\b""", RegexOption.IGNORE_CASE)
         }
 
+        val objectPrepositionPattern = Regex(
+            """\b(from|to|toward|towards|on|onto|into|in|across|beside|near|under|over|through|at|by|with|of|off|around|along|above|below|behind|between|inside|outside|past|alongside|beneath)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val directObjectActionPattern = Regex(
+            """\b(open|opens|opened|opening|close|closes|closed|closing|push|pushes|pushed|pull|pulls|pulled|drag|drags|dragged|move|moves|moved|moving|carry|carries|carried|throw|throws|threw|kick|kicks|kicked|lift|lifts|lifted|pick\s+up|picks\s+up|picked\s+up|grab|grabs|grabbed|drop|drops|dropped|place|places|placed|hold|holds|held)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val directObjectStaticPattern = Regex(
+            """\b(watch|watches|watched|see|sees|saw|touch|touches|touched|look\s+at|looks\s+at|looked\s+at)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val directionalPhrasePattern = Regex(
+            """\bfrom\s+(?:the\s+)?left\s+to\s+(?:the\s+)?right\b|\bfrom\s+right\s+to\s+left\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val clauseBoundary = Regex("""\b(?:while|whereas|meanwhile|but)\b|[;.!?]""", RegexOption.IGNORE_CASE)
+
+        fun mentionContext(before: String): Pair<String, MatchResult?> {
+            val preposition = objectPrepositionPattern.findAll(before).lastOrNull()
+            val directAction = directObjectActionPattern.findAll(before).lastOrNull()
+            val directStatic = directObjectStaticPattern.findAll(before).lastOrNull()
+            val latestDirect = listOfNotNull(directAction, directStatic).maxByOrNull { it.range.first }
+            val directionalTo = preposition?.value.equals("to", ignoreCase = true) &&
+                directionalPhrasePattern.containsMatchIn(before)
+            if (preposition != null && !directionalTo &&
+                (latestDirect == null || preposition.range.first > latestDirect.range.first)
+            ) {
+                return "prepositional" to preposition
+            }
+            if (latestDirect != null) {
+                val gap = before.substring(latestDirect.range.last + 1)
+                    .split(Regex("""\s+"""))
+                    .filter { it.isNotBlank() }
+                val startsIndependentClause = gap.any {
+                    it.trim(',', ';', ':').lowercase() in setOf("and", "while", "whereas", "meanwhile", "but", "then")
+                }
+                if (!startsIndependentClause && gap.size <= 5) {
+                    return if (latestDirect === directAction) "direct_action" to latestDirect
+                    else "direct_static" to latestDirect
+                }
+            }
+            return "none" to null
+        }
+
+        fun objectModifierPrefix(before: String, anchor: MatchResult?): String {
+            if (anchor == null) return ""
+            return before.substring(anchor.range.last + 1)
+                .split(Regex("""\s+"""))
+                .filter { it.isNotBlank() && it.lowercase() !in setOf("a", "an", "the") }
+                .takeLast(3)
+                .joinToString(" ")
+        }
+
         val peerSubjects = peers.filter { it.id != subject.id }
         val peerPrimaryAliases = peerSubjects.flatMap(::primaryAliases).toSet()
         fun aliases(value: AnimationSceneCardSubject): List<String> {
             val primary = primaryAliases(value)
-            // Only use broad shape synonyms when the model's own name/species cannot be found.
-            // This prevents (for example) the generic ANIMAL alias list from matching both cat and dog.
+            // Broad shape synonyms are fallback-only: generic ANIMAL/VEHICLE aliases must not
+            // let a cat claim a dog's clause when the model already names both species.
             val primaryMatchesScript = patternFor(primary)?.containsMatchIn(script) == true
             val shapeFallback = shapeKeywords(value.shape).filter {
                 it !in peerPrimaryAliases && it !in STOP_WORDS && it.length >= 3
@@ -929,18 +983,22 @@ object AnimationSceneCardScriptNormalizer {
 
         val ownPattern = patternFor(aliases(subject)) ?: return SubjectScriptScope("", "")
         val peerPattern = patternFor(peerSubjects.flatMap { aliases(it) }.distinct())
-        val clauseBoundary = Regex("""\b(?:while|whereas|meanwhile|but)\b|[;.!?]""", RegexOption.IGNORE_CASE)
         val ownMatches = ownPattern.findAll(script).toList()
         if (ownMatches.isEmpty()) return SubjectScriptScope("", "")
         val appearanceParts = mutableListOf<String>()
         val motionParts = mutableListOf<String>()
         ownMatches.forEach { match ->
             val before = script.substring(0, match.range.first)
+            val context = mentionContext(before)
             val priorBoundary = clauseBoundary.findAll(before).lastOrNull()?.range?.last?.plus(1) ?: 0
             val afterIndex = match.range.last + 1
             val after = script.substring(afterIndex)
             val nextBoundary = clauseBoundary.find(after)?.range?.first?.let { afterIndex + it } ?: script.length
-            val nextPeer = peerPattern?.find(script, afterIndex)?.range?.first?.takeIf { it < nextBoundary }
+            val nextPeer = peerPattern?.findAll(script, afterIndex)
+                ?.firstOrNull { peerMatch ->
+                    peerMatch.range.first < nextBoundary &&
+                        mentionContext(script.substring(0, peerMatch.range.first)).first == "none"
+                }?.range?.first
             val end = min(nextBoundary, nextPeer ?: nextBoundary)
             val prefix = script.substring(priorBoundary, match.range.first)
                 .split(Regex("""\s+"""))
@@ -949,12 +1007,35 @@ object AnimationSceneCardScriptNormalizer {
                 .joinToString(" ")
             val noun = script.substring(match.range.first, match.range.last + 1)
             val suffix = script.substring(afterIndex, end)
-            appearanceParts += listOf(prefix, noun, suffix).filter { it.isNotBlank() }.joinToString(" ")
-            val prefixConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(prefix)
-            val prefixHasIntent = prefixConstraints.explicitHorizontalDirection != 0 ||
-                prefixConstraints.forbidHorizontalMovement || groundContactPattern.containsMatchIn(prefix)
-            motionParts += listOf(if (prefixHasIntent) prefix else "", noun, suffix)
+            val modifierPrefix = objectModifierPrefix(before, context.second)
+
+            val appearancePrefix = if (context.first == "none") prefix else modifierPrefix
+            appearanceParts += listOf(appearancePrefix, noun, if (context.first == "none") suffix else "")
                 .filter { it.isNotBlank() }.joinToString(" ")
+
+            val motionText = when (context.first) {
+                "prepositional" -> ""
+                "direct_static" -> listOf(noun, suffix).filter { it.isNotBlank() }.joinToString(" ")
+                "direct_action" -> {
+                    val actionPrefix = context.second?.let { before.substring(it.range.first) }.orEmpty()
+                    val suffixConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(suffix)
+                    val suffixHasSpatialIntent = suffixConstraints.explicitHorizontalDirection != 0 ||
+                        suffixConstraints.forbidHorizontalMovement ||
+                        groundContactPattern.containsMatchIn(suffix) ||
+                        upwardMotionPattern.containsMatchIn(suffix) ||
+                        downwardMotionPattern.containsMatchIn(suffix)
+                    listOf(actionPrefix, noun, if (suffixHasSpatialIntent) suffix else "")
+                        .filter { it.isNotBlank() }.joinToString(" ")
+                }
+                else -> {
+                    val prefixConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(prefix)
+                    val prefixHasIntent = prefixConstraints.explicitHorizontalDirection != 0 ||
+                        prefixConstraints.forbidHorizontalMovement || groundContactPattern.containsMatchIn(prefix)
+                    listOf(if (prefixHasIntent) prefix else "", noun, suffix)
+                        .filter { it.isNotBlank() }.joinToString(" ")
+                }
+            }
+            if (motionText.isNotBlank()) motionParts += motionText
         }
         return SubjectScriptScope(
             appearanceText = appearanceParts.distinct().joinToString(" "),

@@ -366,6 +366,30 @@ class ScriptToAnimationRegressionTest {
     }
 
     @Test
+    fun prepositionalSupportObjectsDoNotInheritTheActorsMotion() {
+        val ball = AnimationSceneCardSubject(
+            id = "ball", name = "ball", description = "a red ball",
+            shape = AnimationSceneCardShape.BALL, color = ColorRole.RED,
+            x = 0.4f, y = 0.4f, width = 0.1f, height = 0.1f,
+            motionName = "bounce", motionIntent = "bounces", keyframes = emptyList(),
+        )
+        val table = AnimationSceneCardSubject(
+            id = "table", name = "table", description = "a table",
+            shape = AnimationSceneCardShape.ENVIRONMENT_OBJECT, color = ColorRole.WOOD,
+            x = 0.5f, y = 0.7f, width = 0.3f, height = 0.1f,
+            motionName = "stop_and_hold", motionIntent = "stationary", keyframes = emptyList(),
+        )
+        val script = "A red ball falls from a table, bounces three times on a grey floor, and stops."
+        val subjects = listOf(ball, table)
+        val ballScope = AnimationSceneCardScriptNormalizer.subjectScriptScope(ball, subjects, script)
+        val tableScope = AnimationSceneCardScriptNormalizer.subjectScriptScope(table, subjects, script)
+        assertTrue(ballScope.motionText.contains("falls"))
+        assertTrue(ballScope.motionText.contains("bounces"))
+        assertFalse(tableScope.motionText.contains("falls"))
+        assertFalse(tableScope.motionText.contains("bounces"))
+    }
+
+    @Test
     fun stopAndHoldTokenIsRecognizedWithoutMaskingAnActiveMotion() {
         assertEquals(MotionKind.STOP_AND_HOLD, MotionKind.infer("stop_and_hold"))
         assertEquals(MotionKind.SLIDE, MotionKind.infer("stop_and_hold, then the box slides left to right"))
