@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main", "feature/in-app-diagnostics" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/qwen35-mobile-runtime-profile" ]
   workflow_dispatch:
 
 permissions:
