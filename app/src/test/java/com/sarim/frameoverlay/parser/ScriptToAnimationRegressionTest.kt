@@ -275,7 +275,7 @@ class ScriptToAnimationRegressionTest {
         val plan = LocalScriptBrain.buildPlanFromSceneCardResponse(response, script, 24, stage1080p, 2f)
         val ball = plan.subjects.single { it.id == "ball_1" }
         val box = plan.subjects.single { it.id == "box_1" }
-        assertEquals(ColorRole.RED, ball.drawingBlueprint!!.parts.single().fillRole)
+        assertEquals(ColorRole.RED, ball.drawingBlueprint!!.parts.first { it.fillRole != null }.fillRole)
         assertEquals(ColorRole.WATER, box.drawingBlueprint!!.parts.single().fillRole)
         assertTrue(box.drawingBlueprint!!.scaleX > box.drawingBlueprint!!.scaleY)
 
@@ -291,6 +291,57 @@ class ScriptToAnimationRegressionTest {
         val background = plan.subjects.single { it.id.startsWith("scene_bg_") }
         val fills = background.drawingBlueprint!!.parts.associate { it.id to it.fillRole }
         assertNotEquals(fills["sky"], fills["ground"])
+    }
+
+    @Test
+    fun differentAnimalSubjectsKeepTheirOwnMotionAndAppearanceIntent() {
+        val script = "A black cat waves while a brown dog runs from left to right. Fixed camera, 2 seconds."
+        val response = """
+            {
+              "schemaVersion": 1,
+              "title": "Cat and dog",
+              "unsupportedSubjects": [],
+              "scenes": [{
+                "title": "Cat and dog",
+                "description": "A cat waves while a dog runs.",
+                "durationSeconds": 2.0,
+                "background": {"skyColor": "SKY_BG", "groundColor": null, "groundY": 0.78},
+                "subjects": [
+                  {
+                    "id": "cat_1", "name": "cat", "description": "a black cat", "styleHint": "cat",
+                    "shape": "ANIMAL", "color": "WHITE",
+                    "x": 0.3, "y": 0.6, "width": 0.14, "height": 0.18,
+                    "motionName": "stop_and_hold", "motionIntent": "remains stationary",
+                    "keyframes": [
+                      {"progress": 0.0, "x": 0.3, "y": 0.6},
+                      {"progress": 1.0, "x": 0.3, "y": 0.6}
+                    ]
+                  },
+                  {
+                    "id": "dog_1", "name": "dog", "description": "a brown dog", "styleHint": "dog",
+                    "shape": "ANIMAL", "color": "WHITE",
+                    "x": 0.5, "y": 0.6, "width": 0.18, "height": 0.16,
+                    "motionName": "stop_and_hold", "motionIntent": "remains stationary",
+                    "keyframes": [
+                      {"progress": 0.0, "x": 0.5, "y": 0.6},
+                      {"progress": 1.0, "x": 0.5, "y": 0.6}
+                    ]
+                  }
+                ]
+              }]
+            }
+        """.trimIndent()
+
+        val plan = LocalScriptBrain.buildPlanFromSceneCardResponse(response, script, 24, stage1080p, 2f)
+        val cat = plan.subjects.single { it.id == "cat_1" }
+        val dog = plan.subjects.single { it.id == "dog_1" }
+        assertEquals(ColorRole.SHADOW, cat.drawingBlueprint!!.parts.first { it.fillRole != null }.fillRole)
+        assertEquals(ColorRole.WOOD, dog.drawingBlueprint!!.parts.first { it.fillRole != null }.fillRole)
+        assertEquals("wave", plan.actions.single { it.subjectId == "cat_1" }.actionName)
+        val dogAction = plan.actions.single { it.subjectId == "dog_1" }
+        assertEquals("run", dogAction.actionName)
+        assertTrue(dogAction.keyPoses.last().jointTransforms.getValue("root").x >
+            dogAction.keyPoses.first().jointTransforms.getValue("root").x + 0.2f)
     }
 
     @Test

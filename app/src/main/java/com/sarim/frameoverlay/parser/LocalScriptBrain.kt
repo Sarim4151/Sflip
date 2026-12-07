@@ -552,6 +552,7 @@ object LocalScriptBrain {
                 mapOf("responseChars" to rawResponse.length),
                 error,
             )
+            if (error is CancellationException) throw error
             throw IllegalStateException(
                 "The selected local model returned a response Sflip could not decode. " +
                     "No deterministic fallback was substituted. Choose the deterministic route explicitly or retry with a shorter script. " +

@@ -792,7 +792,11 @@ object AnimationSceneCardScriptNormalizer {
                 val rawEndX = rawSubject.keyframes.lastOrNull()?.x ?: rawSubject.x
 
                 val hasExplicitActions = baseSubject.actions.isNotEmpty()
-                val updated = if (hasExplicitActions) {
+                val actionsContradictScript = hasExplicitActions && hasScopedAction &&
+                    baseSubject.actions.all { MotionKind.infer(it.action) == MotionKind.STOP_AND_HOLD } &&
+                    MotionKind.infer(subjectScript) != MotionKind.STOP_AND_HOLD
+                val motionSubject = if (actionsContradictScript) baseSubject.copy(actions = emptyList()) else baseSubject
+                val updated = if (hasExplicitActions && !actionsContradictScript) {
                     baseSubject
                 } else if (subjectIsPureStationary) {
                     // Preserve stationary object; if this is a later hold scene whose model X was stale,
@@ -831,7 +835,7 @@ object AnimationSceneCardScriptNormalizer {
                     baseSubject.copy(x = inheritedX, y = inheritedY, keyframes = keys)
                 } else {
                     reconcileMotion(
-                        subject = baseSubject,
+                        rawSubject = motionSubject,
                         sceneIndex = sceneIndex,
                         background = background,
                         script = subjectScript,
@@ -879,8 +883,8 @@ object AnimationSceneCardScriptNormalizer {
         peers: List<AnimationSceneCardSubject>,
         script: String,
     ): SubjectScriptScope {
-        fun aliases(value: AnimationSceneCardSubject): List<String> =
-            (listOf(value.name, value.styleHint.orEmpty()) + shapeKeywords(value.shape))
+        fun primaryAliases(value: AnimationSceneCardSubject): List<String> =
+            listOf(value.name, value.styleHint.orEmpty())
                 .flatMap { raw ->
                     val cleaned = raw.lowercase().replace('-', ' ').trim()
                     if (cleaned.isBlank()) emptyList() else listOf(cleaned) + cleaned.split(Regex("""\s+"""))
@@ -903,8 +907,23 @@ object AnimationSceneCardScriptNormalizer {
             return Regex("""\b(?:$alternatives)\b""", RegexOption.IGNORE_CASE)
         }
 
+        val peerSubjects = peers.filter { it.id != subject.id }
+        val peerPrimaryAliases = peerSubjects.flatMap(::primaryAliases).toSet()
+        fun aliases(value: AnimationSceneCardSubject): List<String> {
+            val primary = primaryAliases(value)
+            // Only use broad shape synonyms when the model's own name/species cannot be found.
+            // This prevents (for example) the generic ANIMAL alias list from matching both cat and dog.
+            val primaryMatchesScript = patternFor(primary)?.containsMatchIn(script) == true
+            val shapeFallback = shapeKeywords(value.shape).filter {
+                it !in peerPrimaryAliases && it !in STOP_WORDS && it.length >= 3
+            }
+            return (if (primaryMatchesScript) primary else primary + shapeFallback)
+                .distinct()
+                .sortedByDescending { it.length }
+        }
+
         val ownPattern = patternFor(aliases(subject)) ?: return SubjectScriptScope("", "")
-        val peerPattern = patternFor(peers.filter { it.id != subject.id }.flatMap { aliases(it) }.distinct())
+        val peerPattern = patternFor(peerSubjects.flatMap { aliases(it) }.distinct())
         val clauseBoundary = Regex("""\b(?:while|whereas|meanwhile|but)\b|[;.!?]""", RegexOption.IGNORE_CASE)
         val ownMatches = ownPattern.findAll(script).toList()
         if (ownMatches.isEmpty()) return SubjectScriptScope("", "")
@@ -1067,7 +1086,7 @@ object AnimationSceneCardScriptNormalizer {
     }
 
     private fun reconcileMotion(
-        subject: AnimationSceneCardSubject,
+        rawSubject: AnimationSceneCardSubject,
         sceneIndex: Int,
         background: AnimationSceneCardBackground,
         script: String,
@@ -1078,10 +1097,19 @@ object AnimationSceneCardScriptNormalizer {
         repairs: MutableList<String>,
     ): AnimationSceneCardSubject {
         val cleanedScript = ActionSemanticsRegistry.stripNegatedMotionClauses(script)
-        val motionText = "${subject.motionName} ${subject.motionIntent}"
-        val cleanedMotionText = ActionSemanticsRegistry.stripNegatedMotionClauses(motionText)
+        val rawMotionText = "${rawSubject.motionName} ${rawSubject.motionIntent}"
+        val cleanedMotionText = ActionSemanticsRegistry.stripNegatedMotionClauses(rawMotionText)
         val combinedMotionText = "$cleanedMotionText $cleanedScript"
         val inferredKind = MotionKind.infer(combinedMotionText)
+        val modelClaimsHold = holdSceneMotionPattern.containsMatchIn(rawSubject.motionName) ||
+            pureStationaryPattern.containsMatchIn(rawMotionText)
+        val scriptRequestsActiveMotion = scopedActionPattern.containsMatchIn(cleanedScript)
+        var subject = if (modelClaimsHold && scriptRequestsActiveMotion && inferredKind != MotionKind.STOP_AND_HOLD) {
+            rawSubject.copy(motionName = inferredKind.name.lowercase())
+        } else {
+            rawSubject
+        }
+        val motionText = "${subject.motionName} ${subject.motionIntent}"
         val contract = ActionSemanticsRegistry.contractFor(inferredKind)
         val modelDirection = MotionDirection.parseOrNull(subject.direction)
         // For in-place-by-default actions (bounce, jump, fall, wave, sway, grow, converse, react, morph),
