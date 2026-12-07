@@ -68,6 +68,7 @@ import com.donnclab.kinetiframe.studio.StudioIntent
 import com.donnclab.kinetiframe.studio.StudioMode
 import com.donnclab.kinetiframe.studio.layersForFrame
 import com.donnclab.kinetiframe.core.contracts.StoreResult
+import com.donnclab.kinetiframe.core.document.Layer
 import com.donnclab.kinetiframe.core.document.LayerType
 import com.donnclab.kinetiframe.core.document.ProjectSaveDocument
 import com.donnclab.kinetiframe.core.document.TouchPoint
@@ -149,6 +150,28 @@ class NativeEditorActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Generated projects place a non-editable paper/background lane at index zero.
+ * Start the editor on visible, unlocked raster artwork instead of silently selecting
+ * the paper lane; retain a valid existing raster selection when one was saved.
+ */
+internal fun resolveInitialEditableLayerIndex(layers: List<Layer>, preferredIndex: Int): Int {
+    val preferred = layers.getOrNull(preferredIndex)
+    if (preferred != null &&
+        preferred.type == LayerType.RASTER &&
+        preferred.isVisible &&
+        !preferred.isLocked
+    ) {
+        return preferredIndex
+    }
+    val firstEditableRaster = layers.indexOfFirst {
+        it.type == LayerType.RASTER && it.isVisible && !it.isLocked
+    }
+    if (firstEditableRaster >= 0) return firstEditableRaster
+    val firstEditable = layers.indexOfFirst { it.isVisible && !it.isLocked }
+    return firstEditable.takeIf { it >= 0 } ?: 0
+}
+
 @Composable
 private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
     val context = LocalContext.current
@@ -212,10 +235,7 @@ private fun NativeEditorHost(projectId: String, onExit: () -> Unit) {
                         layers = firstFrameLayers,
                         frameLayers = document.frameLayers,
                         linkedCels = document.linkedCels,
-                        activeLayerIndex = document.activeLayerIndex.coerceIn(
-                            0,
-                            (firstFrameLayers.size - 1).coerceAtLeast(0),
-                        ),
+                        activeLayerIndex = resolveInitialEditableLayerIndex(firstFrameLayers, document.activeLayerIndex),
                     ),
                 )
             }
