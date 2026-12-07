@@ -3,6 +3,8 @@ package com.sarim.frameoverlay.parser
 import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.model.AnimationSubjectPlan
+import com.sarim.frameoverlay.model.ColorRole
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -65,7 +67,7 @@ object GeneratedAnimationVerifier {
         val checks = mutableListOf<VerificationCheckResult>()
         val warnings = mutableListOf<String>()
         val failures = mutableListOf<String>()
-        val scriptConstraints = sourceScript?.let { ActionSemanticsRegistry.extractScriptMotionConstraints(it) }
+        // Subject-local script context is resolved after the subject list is ordered below.
 
         fun record(
             name: String,
@@ -110,6 +112,9 @@ object GeneratedAnimationVerifier {
                 .thenBy { it.drawingOrder }
                 .thenBy { it.id },
         )
+        val scriptCardSubjects = orderedSubjects
+            .filter { it.layerRole == AnimationDrawingLayerRole.SUBJECT }
+            .map { toSceneCardSubject(it, plan) }
         val layerBySubjectId = orderedSubjects.mapIndexed { idx, s -> s.id to (idx + 1) }.toMap()
         val missingSubjectLayers = plan.subjects.filter { s ->
             val layer = layerBySubjectId[s.id]
@@ -168,7 +173,6 @@ object GeneratedAnimationVerifier {
         // 6. Distinct frames per layer + ActionSemanticsRegistry-driven motion verification.
         val distinctByLayer = LinkedHashMap<Int, Int>()
         val displacements = LinkedHashMap<String, Float>()
-        val singleSceneSubject = orderedSubjects.count { it.layerRole == AnimationDrawingLayerRole.SUBJECT } == 1
         orderedSubjects.forEach { subject ->
             val layerIdx = layerBySubjectId.getValue(subject.id)
             val signatures = HashSet<String>()
@@ -232,6 +236,16 @@ object GeneratedAnimationVerifier {
                 val centers = centersByFrame.mapIndexedNotNull { index, center ->
                     center?.let { index to it }
                 }
+                val cardSubject = scriptCardSubjects.firstOrNull { it.id == subject.id }
+                val scopedScript = if (sourceScript.isNullOrBlank() || cardSubject == null) "" else {
+                    AnimationSceneCardScriptNormalizer.subjectScriptScope(cardSubject, scriptCardSubjects, sourceScript).motionText
+                }
+                val cleanedScopedScript = ActionSemanticsRegistry.stripNegatedMotionClauses(scopedScript)
+                val scriptConstraints = cleanedScopedScript.takeIf { it.isNotBlank() }
+                    ?.let { ActionSemanticsRegistry.extractScriptMotionConstraints(it) }
+                val activeScriptActionCount = AnimationSceneCardScriptNormalizer.scopedActionPattern
+                    .findAll(cleanedScopedScript)
+                    .count { it.value.lowercase() !in setOf("stop", "stops", "stopped", "halt", "halts", "settle", "settles") }
                 val xValues = centers.map { it.second.first }
                 val yValues = centers.map { it.second.second }
                 val horizontalSpan = if (xValues.isEmpty()) 0f else (xValues.maxOrNull() ?: 0f) - (xValues.minOrNull() ?: 0f)
@@ -245,7 +259,7 @@ object GeneratedAnimationVerifier {
                 if (bounceActions.isNotEmpty() && centers.size >= 6) {
                     val bounceContext = buildString {
                         bounceActions.forEach { append(it.actionName).append(' ').append(it.motionIntent).append(' ') }
-                        if (!sourceScript.isNullOrBlank()) append(sourceScript)
+                        if (cleanedScopedScript.isNotBlank()) append(cleanedScopedScript)
                     }
                     val horizontalTravelAllowed = !hasCameraMove &&
                         ActionSemanticsRegistry.allowsHorizontalTravelForBounce(bounceContext)
@@ -290,7 +304,7 @@ object GeneratedAnimationVerifier {
                 }
 
                 // Script-level explicit horizontal movement prohibition (e.g. "do not move left to right").
-                if (singleSceneSubject && scriptConstraints?.forbidHorizontalMovement == true &&
+                if (scriptConstraints?.forbidHorizontalMovement == true &&
                     !hasCameraMove && bounceActions.isEmpty() && centers.size >= 4
                 ) {
                     record(
@@ -300,8 +314,8 @@ object GeneratedAnimationVerifier {
                     )
                 }
 
-                // Script-level directional agreement when single animated subject has an explicit non-negated direction.
-                if (singleSceneSubject && scriptConstraints != null &&
+                // Directional agreement is checked independently for each subject.
+                if (scriptConstraints != null &&
                     scriptConstraints.explicitHorizontalDirection != 0 &&
                     !hasCameraMove && centers.size >= 4
                 ) {
@@ -317,6 +331,20 @@ object GeneratedAnimationVerifier {
                             "Subject '${subject.id}' net horizontal delta=${"%.3f".format(deltaX)} vs requested direction=${if (scriptConstraints.explicitHorizontalDirection > 0) "LEFT_TO_RIGHT" else "RIGHT_TO_LEFT"}.",
                         )
                     }
+                }
+
+                // If the script assigns one unambiguous primary action to this subject, verify its kind.
+                // Multi-beat sequences are left to sequence-specific checks.
+                if (activeScriptActionCount == 1 && subjectActions.isNotEmpty()) {
+                    val expectedKind = MotionKind.infer(cleanedScopedScript)
+                    val actualKind = MotionKind.infer(
+                        "${subjectActions.first().actionName} ${subjectActions.first().motionIntent}",
+                    )
+                    record(
+                        "script_motion_kind_${subject.id}",
+                        expectedKind == actualKind,
+                        "Subject '${subject.id}' script action=$expectedKind but generated action=$actualKind.",
+                    )
                 }
 
                 // General active motion check driven by ActionSemanticsRegistry contracts.
@@ -455,6 +483,48 @@ object GeneratedAnimationVerifier {
             failures = failures,
             metrics = metrics,
             criticalFailures = failures,
+        )
+    }
+
+    private fun toSceneCardSubject(subject: AnimationSubjectPlan, plan: AnimationProductionPlan): AnimationSceneCardSubject {
+        val descriptor = "${subject.kind} ${subject.species.orEmpty()} ${subject.name}".lowercase()
+        val shape = when {
+            Regex("""\b(ball|sphere|orb)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.BALL
+            Regex("""\b(box|crate|cube|package|parcel|block)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.BOX
+            Regex("""\b(rectangle|rectangular|rect)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.RECTANGLE
+            Regex("""\b(rounded|capsule)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.ROUNDED_RECTANGLE
+            Regex("""\b(human|person|boy|girl|man|woman|character)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.HUMAN
+            Regex("""\b(animal|cat|dog|bird|fish|rabbit|horse|fox|butterfly|moth)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.ANIMAL
+            Regex("""\b(tree|pine)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.TREE
+            Regex("""\b(vehicle|car|truck|bus|rocket)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.VEHICLE
+            Regex("""\b(furniture|table|chair|sofa)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.FURNITURE
+            Regex("""\b(environment|cloud|sun|moon|house|building|door|window|road|hill|mountain|rock|flower|leaf)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.ENVIRONMENT_OBJECT
+            Regex("""\b(circle|disk|disc|dot|ring)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.CIRCLE
+            Regex("""\b(ellipse|oval)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.ELLIPSE
+            Regex("""\btriangle\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.TRIANGLE
+            Regex("""\b(line|segment)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.LINE
+            Regex("""\bcurve\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.CURVE
+            Regex("""\barc\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.ARC
+            Regex("""\bpath\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.PATH
+            Regex("""\b(polygon|pentagon|hexagon|octagon|diamond|star)\b""").containsMatchIn(descriptor) -> AnimationSceneCardShape.POLYGON
+            else -> AnimationSceneCardShape.COMPOSITE
+        }
+        val blueprint = subject.drawingBlueprint
+        val firstAction = plan.actions.firstOrNull { it.subjectId == subject.id }
+        return AnimationSceneCardSubject(
+            id = subject.id,
+            name = subject.name,
+            description = subject.visualIdentity,
+            shape = shape,
+            color = blueprint?.parts?.firstOrNull { it.fillRole != null }?.fillRole ?: ColorRole.SHADOW,
+            x = blueprint?.anchorX ?: 0.5f,
+            y = blueprint?.anchorY ?: 0.5f,
+            width = blueprint?.scaleX ?: 0.1f,
+            height = blueprint?.scaleY ?: 0.1f,
+            motionName = firstAction?.actionName ?: "stop_and_hold",
+            motionIntent = firstAction?.motionIntent.orEmpty(),
+            keyframes = emptyList(),
+            styleHint = subject.species,
         )
     }
 

@@ -288,28 +288,46 @@ class ScriptToAnimationRegressionTest {
         val project = NativeScriptDrawingCompiler.compile(plan)
         val qa = GeneratedAnimationVerifier.verify(plan, project, sourceScript = script)
         assertTrue("Multi-subject QA failed: ${qa.failures}", qa.passed)
+
+        val firstBoxPose = boxAction.keyPoses.first()
+        val lastBoxPose = boxAction.keyPoses.last()
+        val stationaryBoxAction = boxAction.copy(
+            actionName = "stop_and_hold",
+            motionIntent = "remains stationary",
+            keyPoses = listOf(firstBoxPose, lastBoxPose.copy(jointTransforms = firstBoxPose.jointTransforms)),
+        )
+        val invalidPlan = plan.copy(actions = plan.actions.map {
+            if (it.subjectId == "box_1") stationaryBoxAction else it
+        })
+        val invalidProject = NativeScriptDrawingCompiler.compile(invalidPlan)
+        val invalidQa = GeneratedAnimationVerifier.verify(invalidPlan, invalidProject, sourceScript = script)
+        assertTrue(
+            "Per-subject semantic QA did not reject the stationary box: ${invalidQa.failures}",
+            invalidQa.failures.any { it.contains("script_motion_kind_box_1") },
+        )
+
         val background = plan.subjects.single { it.id.startsWith("scene_bg_") }
         val fills = background.drawingBlueprint!!.parts.associate { it.id to it.fillRole }
         assertNotEquals(fills["sky"], fills["ground"])
     }
 
     @Test
-    fun differentAnimalSubjectsKeepTheirOwnMotionAndAppearanceIntent() {
-        val script = "A black cat waves while a brown dog runs from left to right. Fixed camera, 2 seconds."
+    fun differentSubjectTypesKeepTheirOwnMotionAndAppearanceIntent() {
+        val script = "A red-shirted boy waves while a brown dog runs from left to right. Fixed camera, 2 seconds."
         val response = """
             {
               "schemaVersion": 1,
-              "title": "Cat and dog",
+              "title": "Boy and dog",
               "unsupportedSubjects": [],
               "scenes": [{
-                "title": "Cat and dog",
-                "description": "A cat waves while a dog runs.",
+                "title": "Boy and dog",
+                "description": "A boy waves while a dog runs.",
                 "durationSeconds": 2.0,
                 "background": {"skyColor": "SKY_BG", "groundColor": null, "groundY": 0.78},
                 "subjects": [
                   {
-                    "id": "cat_1", "name": "cat", "description": "a black cat", "styleHint": "cat",
-                    "shape": "ANIMAL", "color": "WHITE",
+                    "id": "boy_1", "name": "boy", "description": "a boy in a red shirt", "styleHint": "boy",
+                    "shape": "HUMAN", "color": "WHITE",
                     "x": 0.3, "y": 0.6, "width": 0.14, "height": 0.18,
                     "motionName": "stop_and_hold", "motionIntent": "remains stationary",
                     "keyframes": [
@@ -333,15 +351,24 @@ class ScriptToAnimationRegressionTest {
         """.trimIndent()
 
         val plan = LocalScriptBrain.buildPlanFromSceneCardResponse(response, script, 24, stage1080p, 2f)
-        val cat = plan.subjects.single { it.id == "cat_1" }
+        val boy = plan.subjects.single { it.id == "boy_1" }
         val dog = plan.subjects.single { it.id == "dog_1" }
-        assertEquals(ColorRole.SHADOW, cat.drawingBlueprint!!.parts.first { it.fillRole != null }.fillRole)
+        assertEquals(ColorRole.RED, boy.drawingBlueprint!!.parts.first { it.fillRole != null }.fillRole)
         assertEquals(ColorRole.WOOD, dog.drawingBlueprint!!.parts.first { it.fillRole != null }.fillRole)
-        assertEquals("wave", plan.actions.single { it.subjectId == "cat_1" }.actionName)
+        val boyAction = plan.actions.single { it.subjectId == "boy_1" }
+        assertEquals("wave", boyAction.actionName)
+        val armAngles = boyAction.keyPoses.mapNotNull { it.jointTransforms["right_arm"]?.rotationDegrees }
+        assertTrue(armAngles.maxOrNull()!! - armAngles.minOrNull()!! > 10f)
         val dogAction = plan.actions.single { it.subjectId == "dog_1" }
         assertEquals("run", dogAction.actionName)
         assertTrue(dogAction.keyPoses.last().jointTransforms.getValue("root").x >
             dogAction.keyPoses.first().jointTransforms.getValue("root").x + 0.2f)
+    }
+
+    @Test
+    fun stopAndHoldTokenIsRecognizedWithoutMaskingAnActiveMotion() {
+        assertEquals(MotionKind.STOP_AND_HOLD, MotionKind.infer("stop_and_hold"))
+        assertEquals(MotionKind.SLIDE, MotionKind.infer("stop_and_hold, then the box slides left to right"))
     }
 
     @Test

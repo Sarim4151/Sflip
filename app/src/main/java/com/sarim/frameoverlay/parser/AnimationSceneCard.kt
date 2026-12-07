@@ -675,7 +675,7 @@ object AnimationSceneCardScriptNormalizer {
         RegexOption.IGNORE_CASE,
     )
     private val stopHoldPattern = Regex(
-        """\b(then\s+stops?|and\s+stops?|comes?\s+to\s+a\s+(?:stop|halt|rest)|halts?|settles?|holds?\s+(?:at|its|the\s+final)|stops?\s+(?:at|on)\s+the|rests?\s+(?:at|on)\s+the|freezes?)\b""",
+        """\b(stop[_\s-]?and[_\s-]?hold|then\s+stops?|and\s+stops?|comes?\s+to\s+a\s+(?:stop|halt|rest)|halts?|settles?|holds?\s+(?:at|its|the\s+final)|stops?\s+(?:at|on)\s+the|rests?\s+(?:at|on)\s+the|freezes?)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val pureStationaryPattern = Regex(
@@ -683,7 +683,7 @@ object AnimationSceneCardScriptNormalizer {
         RegexOption.IGNORE_CASE,
     )
     private val holdSceneMotionPattern = Regex(
-        """\b(hold|holds|holding|stop|stops|stopped|rest|rests|resting|still|stationary|idle|motionless|wait|freeze)\b""",
+        """\b(stop[_\s-]?and[_\s-]?hold|hold|holds|holding|stop|stops|stopped|rest|rests|resting|still|stationary|idle|motionless|wait|freeze)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val groundContactPattern = Regex(
@@ -783,6 +783,8 @@ object AnimationSceneCardScriptNormalizer {
                     (baseSubject.keyframes.isEmpty() || isStaticKeyframes(baseSubject.keyframes))
                 val subjectIsPureStationary =
                     (subjectConstraints.isPureStationary && !hasScopedAction) ||
+                    (holdSceneMotionPattern.containsMatchIn(motionText) && !hasScopedAction &&
+                        (baseSubject.keyframes.isEmpty() || isStaticKeyframes(baseSubject.keyframes))) ||
                     (isExplicitHoldScene && card.scenes.size > 1 && sceneIndex > 0) ||
                     (pureStationaryPattern.containsMatchIn(motionText) &&
                         !horizontalTravelPattern.containsMatchIn(motionText) && !hasScopedAction)
@@ -793,7 +795,10 @@ object AnimationSceneCardScriptNormalizer {
 
                 val hasExplicitActions = baseSubject.actions.isNotEmpty()
                 val actionsContradictScript = hasExplicitActions && hasScopedAction &&
-                    baseSubject.actions.all { MotionKind.infer(it.action) == MotionKind.STOP_AND_HOLD } &&
+                    baseSubject.actions.all {
+                        holdSceneMotionPattern.containsMatchIn(it.action) ||
+                            MotionKind.infer(it.action) == MotionKind.STOP_AND_HOLD
+                    } &&
                     MotionKind.infer(subjectScript) != MotionKind.STOP_AND_HOLD
                 val motionSubject = if (actionsContradictScript) baseSubject.copy(actions = emptyList()) else baseSubject
                 val updated = if (hasExplicitActions && !actionsContradictScript) {
@@ -864,12 +869,12 @@ object AnimationSceneCardScriptNormalizer {
         return SceneCardNormalizationResult(resultCard, repairs)
     }
 
-    private data class SubjectScriptScope(
+    internal data class SubjectScriptScope(
         val appearanceText: String,
         val motionText: String,
     )
 
-    private val scopedActionPattern = Regex(
+    internal val scopedActionPattern = Regex(
         """\b(bounce|rebound|jump|hop|leap|fly|flap|swim|wave|sway|open|close|morph|transform|pick\s+up|lift|grab|place|put\s+down|talk|converse|react|grow|bloom|sprout|run|walk|roll|fall|drop|slide|glide|move|drive|travel|cross|drift|push|drag|shift|rotate|spin|turn|shrink|expand|follow|launch|rise|float|stop|halt|settle)\w*\b""",
         RegexOption.IGNORE_CASE,
     )
@@ -878,7 +883,7 @@ object AnimationSceneCardScriptNormalizer {
      * Extracts a conservative subject-local script span. Appearance words immediately before
      * the subject are retained; action text ends at another known subject or a clause boundary.
      */
-    private fun subjectScriptScope(
+    internal fun subjectScriptScope(
         subject: AnimationSceneCardSubject,
         peers: List<AnimationSceneCardSubject>,
         script: String,
@@ -945,7 +950,11 @@ object AnimationSceneCardScriptNormalizer {
             val noun = script.substring(match.range.first, match.range.last + 1)
             val suffix = script.substring(afterIndex, end)
             appearanceParts += listOf(prefix, noun, suffix).filter { it.isNotBlank() }.joinToString(" ")
-            motionParts += listOf(noun, suffix).filter { it.isNotBlank() }.joinToString(" ")
+            val prefixConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(prefix)
+            val prefixHasIntent = prefixConstraints.explicitHorizontalDirection != 0 ||
+                prefixConstraints.forbidHorizontalMovement || groundContactPattern.containsMatchIn(prefix)
+            motionParts += listOf(if (prefixHasIntent) prefix else "", noun, suffix)
+                .filter { it.isNotBlank() }.joinToString(" ")
         }
         return SubjectScriptScope(
             appearanceText = appearanceParts.distinct().joinToString(" "),
@@ -1134,6 +1143,7 @@ object AnimationSceneCardScriptNormalizer {
                 horizontalTravelPattern.containsMatchIn(combinedMotionText)
         }
         val wantsHold = subject.holdAtEnd == true ||
+            inferredKind == MotionKind.STOP_AND_HOLD ||
             stopHoldPattern.containsMatchIn(motionText) ||
             scriptWantsStopHold
 

@@ -128,7 +128,7 @@ enum class MotionKind {
                 Regex("""\b(scale|scales|scaling|shrink|shrinks|shrinking|expand|zoom)\b""").containsMatchIn(lower) -> SCALE
                 Regex("""\b(slide|slides|sliding|glide|glides|gliding|skid|skids)\b""").containsMatchIn(lower) -> SLIDE
                 Regex("""\b(move|moves|moving|drive|drives|driving|travel|cross|drift|push|drag|shift|launch|launches|rise|rises|float|floats)\b""").containsMatchIn(lower) -> MOVE
-                Regex("""\b(hold|holds|holding|stop|stops|stopped|rest|rests|resting|still|stationary|idle|motionless|wait|freeze|watch|watches|watching)\b""").containsMatchIn(lower) -> STOP_AND_HOLD
+                Regex("""\b(stop[_\s-]?and[_\s-]?hold|hold|holds|holding|stop|stops|stopped|rest|rests|resting|still|stationary|idle|motionless|wait|freeze|watch|watches|watching)\b""").containsMatchIn(lower) -> STOP_AND_HOLD
                 else -> MOVE
             }
         }
