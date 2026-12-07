@@ -163,7 +163,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
     LaunchedEffect(resumeSyncTick) {
         isLocalModelLoaded = LocalScriptBrain.isLoaded()
     }
-    var preferFastDeterministicRoute by rememberSaveable { mutableStateOf(true) }
+    var preferFastDeterministicRoute by remember { mutableStateOf(false) }
     var lastPipelineTimingSummary by rememberSaveable { mutableStateOf<String?>(null) }
     var isLoadingLocalModel by remember { mutableStateOf(false) }
     var localTaskJob: Job? by remember { mutableStateOf(null) }
@@ -624,7 +624,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        "Fast local parser for supported scenes",
+                                        "Bypass selected model and use fast local parser",
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -634,7 +634,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         enabled = !isGeneratingLocalDrawing && !isImportingToStudio,
                                     )
                                 }
-                                Text("Recommended first device test: Qwen3.5-0.8B_int8.litertlm (text-only CPU bundle, approximately 965 MB), with this app's LiteRT-LM 0.19.1 runtime. Download the model file on your phone, then select it here. Model weights stay outside the APK and are loaded only for script interpretation. The smaller 487 MB mixed 4/8-bit bundle requires LiteRT-LM 0.20.0 or newer and is not the supported profile in this build. This text-only model cannot analyse reference images.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("This build uses LiteRT-LM 0.20.1. The Qwen3.5-0.8B mixed48_h1024 profile (about 487 MB) meets the runtime version requirement (0.20.0+), but its CPU inference may be slow on this phone; a successful load or compatibility check does not guarantee that the self-test or full script will finish quickly. Models available here are text-only and cannot analyse reference images. Selecting a model uses model-backed planning by default. Turn on “Bypass selected model” only when you intentionally want the supported fast deterministic parser.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Diagnostics are stored privately on this phone. Export the log after a failed attempt and share the .txt file for troubleshooting. Model output and technical errors are included. Your script is not logged directly, but the model may echo parts of it in its response; review the export before sharing. API credentials are redacted. Current log: ${SflipDiagnostics.logFileBytes(context)} bytes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { diagnosticsExportLauncher.launch("sflip-diagnostics-${System.currentTimeMillis()}.txt") }) {
                                     Text("Export Diagnostic Log")
