@@ -9,6 +9,12 @@ enum class AnimationDrawingLayerRole { BACKGROUND, SUBJECT, FOREGROUND, EFFECT }
 enum class AnimationAssetOrigin { USER_CREATED, AI_GENERATED, IMPORTED, DOWNLOADED, REFERENCE }
 enum class AnimationPlanIssueSeverity { ERROR, WARNING }
 
+enum class AnimationSpatialRelation { ON, UNDER, BESIDE, LEFT_OF, RIGHT_OF, ABOVE, BEHIND, IN_FRONT_OF, TOWARD, FROM, INSIDE, WATCHES_FROM }
+
+data class AnimationSpatialRelationPlan(val subjectId: String, val targetId: String, val relation: String)
+
+data class AnimationCameraKeyframePlan(val progress: Float, val panX: Float = 0f, val panY: Float = 0f, val zoom: Float = 1f)
+
 data class AnimationPlanIssue(
     val severity: AnimationPlanIssueSeverity,
     val code: String,
@@ -42,6 +48,7 @@ data class AnimationScenePlan(
     val endFrameExclusive: Int,
     /** Every subject visible in this scene, including static props and environment. */
     val subjectIds: List<String> = emptyList(),
+    val spatialRelations: List<AnimationSpatialRelationPlan> = emptyList(),
 )
 
 data class AnimationShotPlan(
@@ -51,6 +58,7 @@ data class AnimationShotPlan(
     val endFrameExclusive: Int,
     val description: String,
     val cameraIntent: String? = null,
+    val cameraKeyframes: List<AnimationCameraKeyframePlan> = emptyList(),
 )
 
 /** kind/species remain open strings; no human-only taxonomy or fixed skeleton is imposed. */
@@ -260,6 +268,12 @@ object AnimationProductionPlanValidator {
             scene.subjectIds.forEach { subjectId ->
                 if (subjectId !in subjects) error("UNKNOWN_SCENE_SUBJECT", "Scene " + scene.id + " references unknown subject " + subjectId + ".")
             }
+            scene.spatialRelations.forEach { relation ->
+                if (relation.subjectId == relation.targetId) error("SELF_SPATIAL_RELATION", "Scene " + scene.id + " contains a self-referential spatial relation.")
+                if (relation.subjectId !in scene.subjectIds) error("UNKNOWN_RELATION_SUBJECT", "Scene " + scene.id + " spatial relation references missing subject " + relation.subjectId + ".")
+                if (relation.targetId !in scene.subjectIds) error("UNKNOWN_RELATION_TARGET", "Scene " + scene.id + " spatial relation references missing target " + relation.targetId + ".")
+                if (relation.relation !in AnimationSpatialRelation.values().map { it.name }) error("UNKNOWN_SPATIAL_RELATION", "Scene " + scene.id + " has unsupported spatial relation " + relation.relation + ".")
+            }
         }
 
         plan.shots.forEach { shot ->
@@ -269,6 +283,15 @@ object AnimationProductionPlanValidator {
             validateRange(shot.startFrame, shot.endFrameExclusive, plan.totalFrames, "Shot " + shot.id, issues)
             if (scene != null && (shot.startFrame < scene.startFrame || shot.endFrameExclusive > scene.endFrameExclusive)) {
                 error("SHOT_OUTSIDE_SCENE", "Shot " + shot.id + " must fit inside scene " + scene.id + ".")
+            }
+            val cameraKeys = shot.cameraKeyframes
+            if (cameraKeys.isNotEmpty()) {
+                if (cameraKeys.size !in 2..16) error("INVALID_CAMERA_KEYFRAME_COUNT", "Shot " + shot.id + " needs 2..16 camera keyframes.")
+                if (kotlin.math.abs(cameraKeys.first().progress) > 0.0001f || kotlin.math.abs(cameraKeys.last().progress - 1f) > 0.0001f) error("CAMERA_KEYFRAME_RANGE", "Shot " + shot.id + " camera keyframes must cover progress 0 through 1.")
+                if (!cameraKeys.zipWithNext().all { (a, b) -> b.progress > a.progress }) error("CAMERA_KEYFRAME_ORDER", "Shot " + shot.id + " camera keyframes must be strictly increasing.")
+                cameraKeys.forEach { key ->
+                    if (!key.progress.isFinite() || key.progress !in 0f..1f || !key.panX.isFinite() || key.panX !in -0.4f..0.4f || !key.panY.isFinite() || key.panY !in -0.4f..0.4f || !key.zoom.isFinite() || key.zoom !in 0.6f..2f) error("INVALID_CAMERA_KEYFRAME", "Shot " + shot.id + " contains an invalid camera keyframe.")
+                }
             }
         }
 

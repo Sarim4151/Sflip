@@ -97,6 +97,28 @@ class AnimationSceneCardTest {
     }
 
     @Test
+    fun spatialRelationsAndCameraKeyframesSurvivePlanAssemblyAndDriveRenderedFrames() {
+        val json = """
+            {"schemaVersion":1,"title":"Ball on table","scenes":[{"title":"Establishing shot","description":"A ball sits on a table while the camera pans right.","durationSeconds":2.0,"cameraIntent":"fixed","cameraKeyframes":[{"progress":0.0,"panX":0.0,"panY":0.0,"zoom":1.0},{"progress":1.0,"panX":0.2,"panY":0.0,"zoom":1.0}],"background":{"skyColor":"SKY_BG","groundColor":"STONE","groundY":0.8},"relations":[{"subjectId":"ball","targetId":"table","relation":"ON"}],"subjects":[{"id":"ball","name":"Red ball","description":"A red round ball","shape":"BALL","color":"RED","x":0.2,"y":0.2,"width":0.12,"height":0.12,"motionName":"hold","motionIntent":"Stay still","keyframes":[{"progress":0.0,"x":0.2,"y":0.2},{"progress":1.0,"x":0.2,"y":0.2}]},{"id":"table","name":"Wooden table","description":"A brown wooden table","shape":"FURNITURE","color":"WOOD","x":0.6,"y":0.7,"width":0.3,"height":0.16,"motionName":"hold","motionIntent":"Stay still","keyframes":[{"progress":0.0,"x":0.6,"y":0.7},{"progress":1.0,"x":0.6,"y":0.7}]}]}]}
+        """.trimIndent()
+        val card = AnimationSceneCardParser.decode(json)
+        val plan = AnimationSceneCardPlanAssembler.assemble(card, 24, AnimationStage(1920, 1080))
+        assertEquals(1, plan.scenes.single().spatialRelations.size)
+        assertEquals("ON", plan.scenes.single().spatialRelations.single().relation)
+        assertEquals(2, plan.shots.single().cameraKeyframes.size)
+        val roundTrip = AnimationProductionPlanJsonParser.parse(AnimationProductionPlanJsonParser.toJson(plan).toString())
+        assertEquals(plan.scenes.single().spatialRelations, roundTrip.scenes.single().spatialRelations)
+        assertEquals(plan.shots.single().cameraKeyframes, roundTrip.shots.single().cameraKeyframes)
+        val ball = plan.subjects.single { it.id == "ball" }
+        val firstPose = plan.actions.single { it.subjectId == "ball" }.keyPoses.first().jointTransforms.getValue("root")
+        assertEquals("ON relation centers the ball over its support target.", 0.6f, firstPose.x * ball.drawingBlueprint!!.scaleX + ball.drawingBlueprint.anchorX, 0.03f)
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        val ballLayer = project.layerNames.entries.single { it.value.startsWith("Red ball") }.key
+        fun centerX(frame: Int): Float = GeneratedAnimationVerifier.layerBoundingBox(project, frame, ballLayer)!!.let { (it[0] + it[2]) * 0.5f }
+        assertTrue("Explicit camera keyframes must affect compiled subject pixels even when cameraIntent is fixed.", centerX(47) > centerX(0) + 0.08f)
+    }
+
+    @Test
     fun compilesMovingBoxIntoSeparateEditableFrameLayers() {
         val card = AnimationSceneCardParser.decode(twoSceneCard)
         val plan = AnimationSceneCardPlanAssembler.assemble(card, 24, AnimationStage(1920, 1080))

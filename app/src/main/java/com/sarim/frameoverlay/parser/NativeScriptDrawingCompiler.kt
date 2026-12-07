@@ -2,6 +2,7 @@ package com.sarim.frameoverlay.parser
 
 import android.graphics.PointF
 import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
+import com.sarim.frameoverlay.model.AnimationCameraKeyframePlan
 import com.sarim.frameoverlay.SflipDiagnostics
 import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
 import com.sarim.frameoverlay.model.AnimationDrawingPartPlan
@@ -131,7 +132,7 @@ object NativeScriptDrawingCompiler {
                         }
                         val stagePoints = localSourcePoints.map { point ->
                             val rawStage = toStagePoint(transformLocalPoint(point, part, joints, pose, pxPerLocalX, pxPerLocalY), blueprint)
-                            applyCameraFraming(rawStage, cameraKind, shotProgress, parallaxWeight)
+                            applyCameraFraming(rawStage, cameraKind, shotProgress, parallaxWeight, activeShot?.cameraKeyframes.orEmpty())
                         }
                         val effectiveSmooth = if (morphTarget != null && part.closed && part.depthOrder == 0) false else part.smooth
                         val smoothed = smoothPath(stagePoints, part.closed, effectiveSmooth)
@@ -284,21 +285,32 @@ object NativeScriptDrawingCompiler {
         cameraKind: CameraIntentKind,
         progress: Float,
         parallaxWeight: Float,
+        cameraKeyframes: List<AnimationCameraKeyframePlan>,
     ): PointF {
-        if (cameraKind == CameraIntentKind.FIXED || parallaxWeight <= 0f) return point
+        if (parallaxWeight <= 0f || (cameraKind == CameraIntentKind.FIXED && cameraKeyframes.isEmpty())) return point
         val t = progress.coerceIn(0f, 1f)
-        val (panX, zoom) = when (cameraKind) {
-            CameraIntentKind.FIXED -> 0f to 1f
-            CameraIntentKind.PAN_RIGHT -> (-0.12f * t * parallaxWeight) to 1f
-            CameraIntentKind.PAN_LEFT -> (0.12f * t * parallaxWeight) to 1f
-            CameraIntentKind.ZOOM_IN -> 0f to (1f + 0.24f * t * parallaxWeight)
-            CameraIntentKind.ZOOM_OUT -> 0f to (1.20f - 0.28f * t * parallaxWeight)
-            CameraIntentKind.WIDE_SHOT -> 0f to (1f - 0.16f * parallaxWeight)
-            CameraIntentKind.CLOSE_UP -> 0f to (1f + 0.22f * parallaxWeight)
-            CameraIntentKind.FOLLOW -> (-0.08f * t * parallaxWeight) to 1f
+        val (panX, panY, zoom) = if (cameraKeyframes.isNotEmpty()) {
+            val rightIndex = cameraKeyframes.indexOfFirst { it.progress >= t }.let { if (it < 0) cameraKeyframes.lastIndex else it }
+            val right = cameraKeyframes[rightIndex]
+            val left = cameraKeyframes[(rightIndex - 1).coerceAtLeast(0)]
+            val span = (right.progress - left.progress).coerceAtLeast(0.0001f)
+            val localT = ((t - left.progress) / span).coerceIn(0f, 1f)
+            Triple(lerp(left.panX, right.panX, localT), lerp(left.panY, right.panY, localT), lerp(left.zoom, right.zoom, localT))
+        } else {
+            when (cameraKind) {
+                CameraIntentKind.FIXED -> Triple(0f, 0f, 1f)
+                CameraIntentKind.PAN_RIGHT -> Triple(-0.12f * t, 0f, 1f)
+                CameraIntentKind.PAN_LEFT -> Triple(0.12f * t, 0f, 1f)
+                CameraIntentKind.ZOOM_IN -> Triple(0f, 0f, 1f + 0.24f * t)
+                CameraIntentKind.ZOOM_OUT -> Triple(0f, 0f, 1.20f - 0.28f * t)
+                CameraIntentKind.WIDE_SHOT -> Triple(0f, 0f, 0.84f)
+                CameraIntentKind.CLOSE_UP -> Triple(0f, 0f, 1.22f)
+                CameraIntentKind.FOLLOW -> Triple(-0.08f * t, 0f, 1f)
+            }
         }
-        val nx = (0.5f + (point.x - 0.5f) * zoom + panX).coerceIn(0f, 1f)
-        val ny = (0.5f + (point.y - 0.5f) * zoom).coerceIn(0f, 1f)
+        val effectiveZoom = 1f + (zoom - 1f) * parallaxWeight
+        val nx = (0.5f + (point.x - 0.5f) * effectiveZoom + panX * parallaxWeight).coerceIn(0f, 1f)
+        val ny = (0.5f + (point.y - 0.5f) * effectiveZoom + panY * parallaxWeight).coerceIn(0f, 1f)
         return PointF(nx, ny)
     }
 

@@ -1,6 +1,8 @@
 package com.sarim.frameoverlay.parser
 
 import com.sarim.frameoverlay.model.AnimationActionPlan
+import com.sarim.frameoverlay.model.AnimationCameraKeyframePlan
+import com.sarim.frameoverlay.model.AnimationSpatialRelationPlan
 import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
 import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
 import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
@@ -83,6 +85,9 @@ object AnimationProductionPlanJsonParser {
                 startFrame = obj.optInt("startFrame", -1),
                 endFrameExclusive = obj.optInt("endFrameExclusive", -1),
                 subjectIds = parseStringArray(obj.optJSONArray("subjectIds")),
+                spatialRelations = parseArray(obj.optJSONArray("spatialRelations")) { relation ->
+                    AnimationSpatialRelationPlan(relation.optString("subjectId", ""), relation.optString("targetId", ""), relation.optString("relation", ""))
+                },
             )
         }
         val shots = parseArray(root.optJSONArray("shots")) { obj ->
@@ -93,6 +98,9 @@ object AnimationProductionPlanJsonParser {
                 endFrameExclusive = obj.optInt("endFrameExclusive", -1),
                 description = obj.optString("description", ""),
                 cameraIntent = obj.optNullableString("cameraIntent"),
+                cameraKeyframes = parseArray(obj.optJSONArray("cameraKeyframes")) { key ->
+                    AnimationCameraKeyframePlan(key.optDouble("progress", Double.NaN).toFloat(), key.optDouble("panX", 0.0).toFloat(), key.optDouble("panY", 0.0).toFloat(), key.optDouble("zoom", 1.0).toFloat())
+                },
             )
         }
         val subjects = parseArray(root.optJSONArray("subjects")) { obj ->
@@ -238,6 +246,7 @@ object AnimationProductionPlanJsonParser {
                         .put("startFrame", it.startFrame)
                         .put("endFrameExclusive", it.endFrameExclusive)
                         .put("subjectIds", JSONArray(it.subjectIds))
+                        .put("spatialRelations", JSONArray().apply { it.spatialRelations.forEach { relation -> put(JSONObject().put("subjectId", relation.subjectId).put("targetId", relation.targetId).put("relation", relation.relation)) } })
                 )
             }
         })
@@ -251,6 +260,7 @@ object AnimationProductionPlanJsonParser {
                         .put("endFrameExclusive", it.endFrameExclusive)
                         .put("description", it.description)
                         .put("cameraIntent", it.cameraIntent ?: JSONObject.NULL)
+                        .put("cameraKeyframes", JSONArray().apply { it.cameraKeyframes.forEach { key -> put(JSONObject().put("progress", key.progress).put("panX", key.panX).put("panY", key.panY).put("zoom", key.zoom)) } })
                 )
             }
         })

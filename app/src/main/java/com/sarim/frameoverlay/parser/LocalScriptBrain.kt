@@ -643,7 +643,7 @@ object LocalScriptBrain {
         Settings: fps=$fps, stage=${stage.widthPx}x${stage.heightPx}, defaultDurationSec=$defaultDurationSec.
 
         Schema:
-        {"schemaVersion":1,"title":"<title>","unsupportedSubjects":[],"scenes":[{"title":"<title>","description":"<summary>","durationSeconds":<num>,"cameraIntent":"<fixed|pan_left|pan_right|zoom_in|zoom_out|wide_shot|close_up|follow>","background":{"skyColor":"<color>","groundColor":"<color|null>","groundY":<num>},"attachments":[],"subjects":[{"id":"<snake_id>","name":"<name>","description":"<appearance>","shape":"<SHAPE>","styleHint":"<optional>","color":"<COLOR>","x":<num>,"y":<num>,"width":<num>,"height":<num>,"motionName":"<MOTION>","motionIntent":"<beat>","direction":"<DIR>","easing":"<EASING>","holdAtEnd":<bool>,"bounceCount":<int|null>,"expression":"<neutral|happy|surprised|talking|sad>","facingLeft":<bool>,"keyframes":[{"progress":0.0,"x":<num>,"y":<num>},{"progress":1.0,"x":<num>,"y":<num>}]}]}]}
+        {"schemaVersion":1,"title":"<title>","unsupportedSubjects":[],"scenes":[{"title":"<title>","description":"<summary>","durationSeconds":<num>,"cameraIntent":"<fixed|pan_left|pan_right|zoom_in|zoom_out|wide_shot|close_up|follow>","cameraKeyframes":[{"progress":0.0,"panX":0.0,"panY":0.0,"zoom":1.0},{"progress":1.0,"panX":0.0,"panY":0.0,"zoom":1.0}],"relations":[{"subjectId":"<subject_id>","targetId":"<target_id>","relation":"<ON|UNDER|BESIDE|LEFT_OF|RIGHT_OF|ABOVE|BEHIND|IN_FRONT_OF|TOWARD|FROM|INSIDE|WATCHES_FROM>"}],"background":{"skyColor":"<color>","groundColor":"<color|null>","groundY":<num>},"attachments":[],"subjects":[{"id":"<snake_id>","name":"<name>","description":"<appearance>","shape":"<SHAPE>","styleHint":"<optional>","color":"<COLOR>","x":<num>,"y":<num>,"width":<num>,"height":<num>,"motionName":"<MOTION>","motionIntent":"<beat>","direction":"<DIR>","easing":"<EASING>","holdAtEnd":<bool>,"bounceCount":<int|null>,"expression":"<neutral|happy|surprised|talking|sad>","facingLeft":<bool>,"keyframes":[{"progress":0.0,"x":<num>,"y":<num>},{"progress":1.0,"x":<num>,"y":<num>}]}]}]}
 
         Shapes: CIRCLE, RECTANGLE, ROUNDED_RECTANGLE, TRIANGLE, ELLIPSE, LINE, CURVE, ARC, PATH, POLYGON, BALL, BOX, HUMAN, ANIMAL (cat/dog/bird/butterfly/fish/rabbit/horse), TREE, VEHICLE (car/truck/rocket), FURNITURE (table/chair/sofa), ENVIRONMENT_OBJECT (door/window/road/house/roof/flower/leaf/cloud/sun/moon/hill/mountain/rock/branch/rain/water/spark), COMPOSITE.
         Colors: BLUE, RED, GREEN, GREY, LIGHT_GREY, DARK_GREY, BROWN, YELLOW, ORANGE, WHITE, BLACK, SKY_BLUE, GRASS_GREEN, SILVER, NAVY.
@@ -658,7 +658,8 @@ object LocalScriptBrain {
         - For vertical-in-place actions (bounce, fall, jump, grow, wave, sway, converse, react), keep start x equal to end x and set direction STATIONARY unless the script explicitly requests horizontal travel. Never treat negated text ("do not move...") as requested motion.
         - For rightward travel start x < end x; for leftward travel start x > end x; set holdAtEnd true when stopping.
         - Keep recurring subject id, name, description, shape, color, width, and height identical across scenes. Never start an id with scene_bg_.
-        - Use optional "actions" for sequential beats and "attachments" ({childId,parentId,startProgress,endProgress}) when carrying objects.
+        - Use optional "actions" for sequential beats, "relations" for static spatial placement between declared subjects, and "attachments" ({childId,parentId,startProgress,endProgress}) when carrying objects.
+- Camera keyframes, when used, must contain 2..16 ordered keys covering progress 0 through 1. Do not invent camera motion for a fixed-camera script.
 
         SCRIPT:
         $script

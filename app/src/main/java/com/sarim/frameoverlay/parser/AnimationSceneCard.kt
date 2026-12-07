@@ -44,6 +44,7 @@ data class AnimationSceneCardScene(
     val transitionOut: SceneTransitionKind = SceneTransitionKind.CUT,
     val attachments: List<AttachmentConstraint> = emptyList(),
     val cameraKeyframes: List<CameraShotKeyframe> = emptyList(),
+    val relations: List<SceneGraphRelation> = emptyList(),
 )
 
 data class AnimationSceneCardBackground(
@@ -388,6 +389,11 @@ object AnimationSceneCardParser {
             require(background.groundY.isFinite() && background.groundY in 0.55f..0.95f) {
                 "Scene ${sceneIndex + 1} groundY must be between 0.55 and 0.95."
             }
+            val transitionOutRaw = scene.optNullableString("transitionOut")
+            val transitionOut = transitionOutRaw?.let { raw ->
+                SceneTransitionKind.parseOrNull(raw)
+                    ?: throw IllegalArgumentException("Scene \${sceneIndex + 1} has unsupported transitionOut '$raw'.")
+            } ?: SceneTransitionKind.CUT
             AnimationSceneCardScene(
                 title = requiredString(scene, "title").also {
                     require(it.length <= 120) { "Scene title must not exceed 120 characters." }
@@ -399,46 +405,78 @@ object AnimationSceneCardParser {
                 background = background,
                 subjects = subjects,
                 cameraIntent = scene.optNullableString("cameraIntent"),
-                transitionOut = SceneTransitionKind.parseOrNull(scene.optNullableString("transitionOut")) ?: SceneTransitionKind.CUT,
-                attachments = parseOptionalAttachments(scene.optJSONArray("attachments")),
-                cameraKeyframes = parseOptionalCameraKeyframes(scene.optJSONArray("cameraKeyframes")),
+                transitionOut = transitionOut,
+                attachments = parseOptionalAttachments(scene.optJSONArray("attachments"), sceneIndex, subjects.map { it.id }),
+                cameraKeyframes = parseOptionalCameraKeyframes(scene.optJSONArray("cameraKeyframes"), sceneIndex),
+                relations = parseOptionalRelations(scene.optJSONArray("relations"), sceneIndex, subjects.map { it.id }),
             )
         }
         return AnimationSceneCard(version, title, scenes, unsupportedSubjects).also { validateStableSubjects(it) }
     }
 
-    private fun parseOptionalAttachments(array: JSONArray?): List<AttachmentConstraint> {
+    private fun parseOptionalAttachments(array: JSONArray?, sceneIndex: Int, subjectIds: List<String>): List<AttachmentConstraint> {
         if (array == null) return emptyList()
         require(array.length() <= 16) { "Scene attachments must contain at most 16 constraints." }
-        return (0 until array.length()).mapNotNull { idx ->
-            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+        return (0 until array.length()).map { idx ->
+            val obj = array.getJSONObject(idx)
             val childId = obj.optString("childId", "").trim()
             val parentId = obj.optString("parentId", "").trim()
-            if (childId.isBlank() || parentId.isBlank()) return@mapNotNull null
-            AttachmentConstraint(
-                childId = childId,
-                parentId = parentId,
-                jointId = obj.optString("jointId", "right_arm").trim().ifBlank { "right_arm" },
-                offsetX = obj.optDouble("offsetX", 0.04).toFloat().coerceIn(-0.4f, 0.4f),
-                offsetY = obj.optDouble("offsetY", -0.02).toFloat().coerceIn(-0.4f, 0.4f),
-                startProgress = obj.optDouble("startProgress", 0.0).toFloat().coerceIn(0f, 1f),
-                endProgress = obj.optDouble("endProgress", 1.0).toFloat().coerceIn(0f, 1f),
-            )
+            require(childId.isNotBlank() && parentId.isNotBlank() && childId != parentId) {
+                "Scene ${sceneIndex + 1} attachment ${idx + 1} needs distinct childId and parentId values."
+            }
+            require(childId in subjectIds && parentId in subjectIds) {
+                "Scene ${sceneIndex + 1} attachment ${idx + 1} references a subject not present in the scene."
+            }
+            val offsetX = obj.optDouble("offsetX", 0.04).toFloat()
+            val offsetY = obj.optDouble("offsetY", -0.02).toFloat()
+            val start = obj.optDouble("startProgress", 0.0).toFloat()
+            val end = obj.optDouble("endProgress", 1.0).toFloat()
+            require(offsetX.isFinite() && offsetX in -0.4f..0.4f && offsetY.isFinite() && offsetY in -0.4f..0.4f &&
+                start.isFinite() && start in 0f..1f && end.isFinite() && end in 0f..1f && end > start) {
+                "Scene ${sceneIndex + 1} attachment ${idx + 1} contains an invalid offset or progress range."
+            }
+            AttachmentConstraint(childId, parentId, obj.optString("jointId", "right_arm").trim().ifBlank { "right_arm" }, offsetX, offsetY, start, end)
         }
     }
 
-    private fun parseOptionalCameraKeyframes(array: JSONArray?): List<CameraShotKeyframe> {
+    private fun parseOptionalCameraKeyframes(array: JSONArray?, sceneIndex: Int): List<CameraShotKeyframe> {
         if (array == null) return emptyList()
-        require(array.length() <= 16) { "Camera keyframes must contain at most 16 entries." }
-        return (0 until array.length()).mapNotNull { idx ->
-            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
-            CameraShotKeyframe(
-                progress = obj.optDouble("progress", idx.toDouble() / max(1, array.length() - 1)).toFloat().coerceIn(0f, 1f),
-                panX = obj.optDouble("panX", 0.0).toFloat().coerceIn(-0.4f, 0.4f),
-                panY = obj.optDouble("panY", 0.0).toFloat().coerceIn(-0.4f, 0.4f),
-                zoom = obj.optDouble("zoom", 1.0).toFloat().coerceIn(0.6f, 2.0f),
-            )
-        }.sortedBy { it.progress }
+        require(array.length() in 2..16) { "Scene ${sceneIndex + 1} camera keyframes must contain 2..16 entries." }
+        val keys = (0 until array.length()).map { idx ->
+            val obj = array.getJSONObject(idx)
+            val progress = obj.optDouble("progress", Double.NaN).toFloat()
+            val panX = obj.optDouble("panX", 0.0).toFloat()
+            val panY = obj.optDouble("panY", 0.0).toFloat()
+            val zoom = obj.optDouble("zoom", 1.0).toFloat()
+            require(progress.isFinite() && progress in 0f..1f && panX.isFinite() && panX in -0.4f..0.4f &&
+                panY.isFinite() && panY in -0.4f..0.4f && zoom.isFinite() && zoom in 0.6f..2f) {
+                "Scene ${sceneIndex + 1} camera keyframe ${idx + 1} contains an out-of-range value."
+            }
+            CameraShotKeyframe(progress, panX, panY, zoom)
+        }
+        require(kotlin.math.abs(keys.first().progress) < 0.0001f && kotlin.math.abs(keys.last().progress - 1f) < 0.0001f &&
+            keys.zipWithNext().all { (a, b) -> b.progress > a.progress }) {
+            "Scene ${sceneIndex + 1} camera keyframes must be strictly ordered and cover progress 0 through 1."
+        }
+        return keys
+    }
+
+    private fun parseOptionalRelations(array: JSONArray?, sceneIndex: Int, subjectIds: List<String>): List<SceneGraphRelation> {
+        if (array == null) return emptyList()
+        require(array.length() <= 32) { "Scene ${sceneIndex + 1} must contain at most 32 spatial relations." }
+        return (0 until array.length()).map { idx ->
+            val obj = array.getJSONObject(idx)
+            val subjectId = obj.optString("subjectId", "").trim()
+            val targetId = obj.optString("targetId", "").trim()
+            val rawRelation = obj.optString("relation", "").trim()
+            val relation = SpatialRelation.parseOrNull(rawRelation)
+                ?: throw IllegalArgumentException("Scene ${sceneIndex + 1} relation ${idx + 1} has unsupported relation '$rawRelation'.")
+            require(subjectId.isNotBlank() && targetId.isNotBlank() && subjectId != targetId &&
+                subjectId in subjectIds && targetId in subjectIds) {
+                "Scene ${sceneIndex + 1} relation ${idx + 1} must reference two distinct subjects in the same scene."
+            }
+            SceneGraphRelation(subjectId, targetId, relation)
+        }
     }
 
     private fun parseOptionalComponents(array: JSONArray?): List<SubjectComponentSpec> {
@@ -1637,7 +1675,8 @@ object AnimationSceneCardPlanAssembler {
             subjectsById[backgroundId] = createBackgroundSubject(backgroundId, scene)
             val visibleSubjectIds = mutableListOf(backgroundId)
 
-            scene.subjects.forEachIndexed { subjectIndex, subject ->
+            val resolvedSubjects = resolveSpatialRelations(scene.subjects, scene.relations, scene.background.groundY)
+            resolvedSubjects.forEachIndexed { subjectIndex, subject ->
                 val existing = subjectsById[subject.id]
                 val productionSubject = if (existing != null) {
                     existing
@@ -1704,6 +1743,7 @@ object AnimationSceneCardPlanAssembler {
                 startFrame = sceneStart,
                 endFrameExclusive = sceneEnd,
                 subjectIds = visibleSubjectIds,
+                spatialRelations = scene.relations.map { relation -> AnimationSpatialRelationPlan(relation.subjectId, relation.targetId, relation.relation.name) },
             )
             shots += AnimationShotPlan(
                 id = "shot_${sceneIndex + 1}",
@@ -1712,6 +1752,7 @@ object AnimationSceneCardPlanAssembler {
                 endFrameExclusive = sceneEnd,
                 description = scene.description.ifBlank { scene.title },
                 cameraIntent = scene.cameraIntent?.takeIf { it.isNotBlank() } ?: "fixed camera",
+                cameraKeyframes = scene.cameraKeyframes.map { key -> AnimationCameraKeyframePlan(key.progress, key.panX, key.panY, key.zoom) },
             )
             sceneStart = sceneEnd
         }
@@ -1732,6 +1773,18 @@ object AnimationSceneCardPlanAssembler {
         )
         AnimationProductionPlanValidator.requireValid(plan)
         return plan
+    }
+
+    private fun resolveSpatialRelations(subjects: List<AnimationSceneCardSubject>, relations: List<SceneGraphRelation>, groundY: Float): List<AnimationSceneCardSubject> {
+        if (relations.isEmpty()) return subjects
+        val byId = subjects.associateBy { it.id }.toMutableMap()
+        relations.forEach { relation ->
+            val subject = byId[relation.subjectId] ?: error("Spatial relation references missing subject '\${relation.subjectId}'.")
+            val target = byId[relation.targetId] ?: error("Spatial relation references missing target '\${relation.targetId}'.")
+            val placement = SpatialLayoutSolver.resolve(subject.shape, subject.width, subject.height, target, relation.relation, groundY)
+            byId[subject.id] = subject.copy(x = placement.x, y = placement.y, depthPlane = placement.suggestedDepthPlane?.name ?: subject.depthPlane)
+        }
+        return subjects.map { byId.getValue(it.id) }
     }
 
     private fun createBackgroundSubject(
