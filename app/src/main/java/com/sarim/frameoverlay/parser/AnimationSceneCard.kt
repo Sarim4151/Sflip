@@ -839,12 +839,18 @@ object AnimationSceneCardScriptNormalizer {
                 val rawEndX = rawSubject.keyframes.lastOrNull()?.x ?: rawSubject.x
 
                 val hasExplicitActions = baseSubject.actions.isNotEmpty()
-                val actionsContradictScript = hasExplicitActions && hasScopedAction &&
-                    baseSubject.actions.all {
+                val requestedKinds = requestedMotionKinds(subjectScript)
+                val explicitActionKinds = baseSubject.actions.map { MotionKind.infer(it.action.replace('_', ' ')) }
+                val actionsContradictScript = hasExplicitActions && (
+                    (hasScopedAction && baseSubject.actions.all {
                         holdSceneMotionPattern.containsMatchIn(it.action) ||
-                            MotionKind.infer(it.action) == MotionKind.STOP_AND_HOLD
-                    } &&
-                    MotionKind.infer(subjectScript) != MotionKind.STOP_AND_HOLD
+                            MotionKind.infer(it.action.replace('_', ' ')) == MotionKind.STOP_AND_HOLD
+                    } && MotionKind.infer(subjectScript) != MotionKind.STOP_AND_HOLD) ||
+                    (requestedKinds.isNotEmpty() && explicitActionKinds.any { it !in requestedKinds })
+                )
+                if (actionsContradictScript) {
+                    repairs += "subject '${rawSubject.id}' scene ${sceneIndex + 1}: rejected explicit action timeline that conflicts with script motion intent"
+                }
                 val motionSubject = if (actionsContradictScript) baseSubject.copy(actions = emptyList()) else baseSubject
                 val updated = if (hasExplicitActions && !actionsContradictScript) {
                     baseSubject
@@ -918,6 +924,31 @@ object AnimationSceneCardScriptNormalizer {
         val appearanceText: String,
         val motionText: String,
     )
+
+    /**
+     * Extract only action kinds explicitly named in this subject's script span.
+     * MotionKind.infer defaults unknown words to MOVE, so unknown n-grams are ignored.
+     */
+    private fun requestedMotionKinds(script: String): Set<MotionKind> {
+        val cleaned = ActionSemanticsRegistry.stripNegatedMotionClauses(script)
+        val tokens = Regex("[A-Za-z_]+")
+            .findAll(cleaned)
+            .map { it.value.replace('_', ' ') }
+            .toList()
+        val kinds = linkedSetOf<MotionKind>()
+        for (start in tokens.indices) {
+            for (end in start..minOf(start + 2, tokens.lastIndex)) {
+                val kind = MotionKind.infer(tokens.subList(start, end + 1).joinToString(" "))
+                if (kind != MotionKind.MOVE) kinds += kind
+            }
+        }
+        if (Regex("""\b(move|moves|moving|drive|drives|driving|travel|travels|cross|crosses|drift|drifts|push|pushes|drag|drags|shift|shifts|launch|launches|rise|rises|float|floats)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(cleaned)
+        ) {
+            kinds += MotionKind.MOVE
+        }
+        return kinds
+    }
 
     internal val scopedActionPattern = Regex(
         """\b(bounce|rebound|jump|hop|leap|fly|flap|swim|wave|sway|open|close|morph|transform|pick\s+up|lift|grab|place|put\s+down|talk|converse|react|grow|bloom|sprout|run|walk|roll|fall|drop|slide|glide|move|drive|travel|cross|drift|push|drag|shift|rotate|spin|turn|shrink|expand|follow|launch|rise|float|stop|halt|settle)\w*\b""",
