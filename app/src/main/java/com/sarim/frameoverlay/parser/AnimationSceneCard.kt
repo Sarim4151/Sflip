@@ -570,8 +570,13 @@ object AnimationSceneCardParser {
 
     internal fun validateStableSubjects(card: AnimationSceneCard) {
         val identities = mutableMapOf<String, AnimationSceneCardSubject>()
-        card.scenes.forEach { scene ->
+        card.scenes.forEachIndexed { sceneIndex, scene ->
+            val idsInScene = HashSet<String>()
             scene.subjects.forEach { subject ->
+                require(idsInScene.add(subject.id)) {
+                    "Scene ${sceneIndex + 1} contains subject ID '${subject.id}' more than once. " +
+                        "Represent one recurring entity once and give its sequential actions a single timeline."
+                }
                 val previous = identities.putIfAbsent(subject.id, subject)
                 if (previous != null) {
                     require(previous.name == subject.name &&

@@ -66,6 +66,23 @@ class AnimationSceneCardTest {
     """.trimIndent()
 
     @Test
+    fun duplicateEntityIdWithinOneSceneIsRejectedBeforePlanAssembly() {
+        val card = AnimationSceneCardParser.decode(twoSceneCard)
+        val firstScene = card.scenes.first()
+        val duplicated = card.copy(
+            scenes = listOf(
+                firstScene.copy(subjects = firstScene.subjects + firstScene.subjects.single()),
+                card.scenes.last(),
+            ),
+        )
+        val result = runCatching { AnimationSceneCardParser.validateStableSubjects(duplicated) }
+        assertTrue(
+            "A scene must not declare the same entity twice; that creates duplicate subject/action identities.",
+            result.isFailure,
+        )
+    }
+
+    @Test
     fun parsesCompactMultiSceneCardAndAssemblesValidatedPlan() {
         val card = AnimationSceneCardParser.decode(twoSceneCard)
         val plan = AnimationSceneCardPlanAssembler.assemble(card, 24, AnimationStage(1920, 1080))
