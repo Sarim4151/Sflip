@@ -19,6 +19,8 @@ jobs:
     if: github.ref == 'refs/heads/feature/in-app-diagnostics'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      ARCHIVE_PATH: incoming/Sflip-feature-in-app-diagnostics-v2-fixed.zip
     steps:
       - name: Checkout dedicated Sflip feature branch
         uses: actions/checkout@v4
@@ -28,14 +30,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Confirm requested archive path
-        env:
-          ARCHIVE_PATH: ${{ inputs.archive_path }}
+      - name: Confirm uploaded archive
         shell: bash
         run: |
           set -euo pipefail
           test "$ARCHIVE_PATH" = "incoming/Sflip-feature-in-app-diagnostics-v2-fixed.zip"
           test -f "$ARCHIVE_PATH"
+          python - "$ARCHIVE_PATH" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+          archive = Path(sys.argv[1])
+          if not zipfile.is_zipfile(archive):
+              raise SystemExit(f"Uploaded file is not a valid ZIP: {archive}")
+          with zipfile.ZipFile(archive) as zf:
+              bad = zf.testzip()
+              if bad:
+                  raise SystemExit(f"ZIP CRC check failed for entry: {bad}")
+          print(f"Validated ZIP container: {archive.name}")
+          PY
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,8 +56,6 @@ jobs:
           python-version: "3.12"
 
       - name: Safely import Gemini ZIP
-        env:
-          ARCHIVE_PATH: ${{ inputs.archive_path }}
         run: |
           python tools/import_gemini_zip.py \
             --archive "$ARCHIVE_PATH" \
@@ -81,8 +92,6 @@ jobs:
 
       - name: Remove uploaded ZIP and commit import
         id: commit
-        env:
-          ARCHIVE_PATH: ${{ inputs.archive_path }}
         shell: bash
         run: |
           set -euo pipefail
