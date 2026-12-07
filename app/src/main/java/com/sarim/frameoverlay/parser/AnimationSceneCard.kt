@@ -928,6 +928,10 @@ object AnimationSceneCardScriptNormalizer {
             """\bfrom\s+(?:the\s+)?left\s+to\s+(?:the\s+)?right\b|\bfrom\s+right\s+to\s+left\b""",
             RegexOption.IGNORE_CASE,
         )
+        val verticalMotionCuePattern = Regex(
+            """\b(up|upward|rise|rises|rising|ascend|ascends|ascending|above|higher|down|downward|fall|falls|falling|descend|descends|descending|below|lower)\b""",
+            RegexOption.IGNORE_CASE,
+        )
         val clauseBoundary = Regex("""\b(?:while|whereas|meanwhile|but)\b|[;.!?]""", RegexOption.IGNORE_CASE)
 
         fun mentionContext(before: String): Pair<String, MatchResult?> {
@@ -1022,8 +1026,7 @@ object AnimationSceneCardScriptNormalizer {
                     val suffixHasSpatialIntent = suffixConstraints.explicitHorizontalDirection != 0 ||
                         suffixConstraints.forbidHorizontalMovement ||
                         groundContactPattern.containsMatchIn(suffix) ||
-                        upwardMotionPattern.containsMatchIn(suffix) ||
-                        downwardMotionPattern.containsMatchIn(suffix)
+                        verticalMotionCuePattern.containsMatchIn(suffix)
                     listOf(actionPrefix, noun, if (suffixHasSpatialIntent) suffix else "")
                         .filter { it.isNotBlank() }.joinToString(" ")
                 }
