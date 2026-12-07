@@ -6,6 +6,10 @@ on:
       - feature/in-app-diagnostics
     paths:
       - "incoming/Sflip-feature-in-app-diagnostics-v2-fixed.zip"
+      - ".github/workflows/import-gemini-zip.yml"
+  workflow_dispatch:
+    branches:
+      - feature/in-app-diagnostics
 
 permissions:
   contents: write
@@ -96,7 +100,12 @@ jobs:
         run: |
           set -euo pipefail
           git rm -- "$ARCHIVE_PATH"
-          git add -A
+          # Gradle creates build outputs after source import. Never commit generated
+          # build/.gradle files or the auxiliary patch artifact from the ZIP.
+          git add -A -- . \
+            ':(exclude,glob)**/build/**' \
+            ':(exclude,glob)**/.gradle/**' \
+            ':(exclude)sflip-fixes.patch'
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "No source changes to commit."
