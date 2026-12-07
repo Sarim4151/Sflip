@@ -154,7 +154,7 @@ object DeterministicSceneCardFallback {
         val foundEntities = mutableListOf<MentionedEntity>()
         val usedKeys = HashSet<String>()
         val explicitlyAdditionalBox = Regex(
-            """\\b(?:and|plus|alongside)\\s+(?:a|an|another|second|different|separate)\\s+(?:(?:blue|red|green|brown|white|black|yellow|orange|rectangular|square|rounded)\\s+){0,3}(?:box|rectangle|block|cube)\\b""",
+            """\b(?:and|plus|alongside)\s+(?:a|an|another|second|different|separate)\s+(?:(?:blue|red|green|brown|white|black|yellow|orange|rectangular|square|rounded)\s+){0,3}(?:box|rectangle|block|cube)\b""",
             RegexOption.IGNORE_CASE,
         ).containsMatchIn(text)
         for (tmpl in entityTemplates) {
