@@ -153,7 +153,18 @@ object DeterministicSceneCardFallback {
 
         val foundEntities = mutableListOf<MentionedEntity>()
         val usedKeys = HashSet<String>()
+        val explicitlyAdditionalBox = Regex(
+            """\\b(?:and|plus|alongside)\\s+(?:a|an|another|second|different|separate)\\s+(?:(?:blue|red|green|brown|white|black|yellow|orange|rectangular|square|rounded)\\s+){0,3}(?:box|rectangle|block|cube)\\b""",
+            RegexOption.IGNORE_CASE,
+        ).containsMatchIn(text)
         for (tmpl in entityTemplates) {
+            // A later generic "box" mention normally refers back to the already detected
+            // rectangular/square/rounded box. Do not turn that coreference into a second actor.
+            // Keep the generic template available when the script explicitly introduces another box.
+            if (tmpl.key == "box" && !explicitlyAdditionalBox && foundEntities.any {
+                    it.template.key in setOf("rounded_box", "rect_box", "square_box", "crate")
+                }
+            ) continue
             val match = tmpl.regex.find(scanText) ?: continue
             val word = match.value.lowercase()
             if (tmpl.key in usedKeys) continue
