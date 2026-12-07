@@ -114,7 +114,7 @@ def main() -> None:
     replace(pickers, "    private val context: Context,\n", "")
     replace(
         pickers,
-        "    private val recordPermission: ManagedActivityResultLauncher<String, Boolean],\n    private val onRecord: () -> Unit,\n",
+        "    private val recordPermission: ManagedActivityResultLauncher<String, Boolean>,\n    private val onRecord: () -> Unit,\n",
         "",
     )
     replace(
