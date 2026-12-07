@@ -708,15 +708,19 @@ object AnimationSceneCardScriptNormalizer {
         val repairs = mutableListOf<String>()
         val scriptTrimmed = script.trim()
 
-        // Step 1: Canonical visual identity per recurring subject ID so multi-scene continuity holds.
+        // Step 1: Resolve each subject against its own script span before canonicalizing identity.
+        // This prevents one actor's motion and appearance cues from being copied to every subject.
         val singleUniqueSubject = card.scenes.flatMap { it.subjects }.map { it.id }.distinct().size == 1
         val canonicalIdentity = LinkedHashMap<String, CanonicalVisualIdentity>()
         card.scenes.forEach { scene ->
             scene.subjects.forEach { subject ->
                 if (subject.id !in canonicalIdentity) {
+                    val scope = subjectScriptScope(subject, scene.subjects, scriptTrimmed)
+                    val scopedText = scope.appearanceText.ifBlank { if (scene.subjects.size == 1) scriptTrimmed else "" }
                     canonicalIdentity[subject.id] = reconcileIdentity(
                         subject = subject,
                         script = scriptTrimmed,
+                        subjectScript = scopedText,
                         allowSingleSubjectScriptScan = singleUniqueSubject || scene.subjects.size == 1,
                         repairs = repairs,
                     )
@@ -732,13 +736,6 @@ object AnimationSceneCardScriptNormalizer {
         val scriptGroundColor = scriptGroundMention?.let { matchFirstColor(it) }
         val scriptSkyMention = skyMentionPattern.find(scriptTrimmed)?.value
         val scriptSkyColor = scriptSkyMention?.let { matchSkyColor(it) }
-
-        val motionConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(scriptTrimmed)
-        val scriptDirection = motionConstraints.explicitHorizontalDirection
-        val scriptForbidsHorizontal = motionConstraints.forbidHorizontalMovement
-        val scriptWantsStopHold = motionConstraints.wantsStopHold
-        val scriptHasGroundContact = groundContactPattern.containsMatchIn(scriptTrimmed)
-        val scriptPureStationary = motionConstraints.isPureStationary
 
         // Track last raw and repaired positions across scenes for clean multi-scene hold continuity.
         val lastRawEndX = mutableMapOf<String, Float>()
@@ -773,14 +770,23 @@ object AnimationSceneCardScriptNormalizer {
                     width = identity.width,
                     height = identity.height,
                 )
-                val isSingleInScene = scene.subjects.size == 1
+                val subjectScope = subjectScriptScope(baseSubject, scene.subjects, scriptTrimmed)
+                val subjectScript = subjectScope.motionText.ifBlank { if (scene.subjects.size == 1) scriptTrimmed else "" }
+                val subjectConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(subjectScript)
                 val motionText = "${baseSubject.motionName} ${baseSubject.motionIntent}"
+                val hasScopedAction = scopedActionPattern.containsMatchIn(
+                    ActionSemanticsRegistry.stripNegatedMotionClauses(subjectScript),
+                )
                 val isExplicitHoldScene = holdSceneMotionPattern.containsMatchIn(baseSubject.motionName) &&
                     !horizontalTravelPattern.containsMatchIn(baseSubject.motionName) &&
+                    !hasScopedAction &&
                     (baseSubject.keyframes.isEmpty() || isStaticKeyframes(baseSubject.keyframes))
-                val subjectIsPureStationary = scriptPureStationary ||
+                val subjectIsPureStationary =
+                    (subjectConstraints.isPureStationary && !hasScopedAction) ||
                     (isExplicitHoldScene && card.scenes.size > 1 && sceneIndex > 0) ||
-                    (pureStationaryPattern.containsMatchIn(motionText) && !horizontalTravelPattern.containsMatchIn(motionText))
+                    (pureStationaryPattern.containsMatchIn(motionText) &&
+                        !horizontalTravelPattern.containsMatchIn(motionText) && !hasScopedAction)
+                val subjectHasGroundContact = groundContactPattern.containsMatchIn(subjectScript)
 
                 val rawStartX = rawSubject.keyframes.firstOrNull()?.x ?: rawSubject.x
                 val rawEndX = rawSubject.keyframes.lastOrNull()?.x ?: rawSubject.x
@@ -804,10 +810,10 @@ object AnimationSceneCardScriptNormalizer {
                     }
                     val groundY = background.groundColor?.let { background.groundY }
                     val inheritedY = if (sceneIndex > 0 && prevRepairedY != null &&
-                        abs(rawSubject.y - prevRepairedY) > 0.02f && scriptHasGroundContact
+                        abs(rawSubject.y - prevRepairedY) > 0.02f && subjectHasGroundContact
                     ) {
                         prevRepairedY
-                    } else if (groundY != null && scriptHasGroundContact &&
+                    } else if (groundY != null && subjectHasGroundContact &&
                         shouldSnapToGround(baseSubject, groundY)
                     ) {
                         computeRestY(baseSubject, groundY)
@@ -828,12 +834,11 @@ object AnimationSceneCardScriptNormalizer {
                         subject = baseSubject,
                         sceneIndex = sceneIndex,
                         background = background,
-                        script = scriptTrimmed,
-                        isSingleInScene = isSingleInScene,
-                        scriptDirection = scriptDirection,
-                        scriptForbidsHorizontal = scriptForbidsHorizontal,
-                        scriptWantsStopHold = scriptWantsStopHold,
-                        scriptHasGroundContact = scriptHasGroundContact,
+                        script = subjectScript,
+                        scriptDirection = subjectConstraints.explicitHorizontalDirection,
+                        scriptForbidsHorizontal = subjectConstraints.forbidHorizontalMovement,
+                        scriptWantsStopHold = subjectConstraints.wantsStopHold,
+                        scriptHasGroundContact = subjectHasGroundContact,
                         repairs = repairs,
                     )
                 }
@@ -855,6 +860,80 @@ object AnimationSceneCardScriptNormalizer {
         return SceneCardNormalizationResult(resultCard, repairs)
     }
 
+    private data class SubjectScriptScope(
+        val appearanceText: String,
+        val motionText: String,
+    )
+
+    private val scopedActionPattern = Regex(
+        """\b(bounce|rebound|jump|hop|leap|fly|flap|swim|wave|sway|open|close|morph|transform|pick\s+up|lift|grab|place|put\s+down|talk|converse|react|grow|bloom|sprout|run|walk|roll|fall|drop|slide|glide|move|drive|travel|cross|drift|push|drag|shift|rotate|spin|turn|shrink|expand|follow|launch|rise|float|stop|halt|settle)\w*\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Extracts a conservative subject-local script span. Appearance words immediately before
+     * the subject are retained; action text ends at another known subject or a clause boundary.
+     */
+    private fun subjectScriptScope(
+        subject: AnimationSceneCardSubject,
+        peers: List<AnimationSceneCardSubject>,
+        script: String,
+    ): SubjectScriptScope {
+        fun aliases(value: AnimationSceneCardSubject): List<String> =
+            (listOf(value.name, value.styleHint.orEmpty()) + shapeKeywords(value.shape))
+                .flatMap { raw ->
+                    val cleaned = raw.lowercase().replace('-', ' ').trim()
+                    if (cleaned.isBlank()) emptyList() else listOf(cleaned) + cleaned.split(Regex("""\s+"""))
+                }
+                .map { it.trim() }
+                .filter { it.length >= 3 && it !in STOP_WORDS }
+                .distinct()
+                .sortedByDescending { it.length }
+
+        fun patternFor(values: List<String>): Regex? {
+            if (values.isEmpty()) return null
+            val alternatives = values.joinToString("|") { value ->
+                value.split(Regex("""\s+""")).joinToString("""\s+""") { Regex.escape(it) } +
+                    when {
+                        value.endsWith("x") -> """(?:es)?"""
+                        value.endsWith("s") -> ""
+                        else -> """s?"""
+                    }
+            }
+            return Regex("""\b(?:$alternatives)\b""", RegexOption.IGNORE_CASE)
+        }
+
+        val ownPattern = patternFor(aliases(subject)) ?: return SubjectScriptScope("", "")
+        val peerPattern = patternFor(peers.filter { it.id != subject.id }.flatMap { aliases(it) }.distinct())
+        val clauseBoundary = Regex("""\b(?:while|whereas|meanwhile|but)\b|[;.!?]""", RegexOption.IGNORE_CASE)
+        val ownMatches = ownPattern.findAll(script).toList()
+        if (ownMatches.isEmpty()) return SubjectScriptScope("", "")
+        val appearanceParts = mutableListOf<String>()
+        val motionParts = mutableListOf<String>()
+        ownMatches.forEach { match ->
+            val before = script.substring(0, match.range.first)
+            val priorBoundary = clauseBoundary.findAll(before).lastOrNull()?.range?.last?.plus(1) ?: 0
+            val afterIndex = match.range.last + 1
+            val after = script.substring(afterIndex)
+            val nextBoundary = clauseBoundary.find(after)?.range?.first?.let { afterIndex + it } ?: script.length
+            val nextPeer = peerPattern?.find(script, afterIndex)?.range?.first?.takeIf { it < nextBoundary }
+            val end = min(nextBoundary, nextPeer ?: nextBoundary)
+            val prefix = script.substring(priorBoundary, match.range.first)
+                .split(Regex("""\s+"""))
+                .filter { it.isNotBlank() }
+                .takeLast(4)
+                .joinToString(" ")
+            val noun = script.substring(match.range.first, match.range.last + 1)
+            val suffix = script.substring(afterIndex, end)
+            appearanceParts += listOf(prefix, noun, suffix).filter { it.isNotBlank() }.joinToString(" ")
+            motionParts += listOf(noun, suffix).filter { it.isNotBlank() }.joinToString(" ")
+        }
+        return SubjectScriptScope(
+            appearanceText = appearanceParts.distinct().joinToString(" "),
+            motionText = motionParts.distinct().joinToString(" "),
+        )
+    }
+
     private data class CanonicalVisualIdentity(
         val shape: AnimationSceneCardShape,
         val color: ColorRole,
@@ -865,13 +944,14 @@ object AnimationSceneCardScriptNormalizer {
     private fun reconcileIdentity(
         subject: AnimationSceneCardSubject,
         script: String,
+        subjectScript: String,
         allowSingleSubjectScriptScan: Boolean,
         repairs: MutableList<String>,
     ): CanonicalVisualIdentity {
         val appearance = stripEnvironmentClauses("${subject.name} ${subject.description}")
 
         // 1. Shape refinement (e.g. rounded rectangle when explicitly asked).
-        val shapeText = if (allowSingleSubjectScriptScan) "$appearance $script" else appearance
+        val shapeText = "$appearance $subjectScript" + if (allowSingleSubjectScriptScan) " $script" else ""
         val shape = if (subject.shape == AnimationSceneCardShape.RECTANGLE &&
             roundedPattern.containsMatchIn(shapeText)
         ) {
@@ -883,7 +963,7 @@ object AnimationSceneCardScriptNormalizer {
 
         // 2. Color reconciliation: appearance -> subject-scoped script phrase -> single-subject stripped script.
         val appearanceColor = matchFirstColor(appearance)
-        val scopedScriptColor = matchSubjectScopedColor(subject, script)
+        val scopedScriptColor = matchSubjectScopedColor(subject, subjectScript)
         val fallbackSingleColor = if (allowSingleSubjectScriptScan && appearanceColor == null && scopedScriptColor == null) {
             val stripped = stripEnvironmentClauses(script)
             val distinctMatches = colorWordRules
@@ -902,11 +982,8 @@ object AnimationSceneCardScriptNormalizer {
         // 3. Aspect-ratio / proportion reconciliation.
         var width = subject.width
         var height = subject.height
-        val proportionText = if (allowSingleSubjectScriptScan) {
-            "${subject.name} ${subject.description} ${stripEnvironmentClauses(script)}"
-        } else {
-            "${subject.name} ${subject.description}"
-        }
+        val proportionText = "${subject.name} ${subject.description} ${stripEnvironmentClauses(subjectScript)}" +
+            if (allowSingleSubjectScriptScan) " ${stripEnvironmentClauses(script)}" else ""
         val explicitlySquare = squarePattern.containsMatchIn(proportionText) && !rectangularPattern.containsMatchIn(proportionText)
         val explicitlyRectangular = rectangularPattern.containsMatchIn(proportionText)
         val explicitlyTall = tallPattern.containsMatchIn(proportionText)
@@ -994,7 +1071,6 @@ object AnimationSceneCardScriptNormalizer {
         sceneIndex: Int,
         background: AnimationSceneCardBackground,
         script: String,
-        isSingleInScene: Boolean,
         scriptDirection: Int,
         scriptForbidsHorizontal: Boolean,
         scriptWantsStopHold: Boolean,
@@ -1004,35 +1080,34 @@ object AnimationSceneCardScriptNormalizer {
         val cleanedScript = ActionSemanticsRegistry.stripNegatedMotionClauses(script)
         val motionText = "${subject.motionName} ${subject.motionIntent}"
         val cleanedMotionText = ActionSemanticsRegistry.stripNegatedMotionClauses(motionText)
-        val combinedMotionText = if (isSingleInScene) "$cleanedMotionText $cleanedScript" else cleanedMotionText
+        val combinedMotionText = "$cleanedMotionText $cleanedScript"
         val inferredKind = MotionKind.infer(combinedMotionText)
         val contract = ActionSemanticsRegistry.contractFor(inferredKind)
         val modelDirection = MotionDirection.parseOrNull(subject.direction)
         // For in-place-by-default actions (bounce, jump, fall, wave, sway, grow, converse, react, morph),
         // model-invented horizontal direction is ignored unless the user's non-negated script requests it.
-        val suppressModelDir = (isSingleInScene && scriptForbidsHorizontal) ||
+        val suppressModelDir = scriptForbidsHorizontal ||
             (contract.forbidHorizontalWhenUnqualified && scriptDirection == 0)
         val explicitDir = if (suppressModelDir) null else modelDirection
         val motionTextDir = if (suppressModelDir) 0 else ActionSemanticsRegistry.detectHorizontalDirection(motionText)
 
         val localDir = when {
-            isSingleInScene && scriptForbidsHorizontal -> 0
+            scriptForbidsHorizontal -> 0
             explicitDir == MotionDirection.LEFT_TO_RIGHT -> 1
             explicitDir == MotionDirection.RIGHT_TO_LEFT -> -1
             motionTextDir != 0 -> motionTextDir
-            isSingleInScene -> scriptDirection
-            else -> 0
+            else -> scriptDirection
         }
 
         val isHorizontalTravel = when {
-            isSingleInScene && scriptForbidsHorizontal -> false
+            scriptForbidsHorizontal -> false
             contract.forbidHorizontalWhenUnqualified -> scriptDirection != 0
             else -> contract.allowsImplicitHorizontalTravel ||
                 horizontalTravelPattern.containsMatchIn(combinedMotionText)
         }
         val wantsHold = subject.holdAtEnd == true ||
             stopHoldPattern.containsMatchIn(motionText) ||
-            (isSingleInScene && scriptWantsStopHold)
+            scriptWantsStopHold
 
         val groundY = background.groundColor?.let { background.groundY }
         val restY = groundY?.let { computeRestY(subject, it) }
@@ -1247,7 +1322,7 @@ object AnimationSceneCardScriptNormalizer {
 
         // Clamp model-invented horizontal drift on non-bounce in-place actions (e.g. jump, fall, wave, grow, rotate, scale)
         // whenever no horizontal direction was requested or the script explicitly forbids horizontal travel.
-        val clampInPlaceX = (isSingleInScene && scriptForbidsHorizontal) ||
+        val clampInPlaceX = scriptForbidsHorizontal ||
             (contract.forbidHorizontalWhenUnqualified && scriptDirection == 0 && localDir == 0)
         val rawXSpan = if (subject.keyframes.size >= 2) {
             subject.keyframes.maxOf { it.x } - subject.keyframes.minOf { it.x }

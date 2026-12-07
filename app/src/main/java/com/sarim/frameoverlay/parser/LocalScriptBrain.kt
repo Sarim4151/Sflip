@@ -108,7 +108,8 @@ internal suspend fun collectLocalScriptResponse(
             withTimeoutOrNull(cancelSettleMs) { terminal.await() }
         }
         throw IllegalStateException(
-            "Local model inference timed out after ${timeoutMs / 1000} seconds. The inference was cancelled; try a shorter script or check the model compatibility.",
+            "Local model inference timed out after ${timeoutMs / 1000} seconds and was cancelled. " +
+                "This indicates a device-performance or workload timeout, not a model-compatibility verdict. Try a shorter script or a faster supported model.",
             timeout,
         )
     } catch (cancelled: CancellationException) {
@@ -551,20 +552,12 @@ object LocalScriptBrain {
                 mapOf("responseChars" to rawResponse.length),
                 error,
             )
-            val recovered = DeterministicSceneCardFallback.tryBuildPlan(script, fps, stage, defaultDurationSec)
-            if (recovered != null) {
-                SflipDiagnostics.log(
-                    "scene_card",
-                    "deterministic_recovery_used",
-                    mapOf(
-                        "reason" to (error.message ?: error.javaClass.simpleName),
-                        "frames" to recovered.totalFrames,
-                        "subjects" to recovered.subjects.size,
-                    ),
-                )
-                return recovered
-            }
-            throw error
+            throw IllegalStateException(
+                "The selected local model returned a response Sflip could not decode. " +
+                    "No deterministic fallback was substituted. Choose the deterministic route explicitly or retry with a shorter script. " +
+                    (error.message ?: error.javaClass.simpleName),
+                error,
+            )
         }
 
         SflipDiagnostics.log(
@@ -894,7 +887,7 @@ object LocalScriptBrain {
     private const val SCENE_CARD_MAX_RESPONSE_CHARS = 60_000
     private const val MAX_TOTAL_FRAMES = 10_000
     private const val INFERENCE_TIMEOUT_MS = 300_000L
-    private const val MODEL_TEST_TIMEOUT_MS = 90_000L
+    private const val MODEL_TEST_TIMEOUT_MS = 300_000L
     private const val MODEL_TEST_MAX_RESPONSE_CHARS = 2_000
 
     private const val SYSTEM_INSTRUCTION = """

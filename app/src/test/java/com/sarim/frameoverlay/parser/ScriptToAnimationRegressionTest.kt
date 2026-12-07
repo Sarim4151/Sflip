@@ -234,6 +234,80 @@ class ScriptToAnimationRegressionTest {
     }
 
     @Test
+    fun multiSubjectIntentIsScopedPerEntityAndOverridesContradictoryModelDefaults() {
+        val script = "A red ball bounces vertically while a blue rectangular box slides from left to right across a flat grey floor, then stops. Fixed camera, 2 seconds."
+        val response = """
+            {
+              "schemaVersion": 1,
+              "title": "Ball and box",
+              "unsupportedSubjects": [],
+              "scenes": [{
+                "title": "Ball and box",
+                "description": "A ball bounces while a box slides.",
+                "durationSeconds": 2.0,
+                "background": {"skyColor": "STONE", "groundColor": "STONE", "groundY": 0.78},
+                "subjects": [
+                  {
+                    "id": "ball_1", "name": "ball", "description": "a ball",
+                    "shape": "BALL", "color": "BLACK",
+                    "x": 0.5, "y": 0.5, "width": 0.11, "height": 0.11,
+                    "motionName": "stop_and_hold", "motionIntent": "remains stationary",
+                    "keyframes": [
+                      {"progress": 0.0, "x": 0.5, "y": 0.5},
+                      {"progress": 1.0, "x": 0.5, "y": 0.5}
+                    ]
+                  },
+                  {
+                    "id": "box_1", "name": "box", "description": "a box",
+                    "shape": "RECTANGLE", "color": "RED",
+                    "x": 0.5, "y": 0.5, "width": 0.18, "height": 0.18,
+                    "motionName": "stop_and_hold", "motionIntent": "remains stationary",
+                    "keyframes": [
+                      {"progress": 0.0, "x": 0.5, "y": 0.5},
+                      {"progress": 1.0, "x": 0.5, "y": 0.5}
+                    ]
+                  }
+                ]
+              }]
+            }
+        """.trimIndent()
+
+        val plan = LocalScriptBrain.buildPlanFromSceneCardResponse(response, script, 24, stage1080p, 2f)
+        val ball = plan.subjects.single { it.id == "ball_1" }
+        val box = plan.subjects.single { it.id == "box_1" }
+        assertEquals(ColorRole.RED, ball.drawingBlueprint!!.parts.single().fillRole)
+        assertEquals(ColorRole.WATER, box.drawingBlueprint!!.parts.single().fillRole)
+        assertTrue(box.drawingBlueprint!!.scaleX > box.drawingBlueprint!!.scaleY)
+
+        val ballAction = plan.actions.single { it.subjectId == "ball_1" }
+        val boxAction = plan.actions.single { it.subjectId == "box_1" }
+        assertTrue(ballAction.keyPoses.maxOf { it.jointTransforms.getValue("root").y } -
+            ballAction.keyPoses.minOf { it.jointTransforms.getValue("root").y } > 0.05f)
+        assertTrue(boxAction.keyPoses.last().jointTransforms.getValue("root").x >
+            boxAction.keyPoses.first().jointTransforms.getValue("root").x + 0.2f)
+        val project = NativeScriptDrawingCompiler.compile(plan)
+        val qa = GeneratedAnimationVerifier.verify(plan, project, sourceScript = script)
+        assertTrue("Multi-subject QA failed: ${qa.failures}", qa.passed)
+        val background = plan.subjects.single { it.id.startsWith("scene_bg_") }
+        val fills = background.drawingBlueprint!!.parts.associate { it.id to it.fillRole }
+        assertNotEquals(fills["sky"], fills["ground"])
+    }
+
+    @Test
+    fun malformedModelOutputDoesNotSilentlySwitchToTheDeterministicRoute() {
+        val error = runCatching {
+            LocalScriptBrain.buildPlanFromSceneCardResponse(
+                rawResponse = "not valid JSON",
+                script = blueBoxScript,
+                fps = 24,
+                stage = stage1080p,
+                defaultDurationSec = 2f,
+            )
+        }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("No deterministic fallback was substituted"))
+    }
+
+    @Test
     fun sameColorSkyAndGroundAreAutomaticallySeparated() {
         val allGreyCard = brokenBlueBoxModelOutput.replace("\"skyColor\": \"SKY_BG\"", "\"skyColor\": \"STONE\"")
         val decoded = AnimationSceneCardParser.decode(allGreyCard)
