@@ -258,6 +258,66 @@ class AnimationSceneCardTest {
     }
 
     @Test
+    fun contradictoryWalkTimelineFallsBackToScriptRequestedJumpDuringPlanAssembly() {
+        val card = AnimationSceneCard(
+            schemaVersion = 1,
+            title = "Red ball jump",
+            scenes = listOf(
+                AnimationSceneCardScene(
+                    title = "Jump in place",
+                    description = "A red ball jumps in place on a grey floor.",
+                    durationSeconds = 2.0f,
+                    background = AnimationSceneCardBackground(ColorRole.SKY_BG, ColorRole.STONE, 0.78f),
+                    subjects = listOf(
+                        AnimationSceneCardSubject(
+                            id = "ball",
+                            name = "Red ball",
+                            description = "A bright red round ball.",
+                            shape = AnimationSceneCardShape.BALL,
+                            color = ColorRole.RED,
+                            x = 0.5f,
+                            y = 0.60f,
+                            width = 0.14f,
+                            height = 0.14f,
+                            motionName = "walk",
+                            motionIntent = "Walks across the floor.",
+                            keyframes = emptyList(),
+                            actions = listOf(
+                                AnimationSceneCardAction(
+                                    action = "walk",
+                                    startProgress = 0f,
+                                    endProgress = 1f,
+                                    fromX = 0.2f,
+                                    toX = 0.8f,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val script = "A red ball jumps in place on a grey floor."
+        val normalized = AnimationSceneCardScriptNormalizer.reconcile(card, script)
+        val ball = normalized.card.scenes.single().subjects.single()
+
+        assertTrue(normalized.repairs.any { it.contains("rejected explicit action timeline") })
+        assertTrue("Contradictory model walk actions must be discarded.", ball.actions.isEmpty())
+        assertEquals("jump", ball.motionName)
+        assertEquals(script, ball.motionIntent)
+
+        val plan = AnimationSceneCardPlanAssembler.assemble(
+            normalized.card,
+            24,
+            AnimationStage(1920, 1080),
+        )
+        val action = plan.actions.single()
+        assertEquals("jump", action.actionName)
+        val rootPoses = action.keyPoses.mapNotNull { it.jointTransforms["root"] }
+        assertTrue("The assembled jump must produce a vertical arc.", rootPoses.maxOf { it.y } - rootPoses.minOf { it.y } > 0.03f)
+        assertTrue("An in-place jump must not inherit the model's horizontal walk.", rootPoses.maxOf { it.x } - rootPoses.minOf { it.x } < 0.01f)
+    }
+
+    @Test
     fun sameGreyBackgroundAndFloorAreSeparatedAndLightGreyIsPreserved() {
         val card = AnimationSceneCardParser.decode(twoSceneCard)
         val normalized = AnimationSceneCardScriptNormalizer.normalize(
