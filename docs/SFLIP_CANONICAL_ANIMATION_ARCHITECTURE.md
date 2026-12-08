@@ -31,16 +31,13 @@ Natural-language script
   |
   v
 3. Validated AnimationProductionPlan
-   One authoritative typed representation shared by both routes
-       |                                      |
-       v                                      v
-   Native studio route                  FlipaClip route
-   Deterministic constructors,           Translate the validated plan
-   drawing, and motion generators         into supported editable operations
-       |                                      |
-       +------------------+-------------------+
-                          |
-                          v
+   One authoritative typed representation for Sflip's native in-app studio
+  |
+  v
+   Native studio route (Sole Production Route)
+   Deterministic constructors, drawing, and motion generators
+  |
+  v
 4. Semantic and visual verification
    Verify intended subjects, appearance, motion, continuity,
    frame content, and rendered output before import/use
@@ -99,26 +96,13 @@ Kotlin assembles it from the canonical scene graph, resolving:
 
 The plan must be structurally valid and semantically consistent before production. A valid JSON document is not sufficient evidence of a valid plan. Plan validation must reject or flag unresolved IDs, broken references, impossible ranges, contradictory constraints, missing required semantics, and unsupported operations.
 
-Both routes must consume this same validated plan. Route-specific adapters may translate supported operations, but may not silently change the meaning of the plan.
+Sflip's native in-app studio is the sole production route and consumes this validated plan directly without silently changing its meaning. External FlipaClip automation is permanently removed from Sflip.
 
-### 5.1 Native studio route
+### 5.1 Native studio route (Sole Production Route)
 
-The native route uses deterministic Kotlin constructors, drawing systems, and motion generators to create genuine editable 2D artwork and animation in the native studio.
+The native route uses deterministic Kotlin constructors, drawing systems, and motion generators to create genuine editable 2D artwork and animation directly inside Sflip's embedded KinetiFrame studio.
 
-The implementation must preserve distinct subjects, their appearances, spatial relationships, action intent, frame timing, and continuity. It must not substitute generic geometric placeholders for requested subjects or treat transform-only movement as a complete animation when the script requires articulated or changing artwork.
-
-### 5.2 FlipaClip route
-
-The FlipaClip route translates the same validated AnimationProductionPlan into supported, editable operations in FlipaClip. The adapter must explicitly represent unsupported features and must not claim an operation succeeded merely because a gesture was dispatched.
-
-Track the distinction between:
-- Operation requested.
-- Gesture/action dispatched.
-- Gesture completed.
-- Visible canvas or timeline state changed.
-- Intended editable artwork/animation actually produced.
-
-If the target editor cannot represent a required operation faithfully, report the limitation. Do not silently omit or replace it.
+The implementation must preserve distinct subjects, their appearances, spatial relationships, action intent, frame timing, and continuity. It must not substitute generic geometric placeholders for requested subjects or treat transform-only movement as a complete animation when the script requires articulated or changing artwork. If a requested feature cannot be represented faithfully, Sflip must report the limitation rather than silently omitting or replacing it.
 
 ## 6. No silent route substitution
 

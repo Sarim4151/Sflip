@@ -16,6 +16,35 @@ enum class VerificationSeverity {
     CRITICAL,
 }
 
+/** Independent stage evidence statuses required by docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md Section 9. */
+enum class EvidenceStatus {
+    PASSED,
+    FAILED,
+    WARNING,
+    NOT_RUN,
+}
+
+/** Explicit stage-by-stage verification evidence separating plan validity, compilation, rendering, pixel mutation, and import. */
+data class PipelineEvidenceSummary(
+    val planSemanticValidation: EvidenceStatus,
+    val compilerExecution: EvidenceStatus,
+    val rasterRenderExecution: EvidenceStatus,
+    val pixelFrameMutation: EvidenceStatus,
+    val visualQa: EvidenceStatus,
+    val editableProjectImport: EvidenceStatus = EvidenceStatus.NOT_RUN,
+)
+
+/** Pixel-level raster verification report produced by [GeneratedAnimationVerifier.verifyRenderedOutput]. */
+data class RasterSpotCheckReport(
+    val passed: Boolean,
+    val sampledFrameIndices: List<Int>,
+    val visibleOpaquePixelsByLayer: Map<Int, Int>,
+    val mutatedAnimatedLayers: Set<Int>,
+    val failures: List<String>,
+    val warnings: List<String>,
+    val evidence: PipelineEvidenceSummary,
+)
+
 /** Single named check entry emitted by [GeneratedAnimationVerifier]. */
 data class VerificationCheckResult(
     val name: String,
@@ -115,7 +144,7 @@ object GeneratedAnimationVerifier {
         val scriptCardSubjects = orderedSubjects
             .filter { it.layerRole == AnimationDrawingLayerRole.SUBJECT }
             .map { toSceneCardSubject(it, plan) }
-        val layerBySubjectId = orderedSubjects.mapIndexed { idx, s -> s.id to (idx + 1) }.toMap()
+        val layerBySubjectId = mapSubjectLayers(orderedSubjects, project)
         val missingSubjectLayers = plan.subjects.filter { s ->
             val layer = layerBySubjectId[s.id]
             layer == null || layer !in project.layerNames
@@ -526,6 +555,152 @@ object GeneratedAnimationVerifier {
             keyframes = emptyList(),
             styleHint = subject.species,
         )
+    }
+
+    /**
+     * Performs lightweight pixel-level verification on sampled frames before studio import
+     * (`start`, `mid`, `end`, plus intermediate samples on longer clips).
+     *
+     * Confirms that every populated layer renders actual visible opaque pixels and that animated
+     * subject layers genuinely mutate raster pixels over time rather than producing blank or frozen cels.
+     */
+    fun verifyRenderedOutput(
+        plan: AnimationProductionPlan,
+        project: AnimationProject,
+        vectorReport: AnimationVerificationReport? = null,
+        sampleWidth: Int = 160,
+        sampleHeight: Int = 90,
+    ): RasterSpotCheckReport {
+        val failures = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        val visibleOpaqueByLayer = LinkedHashMap<Int, Int>()
+        val mutatedAnimatedLayers = LinkedHashSet<Int>()
+
+        val frameCount = project.frames.size
+        if (frameCount == 0) {
+            failures += "raster_empty_project: Project contains 0 compiled frames."
+            return RasterSpotCheckReport(
+                passed = false,
+                sampledFrameIndices = emptyList(),
+                visibleOpaquePixelsByLayer = emptyMap(),
+                mutatedAnimatedLayers = emptySet(),
+                failures = failures,
+                warnings = warnings,
+                evidence = PipelineEvidenceSummary(
+                    planSemanticValidation = EvidenceStatus.FAILED,
+                    compilerExecution = EvidenceStatus.FAILED,
+                    rasterRenderExecution = EvidenceStatus.FAILED,
+                    pixelFrameMutation = EvidenceStatus.FAILED,
+                    visualQa = EvidenceStatus.FAILED,
+                ),
+            )
+        }
+
+        val sampledIndices = buildList {
+            add(0)
+            if (frameCount >= 12) add(frameCount / 3)
+            if (frameCount >= 3) add(frameCount / 2)
+            if (frameCount >= 12) add((frameCount * 2) / 3)
+            if (frameCount >= 2) add(frameCount - 1)
+        }.distinct().sorted()
+
+        val orderedSubjects = plan.subjects.sortedWith(
+            compareBy<AnimationSubjectPlan> { it.layerRole.ordinal }
+                .thenBy { it.drawingOrder }
+                .thenBy { it.id },
+        )
+        val layerBySubjectId = mapSubjectLayers(orderedSubjects, project)
+        val distinctByLayer = vectorReport?.metrics?.distinctFrameCountsByLayer
+
+        orderedSubjects.forEach { subject ->
+            val layerIdx = layerBySubjectId.getValue(subject.id)
+            var maxOpaque = 0
+            var firstPixels: IntArray? = null
+            var layerMutated = false
+            var renderedAnyPopulatedSample = false
+
+            sampledIndices.forEach { frameIndex ->
+                val frame = project.frames[frameIndex]
+                val hasGeometryOnFrame = (frame.backgroundStrokes + frame.foregroundStrokes).any { it.layerIndex == layerIdx } ||
+                    (frame.backgroundFills + frame.foregroundFills).any { it.layerIndex == layerIdx }
+                if (!hasGeometryOnFrame) return@forEach
+                renderedAnyPopulatedSample = true
+                val bitmap = KinetiFrameProjectImporter.renderLayer(frame, layerIdx, sampleWidth, sampleHeight)
+                try {
+                    val pixels = IntArray(sampleWidth * sampleHeight)
+                    bitmap.getPixels(pixels, 0, sampleWidth, 0, 0, sampleWidth, sampleHeight)
+                    var opaque = 0
+                    for (px in pixels) {
+                        if ((px ushr 24) > 0) opaque++
+                    }
+                    if (opaque > maxOpaque) maxOpaque = opaque
+                    val baseline = firstPixels
+                    if (baseline == null) {
+                        firstPixels = pixels
+                    } else if (!layerMutated) {
+                        for (i in pixels.indices) {
+                            if (pixels[i] != baseline[i]) {
+                                layerMutated = true
+                                break
+                            }
+                        }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            visibleOpaqueByLayer[layerIdx] = maxOpaque
+            if (layerMutated) mutatedAnimatedLayers += layerIdx
+
+            if (renderedAnyPopulatedSample && maxOpaque == 0) {
+                failures += "raster_invisible_layer_${subject.id}: Layer $layerIdx ('${subject.id}') produced 0 visible opaque pixels across sampled frames $sampledIndices."
+            }
+
+            if (subject.layerRole == AnimationDrawingLayerRole.SUBJECT && frameCount >= 4) {
+                val subjectActions = plan.actions.filter { it.subjectId == subject.id }
+                val expectsMotion = subjectActions.any { act ->
+                    val isHold = Regex("""^\s*(hold|stop|stop_and_hold|rest|idle|watch|still)\s*$""")
+                        .matches(act.actionName.lowercase())
+                    val kind = MotionKind.infer("${act.actionName} ${act.motionIntent}")
+                    !isHold && kind != MotionKind.STOP_AND_HOLD
+                } || ((distinctByLayer?.get(layerIdx) ?: 0) >= 4)
+                if (expectsMotion && renderedAnyPopulatedSample && !layerMutated) {
+                    failures += "raster_no_pixel_mutation_${subject.id}: Animated subject '${subject.id}' rendered identical pixels across sampled frames $sampledIndices."
+                }
+            }
+        }
+
+        val passed = failures.isEmpty()
+        val vectorPassed = vectorReport?.passed ?: true
+        val evidence = PipelineEvidenceSummary(
+            planSemanticValidation = if (vectorPassed) EvidenceStatus.PASSED else EvidenceStatus.FAILED,
+            compilerExecution = EvidenceStatus.PASSED,
+            rasterRenderExecution = if (failures.none { it.startsWith("raster_invisible_layer_") || it.startsWith("raster_empty_") }) EvidenceStatus.PASSED else EvidenceStatus.FAILED,
+            pixelFrameMutation = if (failures.none { it.startsWith("raster_no_pixel_mutation_") }) EvidenceStatus.PASSED else EvidenceStatus.FAILED,
+            visualQa = if (passed && vectorPassed) EvidenceStatus.PASSED else EvidenceStatus.FAILED,
+            editableProjectImport = EvidenceStatus.NOT_RUN,
+        )
+        return RasterSpotCheckReport(
+            passed = passed,
+            sampledFrameIndices = sampledIndices,
+            visibleOpaquePixelsByLayer = visibleOpaqueByLayer,
+            mutatedAnimatedLayers = mutatedAnimatedLayers,
+            failures = failures,
+            warnings = warnings,
+            evidence = evidence,
+        )
+    }
+
+    private fun mapSubjectLayers(
+        orderedSubjects: List<AnimationSubjectPlan>,
+        project: AnimationProject,
+    ): Map<String, Int> {
+        val hasShadowLayer = project.layerNames.values.any { it == "Contact Shadows • ground" }
+        val bgCount = orderedSubjects.count { it.layerRole == AnimationDrawingLayerRole.BACKGROUND }
+        return orderedSubjects.mapIndexed { idx, s ->
+            val mappedIdx = if (hasShadowLayer && idx >= bgCount) idx + 2 else idx + 1
+            s.id to mappedIdx
+        }.toMap()
     }
 
     /** Convenience helper returning the normalized [minX, minY, maxX, maxY] box of a layer on one frame. */

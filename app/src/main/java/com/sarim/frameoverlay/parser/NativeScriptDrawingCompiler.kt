@@ -31,8 +31,24 @@ object NativeScriptDrawingCompiler {
     private const val MAX_TOTAL_POINTS = 1_000_000L
     private const val CURVE_STEPS = 4
 
-    fun compile(plan: AnimationProductionPlan): AnimationProject {
-        SflipDiagnostics.log("compiler", "started", mapOf("planId" to plan.id, "frames" to plan.totalFrames, "scenes" to plan.scenes.size, "subjects" to plan.subjects.size, "actions" to plan.actions.size))
+    fun compile(
+        plan: AnimationProductionPlan,
+        animateOnTwos: Boolean = false,
+        includeContactShadows: Boolean = false,
+    ): AnimationProject {
+        SflipDiagnostics.log(
+            "compiler",
+            "started",
+            mapOf(
+                "planId" to plan.id,
+                "frames" to plan.totalFrames,
+                "scenes" to plan.scenes.size,
+                "subjects" to plan.subjects.size,
+                "actions" to plan.actions.size,
+                "animateOnTwos" to animateOnTwos,
+                "includeContactShadows" to includeContactShadows,
+            ),
+        )
         AnimationProductionPlanValidator.requireValid(plan)
         require(plan.subjects.isNotEmpty()) { "The semantic plan contains no drawable subjects." }
         require(plan.subjects.size <= MAX_SUBJECTS) {
@@ -57,10 +73,21 @@ object NativeScriptDrawingCompiler {
                 .thenBy { it.drawingOrder }
                 .thenBy { it.id },
         )
-        val layerBySubjectId = orderedSubjects.mapIndexed { index, subject -> subject.id to (index + 1) }.toMap()
-        val layerNames = orderedSubjects.mapIndexed { index, subject ->
-            (index + 1) to (subject.name + " • " + subject.layerRole.name.lowercase())
-        }.toMap()
+        val bgCount = orderedSubjects.count { it.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.BACKGROUND }
+        val hasShadowLayer = includeContactShadows &&
+            orderedSubjects.any { it.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT } &&
+            orderedSubjects.size < MAX_SUBJECTS
+        val shadowLayerIndex = if (hasShadowLayer) bgCount + 1 else null
+        val layerBySubjectId = LinkedHashMap<String, Int>(orderedSubjects.size)
+        val layerNames = LinkedHashMap<Int, String>(orderedSubjects.size + if (hasShadowLayer) 1 else 0)
+        orderedSubjects.forEachIndexed { index, subject ->
+            val layerIdx = if (hasShadowLayer && index >= bgCount) index + 2 else index + 1
+            layerBySubjectId[subject.id] = layerIdx
+            layerNames[layerIdx] = subject.name + " • " + subject.layerRole.name.lowercase()
+        }
+        if (shadowLayerIndex != null) {
+            layerNames[shadowLayerIndex] = "Contact Shadows • ground"
+        }
         val subjectsById = plan.subjects.associateBy { it.id }
         val sortedPartsBySubjectId = plan.subjects.associate { subject ->
             subject.id to (subject.drawingBlueprint?.parts?.sortedBy { it.depthOrder } ?: emptyList())
@@ -86,6 +113,10 @@ object NativeScriptDrawingCompiler {
             val sceneActions = plan.actions.filter { it.sceneId == scene.id }
             val sceneShots = plan.shots.filter { it.sceneId == scene.id }
             val sceneSpan = (scene.endFrameExclusive - scene.startFrame - 1).coerceAtLeast(1)
+            val sceneGroundY: Float? = sceneSubjects
+                .firstOrNull { it.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.BACKGROUND }
+                ?.drawingBlueprint?.parts?.firstOrNull { it.id == "ground" }
+                ?.points?.minOfOrNull { it.y }
 
             SflipDiagnostics.log("compiler", "scene_started", mapOf("sceneIndex" to sceneIndex, "sceneId" to scene.id, "title" to scene.title, "startFrame" to scene.startFrame, "endFrameExclusive" to scene.endFrameExclusive, "subjectCount" to sceneSubjects.size, "actionCount" to sceneActions.size))
             for (frameIndex in scene.startFrame until scene.endFrameExclusive) {
@@ -100,11 +131,22 @@ object NativeScriptDrawingCompiler {
                 sceneSubjects.forEach { subject ->
                     val blueprint = subject.drawingBlueprint
                         ?: error("Subject '" + subject.name + "' has no native drawing blueprint.")
+                    // Optional classic 2D "animate on 2s": hold odd frames on the preceding even drawing
+                    // (always keeping the exact final frame of the scene accurate for resting holds).
+                    val effectiveFrameIndex = if (animateOnTwos &&
+                        subject.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT &&
+                        frameIndex < scene.endFrameExclusive - 1 &&
+                        (frameIndex - scene.startFrame) % 2 == 1
+                    ) {
+                        frameIndex - 1
+                    } else {
+                        frameIndex
+                    }
                     // Hold the latest pose after an action's declared end instead of snapping to bind pose.
                     val activeActions = sceneActions.filter {
-                        it.subjectId == subject.id && frameIndex >= it.startFrame
+                        it.subjectId == subject.id && effectiveFrameIndex >= it.startFrame
                     }
-                    val pose = evaluatePose(activeActions, frameIndex)
+                    val pose = evaluatePose(activeActions, effectiveFrameIndex)
                     val joints = jointsBySubjectId.getValue(subject.id)
                     val sortedParts = sortedPartsBySubjectId.getValue(subject.id)
                     val layerIndex = layerBySubjectId.getValue(subject.id)
@@ -165,6 +207,49 @@ object NativeScriptDrawingCompiler {
                                 colorRole = part.fillRole,
                                 layerIndex = layerIndex,
                                 targetContourId = contourId,
+                            )
+                        }
+                    }
+
+                    // Project a grounded contact shadow beneath each SUBJECT when enabled and a floor exists.
+                    if (shadowLayerIndex != null &&
+                        sceneGroundY != null &&
+                        subject.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT
+                    ) {
+                        val subjectPts = strokes.filter { it.layerIndex == layerIndex }.flatMap { it.points }
+                        if (subjectPts.isNotEmpty() && strokes.size < MAX_STROKES_PER_FRAME && fills.size < MAX_FILLS_PER_FRAME) {
+                            val minX = subjectPts.minOf { it.x }
+                            val maxX = subjectPts.maxOf { it.x }
+                            val maxY = subjectPts.maxOf { it.y }
+                            val cx = (minX + maxX) * 0.5f
+                            val elevation = (sceneGroundY - maxY).coerceAtLeast(0f)
+                            val heightScale = (1f - elevation * 1.45f).coerceIn(0.35f, 1.0f)
+                            val rx = ((maxX - minX) * 0.44f * heightScale).coerceIn(0.015f, 0.22f)
+                            val ry = (rx * 0.16f).coerceIn(0.005f, 0.022f)
+                            val sy = (sceneGroundY + ry * 0.45f).coerceIn(0.02f, 0.98f)
+                            val shadowPts = (0..12).map { step ->
+                                val ang = 2f * PI.toFloat() * step / 12f
+                                PointF(
+                                    (cx + rx * cos(ang)).coerceIn(0f, 1f),
+                                    (sy + ry * sin(ang)).coerceIn(0f, 1f),
+                                )
+                            }
+                            val shadowId = "shadow:${subject.id}"
+                            totalDrawingPoints += shadowPts.size.toLong()
+                            strokes += NormalizedStroke(
+                                points = shadowPts,
+                                durationMs = 160L,
+                                layer = StrokeLayer.FOREGROUND,
+                                colorRole = com.sarim.frameoverlay.model.ColorRole.SHADOW,
+                                layerIndex = shadowLayerIndex,
+                                contourId = shadowId,
+                            )
+                            fills += FillTarget(
+                                point = PointF(cx.coerceIn(0f, 1f), sy),
+                                layer = StrokeLayer.FOREGROUND,
+                                colorRole = com.sarim.frameoverlay.model.ColorRole.SHADOW,
+                                layerIndex = shadowLayerIndex,
+                                targetContourId = shadowId,
                             )
                         }
                     }

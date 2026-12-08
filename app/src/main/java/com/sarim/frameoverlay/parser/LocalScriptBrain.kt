@@ -107,10 +107,12 @@ internal suspend fun collectLocalScriptResponse(
             runCatching { session.cancel() }
             withTimeoutOrNull(cancelSettleMs) { terminal.await() }
         }
-        throw IllegalStateException(
-            "Local model inference timed out after ${timeoutMs / 1000} seconds and was cancelled. " +
+        throw LocalModelStageException(
+            stage = LocalModelStage.INFERENCE_TIMED_OUT,
+            category = LocalModelFailureCategory.INFERENCE_TIMEOUT,
+            message = "Local model inference timed out after ${timeoutMs / 1000} seconds and was cancelled. " +
                 "This indicates a device-performance or workload timeout, not a model-compatibility verdict. Try a shorter script or a faster supported model.",
-            timeout,
+            cause = timeout,
         )
     } catch (cancelled: CancellationException) {
         SflipDiagnostics.log("inference", "cancelled", mapOf("responseChars" to synchronized(response) { response.length }))
@@ -166,6 +168,68 @@ enum class LocalModelCompatibility {
     UNKNOWN,
 }
 
+/** Distinct observable lifecycle states required by docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md Section 8. */
+enum class LocalModelStage {
+    IDLE,
+    FILE_SELECTED,
+    FILE_VALIDATED,
+    FILE_VALIDATION_FAILED,
+    PROFILE_INSPECTED,
+    RUNTIME_INCOMPATIBLE,
+    LOADING,
+    LOADED,
+    LOAD_FAILED,
+    SELF_TEST_RUNNING,
+    SELF_TEST_PASSED,
+    SELF_TEST_FAILED,
+    INFERENCE_RUNNING,
+    INFERENCE_COMPLETED,
+    INFERENCE_TIMED_OUT,
+    INFERENCE_CANCELLED,
+    OUTPUT_PARSED,
+    MALFORMED_MODEL_OUTPUT,
+    SCHEMA_VALIDATION_FAILED,
+    PLAN_VALIDATED,
+    PLAN_VALIDATION_FAILED,
+}
+
+/** Explicit failure taxonomy so slow-device timeouts are never conflated with incompatibility or malformed JSON. */
+enum class LocalModelFailureCategory {
+    FILE_INVALID,
+    RUNTIME_INCOMPATIBLE,
+    LOAD_FAILED,
+    INFERENCE_TIMEOUT,
+    CANCELLED,
+    MALFORMED_OUTPUT,
+    SCHEMA_INVALID,
+    PLAN_INVALID,
+    UNKNOWN,
+}
+
+/** Typed stage exception preserving [IllegalStateException] compatibility for existing callers and tests. */
+class LocalModelStageException(
+    val stage: LocalModelStage,
+    val category: LocalModelFailureCategory,
+    message: String,
+    cause: Throwable? = null,
+) : IllegalStateException(message, cause)
+
+/** Snapshot of the current local model/runtime status for UI transparency and diagnostics. */
+data class LocalModelStatusSnapshot(
+    val stage: LocalModelStage,
+    val profile: LocalModelProfile? = null,
+    val lastFailureCategory: LocalModelFailureCategory? = null,
+    val detail: String = "",
+)
+
+/** Standard on-device benchmark prompt used to measure real latency and semantic pass rate on phone hardware. */
+data class LocalModelBenchmarkCase(
+    val id: String,
+    val label: String,
+    val script: String,
+    val durationSec: Float = 2.0f,
+)
+
 /** Detected metadata and runtime guidance for a local `.litertlm` bundle. */
 data class LocalModelProfile(
     val fileName: String,
@@ -210,12 +274,30 @@ object LocalScriptBrain {
     private var loadedPath: String? = null
     @Volatile
     private var loadedProfile: LocalModelProfile? = null
+    @Volatile
+    private var currentStatus: LocalModelStatusSnapshot = LocalModelStatusSnapshot(LocalModelStage.IDLE)
 
     fun isLoaded(): Boolean = engine != null && loadedPath != null
 
     fun loadedModelProfile(): LocalModelProfile? = loadedProfile
 
     fun loadedModelPath(): String? = loadedPath
+
+    fun statusSnapshot(): LocalModelStatusSnapshot = currentStatus
+
+    private fun updateStage(
+        stage: LocalModelStage,
+        profile: LocalModelProfile? = loadedProfile,
+        failureCategory: LocalModelFailureCategory? = null,
+        detail: String = "",
+    ) {
+        currentStatus = LocalModelStatusSnapshot(
+            stage = stage,
+            profile = profile,
+            lastFailureCategory = failureCategory,
+            detail = detail,
+        )
+    }
 
     /** Classifies a local `.litertlm` file using filename hints and exact byte size ranges. */
     fun inspectModelFile(modelFile: File, displayNameHint: String? = null): LocalModelProfile {
@@ -313,12 +395,20 @@ object LocalScriptBrain {
             )
             try {
                 validateModelFile(modelFile)
+                updateStage(LocalModelStage.FILE_VALIDATED, profile, detail = "File validated (${profile.fileName}).")
             } catch (error: Throwable) {
+                updateStage(LocalModelStage.FILE_VALIDATION_FAILED, profile, LocalModelFailureCategory.FILE_INVALID, error.message.orEmpty())
                 SflipDiagnostics.log("model", "file_validation_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
                 throw error
             }
+            updateStage(LocalModelStage.PROFILE_INSPECTED, profile, detail = profile.familyLabel)
             if (profile.compatibility == LocalModelCompatibility.REQUIRES_NEWER_RUNTIME) {
-                val err = IllegalStateException(profile.guidance)
+                val err = LocalModelStageException(
+                    stage = LocalModelStage.RUNTIME_INCOMPATIBLE,
+                    category = LocalModelFailureCategory.RUNTIME_INCOMPATIBLE,
+                    message = profile.guidance,
+                )
+                updateStage(LocalModelStage.RUNTIME_INCOMPATIBLE, profile, LocalModelFailureCategory.RUNTIME_INCOMPATIBLE, profile.guidance)
                 SflipDiagnostics.log(
                     "model",
                     "runtime_incompatible",
@@ -329,10 +419,12 @@ object LocalScriptBrain {
             }
             val path = modelFile.canonicalPath
             if (loadedPath == path && engine != null) {
+                updateStage(LocalModelStage.LOADED, profile, detail = "Warm in RAM.")
                 SflipDiagnostics.log("model", "warm_cache_hit", mapOf("fileName" to modelFile.name, "profile" to profile.quantizationLabel))
                 return@withLock "On-device script brain is warm and ready (${profile.familyLabel})."
             }
             releaseLocked()
+            updateStage(LocalModelStage.LOADING, profile, detail = "Initializing CPU runtime...")
             val loadStartNs = System.nanoTime()
             val candidate = Engine(
                 EngineConfig(
@@ -350,6 +442,7 @@ object LocalScriptBrain {
                 loadedPath = path
                 loadedProfile = profile
                 val loadMs = elapsedMs(loadStartNs)
+                updateStage(LocalModelStage.LOADED, profile, detail = "Loaded in ${loadMs}ms on CPU.")
                 SflipDiagnostics.log(
                     "model",
                     "load_succeeded",
@@ -362,6 +455,11 @@ object LocalScriptBrain {
                     ),
                 )
             } catch (error: Throwable) {
+                if (error is CancellationException) {
+                    updateStage(LocalModelStage.INFERENCE_CANCELLED, profile, LocalModelFailureCategory.CANCELLED, "Model initialization cancelled.")
+                } else {
+                    updateStage(LocalModelStage.LOAD_FAILED, profile, LocalModelFailureCategory.LOAD_FAILED, error.message.orEmpty())
+                }
                 SflipDiagnostics.log("model", "load_failed", mapOf("fileName" to modelFile.name, "fileBytes" to modelFile.length()), error)
                 if (candidate.isInitialized()) {
                     runCatching { candidate.close() }
@@ -387,6 +485,9 @@ object LocalScriptBrain {
         )
         val convCreateMs = elapsedMs(convStartNs)
         val inferStartNs = System.nanoTime()
+        if (tag != "model") {
+            updateStage(LocalModelStage.INFERENCE_RUNNING, detail = "Running on-device inference...")
+        }
         try {
             val response = collectLocalScriptResponse(
                 session = LiteRtConversationSession(freshConversation),
@@ -395,6 +496,9 @@ object LocalScriptBrain {
                 maxResponseChars = maxResponseChars,
             )
             val inferMs = elapsedMs(inferStartNs)
+            if (tag != "model") {
+                updateStage(LocalModelStage.INFERENCE_COMPLETED, detail = "Inference finished in ${inferMs}ms (${response.length} chars).")
+            }
             SflipDiagnostics.log(
                 tag,
                 "conversation_timings",
@@ -406,6 +510,12 @@ object LocalScriptBrain {
                 ),
             )
             return response
+        } catch (stageErr: LocalModelStageException) {
+            updateStage(stageErr.stage, failureCategory = stageErr.category, detail = stageErr.message.orEmpty())
+            throw stageErr
+        } catch (cancelled: CancellationException) {
+            updateStage(LocalModelStage.INFERENCE_CANCELLED, failureCategory = LocalModelFailureCategory.CANCELLED, detail = "Inference cancelled.")
+            throw cancelled
         } finally {
             runCatching { freshConversation.close() }
         }
@@ -414,16 +524,27 @@ object LocalScriptBrain {
     suspend fun testLoadedModel(): String = withContext(dispatcher) {
         mutex.withLock {
             require(engine != null) { "Load a local .litertlm model before testing it." }
+            updateStage(LocalModelStage.SELF_TEST_RUNNING, detail = "Running READY self-test...")
             SflipDiagnostics.log("model", "self_test_started")
-            val response = runFreshConversation(
-                prompt = "Reply with exactly the single word READY. Do not explain.",
-                timeoutMs = MODEL_TEST_TIMEOUT_MS,
-                maxResponseChars = MODEL_TEST_MAX_RESPONSE_CHARS,
-                tag = "model",
-            ).trim()
-            require(response.contains("READY", ignoreCase = true)) {
-                "The model initialized, but its test response was unexpected: ${response.take(120)}"
+            val response = try {
+                runFreshConversation(
+                    prompt = "Reply with exactly the single word READY. Do not explain.",
+                    timeoutMs = MODEL_TEST_TIMEOUT_MS,
+                    maxResponseChars = MODEL_TEST_MAX_RESPONSE_CHARS,
+                    tag = "model",
+                ).trim()
+            } catch (error: Throwable) {
+                if (error !is LocalModelStageException && error !is CancellationException) {
+                    updateStage(LocalModelStage.SELF_TEST_FAILED, failureCategory = LocalModelFailureCategory.UNKNOWN, detail = error.message.orEmpty())
+                }
+                throw error
             }
+            if (!response.contains("READY", ignoreCase = true)) {
+                val msg = "The model initialized, but its test response was unexpected: ${response.take(120)}"
+                updateStage(LocalModelStage.SELF_TEST_FAILED, failureCategory = LocalModelFailureCategory.MALFORMED_OUTPUT, detail = msg)
+                throw LocalModelStageException(LocalModelStage.SELF_TEST_FAILED, LocalModelFailureCategory.MALFORMED_OUTPUT, msg)
+            }
+            updateStage(LocalModelStage.SELF_TEST_PASSED, detail = "Self-test returned READY.")
             SflipDiagnostics.log("model", "self_test_succeeded", mapOf("responseChars" to response.length))
             "Local model test passed. Model stays warm in RAM for your next run."
         }
@@ -553,11 +674,15 @@ object LocalScriptBrain {
                 error,
             )
             if (error is CancellationException) throw error
-            throw IllegalStateException(
-                "The selected local model returned a response Sflip could not decode. " +
-                    "No deterministic fallback was substituted. Choose the deterministic route explicitly or retry with a shorter script. " +
-                    (error.message ?: error.javaClass.simpleName),
-                error,
+            val detail = "The selected local model returned a response Sflip could not decode. " +
+                "No deterministic fallback was substituted. Choose the deterministic route explicitly or retry with a shorter script. " +
+                (error.message ?: error.javaClass.simpleName)
+            updateStage(LocalModelStage.MALFORMED_MODEL_OUTPUT, failureCategory = LocalModelFailureCategory.MALFORMED_OUTPUT, detail = detail)
+            throw LocalModelStageException(
+                stage = LocalModelStage.MALFORMED_MODEL_OUTPUT,
+                category = LocalModelFailureCategory.MALFORMED_OUTPUT,
+                message = detail,
+                cause = error,
             )
         }
 
@@ -599,11 +724,13 @@ object LocalScriptBrain {
 
         val assembleStartNs = System.nanoTime()
         var assembleMs = 0L
+        updateStage(LocalModelStage.OUTPUT_PARSED, detail = "Decoded ${parsedCard.scenes.size} scene(s).")
         val plan = try {
             AnimationSceneCardPlanAssembler.assemble(normalized.card, fps, stage).also {
                 assembleMs = elapsedMs(assembleStartNs)
             }
         } catch (error: Throwable) {
+            updateStage(LocalModelStage.PLAN_VALIDATION_FAILED, failureCategory = LocalModelFailureCategory.PLAN_INVALID, detail = error.message.orEmpty())
             SflipDiagnostics.log(
                 "scene_card",
                 "assembly_validation_failed",
@@ -612,6 +739,7 @@ object LocalScriptBrain {
             )
             throw error
         }
+        updateStage(LocalModelStage.PLAN_VALIDATED, detail = "Validated ${plan.totalFrames} frames across ${plan.scenes.size} scene(s).")
         SflipDiagnostics.log(
             "scene_card",
             "validated",
@@ -628,6 +756,37 @@ object LocalScriptBrain {
         )
         return plan
     }
+
+    /** Three canonical prompts for real on-device benchmarking of local .litertlm bundles. */
+    fun benchmarkSuite(): List<LocalModelBenchmarkCase> = listOf(
+        LocalModelBenchmarkCase(
+            id = "bench_vertical_bounce_negated",
+            label = "Vertical bounce (negated horizontal)",
+            script = "A red ball falls straight down onto a flat grey floor, bounces once, and stops. Do not move left to right. Fixed camera, 2 seconds.",
+            durationSec = 2.0f,
+        ),
+        LocalModelBenchmarkCase(
+            id = "bench_blue_box_slide",
+            label = "Blue rectangular box slide",
+            script = "A blue rectangular box slides from the left to the right across a flat grey floor, then stops. Fixed camera, 2 seconds.",
+            durationSec = 2.0f,
+        ),
+        LocalModelBenchmarkCase(
+            id = "bench_two_subject_interaction",
+            label = "Boy walks to tree & waves",
+            script = "A boy walks from the left side of the screen to a tree, stops, and waves. Fixed camera, 2 seconds.",
+            durationSec = 2.0f,
+        ),
+    )
+
+    /** Ultra-compact Pass-1 prompt for extracting stable cast identities from long multi-scene scripts. */
+    internal fun buildCastExtractionPrompt(script: String): String = """
+        Extract all visible subjects from the script as JSON only.
+        Schema: {"subjects":[{"id":"<snake_id>","name":"<name>","shape":"<SHAPE>","color":"<COLOR>","styleHint":"<optional>"}]}
+        Rules: assign one stable id per unique subject; never duplicate repeated mentions or pronouns; derive color and shape strictly from the script.
+        SCRIPT:
+        $script
+    """.trimIndent()
 
     /**
      * Compact semantic scene-card prompt (~1.7k chars, zero literal numeric copy-bait)
@@ -659,7 +818,7 @@ object LocalScriptBrain {
         - For rightward travel start x < end x; for leftward travel start x > end x; set holdAtEnd true when stopping.
         - Keep recurring subject id, name, description, shape, color, width, and height identical across scenes. Never start an id with scene_bg_.
         - Use optional "actions" for sequential beats, "relations" for static spatial placement between declared subjects, and "attachments" ({childId,parentId,startProgress,endProgress}) when carrying objects.
-- Camera keyframes, when used, must contain 2..16 ordered keys covering progress 0 through 1. Do not invent camera motion for a fixed-camera script.
+        - Camera keyframes, when used, must contain 2..16 ordered keys covering progress 0 through 1. Do not invent camera motion for a fixed-camera script.
 
         SCRIPT:
         $script
@@ -674,6 +833,7 @@ object LocalScriptBrain {
         engine = null
         loadedPath = null
         loadedProfile = null
+        updateStage(LocalModelStage.IDLE, profile = null, detail = "Model unloaded from RAM.")
         if (activeEngine != null) {
             val startNs = System.nanoTime()
             try {

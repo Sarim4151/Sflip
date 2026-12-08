@@ -394,7 +394,7 @@ object AnimationSceneCardParser {
             val transitionOutRaw = scene.optNullableString("transitionOut")
             val transitionOut = transitionOutRaw?.let { raw ->
                 SceneTransitionKind.parseOrNull(raw)
-                    ?: throw IllegalArgumentException("Scene \${sceneIndex + 1} has unsupported transitionOut '$raw'.")
+                    ?: throw IllegalArgumentException("Scene ${sceneIndex + 1} has unsupported transitionOut '$raw'.")
             } ?: SceneTransitionKind.CUT
             AnimationSceneCardScene(
                 title = requiredString(scene, "title").also {

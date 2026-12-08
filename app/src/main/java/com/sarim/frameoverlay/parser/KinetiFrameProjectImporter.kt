@@ -32,6 +32,9 @@ import com.sarim.frameoverlay.model.StrokeLayer
 import com.sarim.frameoverlay.SflipDiagnostics
 import com.sarim.frameoverlay.model.AnimationLayerRouting
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.ceil
@@ -179,26 +182,32 @@ object KinetiFrameProjectImporter {
                         val runs = computeIdenticalRuns(populated) { prev, cur ->
                             sameLayerContent(contentByFrame.getValue(prev), contentByFrame.getValue(cur))
                         }
-                        runs.forEach { run ->
-                            val sourceContent = contentByFrame.getValue(run.startFrame)
-                            val freshlyRendered = withContext(Dispatchers.Default) {
-                                renderLayerContent(sourceContent, width, height)
+                        // Bounded parallel cel rasterization (max 3 full-HD bitmaps in flight to protect 6 GB RAM).
+                        runs.chunked(3).forEach { batch ->
+                            val renderedBatch = coroutineScope {
+                                batch.map { run ->
+                                    async(Dispatchers.Default) {
+                                        run to renderLayerContent(contentByFrame.getValue(run.startFrame), width, height)
+                                    }
+                                }.awaitAll()
                             }
-                            renderedCelCount++
-                            frameCache.putFrame(layer.id, run.startFrame, freshlyRendered)
-                            if (run.endFrameInclusive > run.startFrame) {
-                                frameCache.holdDrawing(
-                                    layerId = layer.id,
-                                    first = run.startFrame,
-                                    last = run.endFrameInclusive,
-                                    totalFrames = totalFrameCount,
-                                    sourceFrame = run.startFrame,
-                                )
-                                heldExposureFrames += run.heldTailCount
+                            renderedBatch.forEach { (run, freshlyRendered) ->
+                                renderedCelCount++
+                                frameCache.putFrame(layer.id, run.startFrame, freshlyRendered)
+                                if (run.endFrameInclusive > run.startFrame) {
+                                    frameCache.holdDrawing(
+                                        layerId = layer.id,
+                                        first = run.startFrame,
+                                        last = run.endFrameInclusive,
+                                        totalFrames = totalFrameCount,
+                                        sourceFrame = run.startFrame,
+                                    )
+                                    heldExposureFrames += run.heldTailCount
+                                }
+                                completedSteps += (run.endFrameInclusive - run.startFrame + 1)
+                                val scaledProgress = ((completedSteps.toLong() * totalFrameCount) / totalSteps).toInt().coerceIn(1, totalFrameCount)
+                                onProgress(scaledProgress, totalFrameCount)
                             }
-                            completedSteps += (run.endFrameInclusive - run.startFrame + 1)
-                            val scaledProgress = ((completedSteps.toLong() * totalFrameCount) / totalSteps).toInt().coerceIn(1, totalFrameCount)
-                            onProgress(scaledProgress, totalFrameCount)
                         }
                     }
                     onProgress(totalFrameCount, totalFrameCount)

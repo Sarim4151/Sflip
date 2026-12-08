@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
@@ -25,9 +26,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
@@ -51,6 +55,7 @@ import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -91,6 +97,7 @@ import com.sarim.frameoverlay.parser.AssetBank
 import com.sarim.frameoverlay.parser.FrameLoader
 import com.sarim.frameoverlay.parser.KinetiFrameProductionPlanImporter
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import com.sarim.frameoverlay.parser.LocalModelStageException
 import com.sarim.frameoverlay.parser.LocalScriptBrain
 import com.sarim.frameoverlay.parser.NativeScriptDrawingCompiler
 import com.sarim.frameoverlay.parser.DeterministicSceneCardFallback
@@ -100,7 +107,10 @@ import com.sarim.frameoverlay.parser.LoadedAnimationDocument
 import com.sarim.frameoverlay.parser.ImageToStrokesConverter
 import com.sarim.frameoverlay.parser.ObjectCatalog
 import com.sarim.frameoverlay.parser.ProductionPlanArtworkMaterializer
+import com.sarim.frameoverlay.parser.ScriptCoreferenceResolver
 import com.sarim.frameoverlay.parser.ScriptSceneGenerator
+import com.sarim.frameoverlay.parser.StoryboardPreviewFrame
+import com.sarim.frameoverlay.parser.StoryboardPreviewGenerator
 import com.sarim.frameoverlay.pipeline.AutomaticFrameScheduler
 import com.sarim.frameoverlay.pipeline.ContinuityQualityReport
 import com.sarim.frameoverlay.pipeline.NativeAnimationPipelineRunner
@@ -165,6 +175,24 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
     }
     var preferFastDeterministicRoute by remember { mutableStateOf(false) }
     var lastPipelineTimingSummary by rememberSaveable { mutableStateOf<String?>(null) }
+    var activePipelineStepLabel by remember { mutableStateOf<String?>(null) }
+    var animateOnTwos by rememberSaveable { mutableStateOf(false) }
+    var includeContactShadows by rememberSaveable { mutableStateOf(true) }
+    var storyboardPreviewFrames by remember { mutableStateOf<List<StoryboardPreviewFrame>>(emptyList()) }
+    var previewedProject by remember { mutableStateOf<AnimationProject?>(null) }
+    var previewRouteLabel by remember { mutableStateOf<String?>(null) }
+    var benchmarkSummary by rememberSaveable { mutableStateOf<String?>(null) }
+    var isRunningBenchmark by remember { mutableStateOf(false) }
+    DisposableEffect(storyboardPreviewFrames) {
+        onDispose {
+            storyboardPreviewFrames.forEach { frame ->
+                if (!frame.bitmap.isRecycled) frame.bitmap.recycle()
+            }
+        }
+    }
+    var pendingFallbackScript by remember { mutableStateOf<String?>(null) }
+    var pendingFallbackFailureStage by remember { mutableStateOf<String?>(null) }
+    var pendingFallbackFailureReason by remember { mutableStateOf<String?>(null) }
     var isLoadingLocalModel by remember { mutableStateOf(false) }
     var localTaskJob: Job? by remember { mutableStateOf(null) }
     var localScriptBrainStatus by rememberSaveable { mutableStateOf(if (localScriptModelFile != null) "Local model file found; tap Test Local Model or Draw to initialize." else "No on-device script model selected.") }
@@ -611,9 +639,10 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                 }
                                 if (detectedProfile != null) {
                                     val residencyLabel = if (isLocalModelLoaded) "Warm in RAM" else "Cold (on disk)"
+                                    val modelStageLabel = LocalScriptBrain.statusSnapshot().stage.name
                                     Text(
                                         "Detected bundle: ${detectedProfile.familyLabel} • ${"%.1f".format(detectedProfile.sizeMegabytes)} MiB • " +
-                                            "Runtime: ${detectedProfile.requiredRuntime} (pinned ${LocalScriptBrain.PINNED_LITERTLM_RUNTIME}) • $residencyLabel",
+                                            "Runtime: ${detectedProfile.requiredRuntime} (pinned ${LocalScriptBrain.PINNED_LITERTLM_RUNTIME}) • $residencyLabel • Stage: $modelStageLabel",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -636,6 +665,72 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                 }
                                 Text("This build uses LiteRT-LM 0.20.1. The Qwen3.5-0.8B mixed48_h1024 profile (about 487 MB) meets the runtime version requirement (0.20.0+), but its CPU inference may be slow on this phone; a successful load or compatibility check does not guarantee that the self-test or full script will finish quickly. Models available here are text-only and cannot analyse reference images. Selecting a model uses model-backed planning by default. Turn on “Bypass selected model” only when you intentionally want the supported fast deterministic parser.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Diagnostics are stored privately on this phone. Export the log after a failed attempt and share the .txt file for troubleshooting. Model output and technical errors are included. Your script is not logged directly, but the model may echo parts of it in its response; review the export before sharing. API credentials are redacted. Current log: ${SflipDiagnostics.logFileBytes(context)} bytes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = localScriptModelFile != null && !isLoadingLocalModel && !isGeneratingLocalDrawing && !isImportingToStudio && !isRunningBenchmark,
+                                    onClick = {
+                                        val modelFile = localScriptModelFile ?: return@OutlinedButton
+                                        isRunningBenchmark = true
+                                        benchmarkSummary = "Running 3-script on-device benchmark..."
+                                        localTaskJob = scope.launch {
+                                            try {
+                                                LocalScriptBrain.loadModel(context, modelFile, localModelDisplayName)
+                                                isLocalModelLoaded = LocalScriptBrain.isLoaded()
+                                                val cases = LocalScriptBrain.benchmarkSuite()
+                                                var passedCount = 0
+                                                val lines = mutableListOf<String>()
+                                                val stageSpec = AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
+                                                for ((idx, testCase) in cases.withIndex()) {
+                                                    benchmarkSummary = "Benchmark ${idx + 1}/${cases.size}: ${testCase.label}..."
+                                                    val startMs = android.os.SystemClock.elapsedRealtime()
+                                                    val outcome = runCatching {
+                                                        val plan = LocalScriptBrain.interpretSceneCardToPlan(
+                                                            script = testCase.script,
+                                                            fps = fps,
+                                                            stage = stageSpec,
+                                                            defaultDurationSec = testCase.durationSec,
+                                                        )
+                                                        val proj = withContext(Dispatchers.Default) {
+                                                            NativeScriptDrawingCompiler.compile(
+                                                                plan = plan,
+                                                                animateOnTwos = animateOnTwos,
+                                                                includeContactShadows = includeContactShadows,
+                                                            )
+                                                        }
+                                                        val vecQa = GeneratedAnimationVerifier.verify(plan, proj, testCase.script)
+                                                        vecQa.passed
+                                                    }
+                                                    val elapsedSec = (android.os.SystemClock.elapsedRealtime() - startMs) / 1000.0
+                                                    val passed = outcome.getOrDefault(false)
+                                                    if (passed) passedCount++
+                                                    val statusLabel = if (passed) "PASS" else "FAIL"
+                                                    lines += "${testCase.label}: $statusLabel (${"%.1f".format(elapsedSec)}s)"
+                                                    SflipDiagnostics.log(
+                                                        "benchmark",
+                                                        "case_finished",
+                                                        mapOf("id" to testCase.id, "passed" to passed, "elapsedSec" to "%.2f".format(elapsedSec)),
+                                                        outcome.exceptionOrNull(),
+                                                    )
+                                                }
+                                                benchmarkSummary = "Benchmark $passedCount/${cases.size} passed • " + lines.joinToString(" | ")
+                                            } catch (cancelled: CancellationException) {
+                                                benchmarkSummary = "Model benchmark cancelled."
+                                            } catch (error: Throwable) {
+                                                benchmarkSummary = "Benchmark stopped: ${error.message ?: "error"}"
+                                            } finally {
+                                                isLocalModelLoaded = LocalScriptBrain.isLoaded()
+                                                isRunningBenchmark = false
+                                                localTaskJob = null
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    if (isRunningBenchmark) CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                    else Text("Run 3-Script Model Benchmark")
+                                }
+                                benchmarkSummary?.let { summary ->
+                                    Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { diagnosticsExportLauncher.launch("sflip-diagnostics-${System.currentTimeMillis()}.txt") }) {
                                     Text("Export Diagnostic Log")
                                 }
@@ -647,6 +742,21 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                             label = { Text("Write the complete animation script") },
                             minLines = 5, maxLines = 10, modifier = Modifier.fillMaxWidth()
                         )
+                        val corefAnalysis = remember(scriptText) { ScriptCoreferenceResolver.analyze(scriptText) }
+                        if (corefAnalysis.ambiguityWarnings.isNotEmpty()) {
+                            Text(
+                                "Script clarity hint: " + corefAnalysis.ambiguityWarnings.first(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        } else if (corefAnalysis.resolvedReferences.isNotEmpty()) {
+                            val summaryLinks = corefAnalysis.resolvedReferences.take(3).joinToString(", ") { "'${it.token}' -> ${it.targetNoun}" }
+                            Text(
+                                "Resolved references: $summaryLinks",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Text(
                             "For reliable drawing, describe each scene in order. Name every subject and its visible shape, colour, size and starting position; describe the setting and ground; then list the action beats in order, including contact, squash/stretch, rebound, follow-through and final resting pose. State the duration or frame count and camera movement. Avoid vague phrases and unclear pronouns. Example: A small round red rubber ball starts high above a flat grey floor, falls straight down, visibly squashes on contact, rebounds once to a lower height, then settles motionless on the floor. Fixed camera, one continuous 2-second scene.",
                             style = MaterialTheme.typography.bodySmall,
@@ -686,238 +796,526 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
 
                         Text("Default scene duration: ${"%.1f".format(defaultDurationSec)}s (${(defaultDurationSec * fps).roundToInt()} frames)")
                         Slider(value = defaultDurationSec, onValueChange = { defaultDurationSec = it }, valueRange = 0.5f..3.0f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "Animate on 2s (classic 2D cadence, ~50% fewer drawings)",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = animateOnTwos,
+                                onCheckedChange = { animateOnTwos = it },
+                                enabled = !isGeneratingLocalDrawing && !isImportingToStudio,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "Grounded contact shadows (separate editable layer)",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = includeContactShadows,
+                                onCheckedChange = { includeContactShadows = it },
+                                enabled = !isGeneratingLocalDrawing && !isImportingToStudio,
+                            )
+                        }
+
+                        fun runLocalAnimationPipeline(
+                            sourceScript: String,
+                            explicitUserApprovedFallback: Boolean,
+                            previewOnly: Boolean = false,
+                        ) {
+                            isGeneratingLocalDrawing = true
+                            isImportingToStudio = !previewOnly
+                            studioImportProgress = 0
+                            activePipelineStepLabel = "Starting pipeline..."
+                            val audioToImport = pendingAudioImports
+                            val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
+                            val selectedRoute = when {
+                                explicitUserApprovedFallback -> "deterministic_user_approved_fallback"
+                                preferFastDeterministicRoute || localScriptModelFile == null -> "deterministic_explicit"
+                                else -> "local_model"
+                            }
+                            SflipDiagnostics.log(
+                                "pipeline",
+                                "started",
+                                mapOf(
+                                    "scriptChars" to sourceScript.length,
+                                    "fps" to fps,
+                                    "stageWidth" to selectedStage.widthPx,
+                                    "stageHeight" to selectedStage.heightPx,
+                                    "modelFile" to localScriptModelFile?.name,
+                                    "modelBytes" to localScriptModelFile?.length(),
+                                    "selectedRoute" to selectedRoute,
+                                    "userApprovedFallback" to explicitUserApprovedFallback,
+                                ),
+                            )
+                            localTaskJob = scope.launch {
+                                var diagnosticStage = "scene_card"
+                                val pipelineStartMs = android.os.SystemClock.elapsedRealtime()
+                                var planElapsedMs = 0L
+                                var compileElapsedMs = 0L
+                                var verifyElapsedMs = 0L
+                                var rasterVerifyElapsedMs = 0L
+                                var importElapsedMs = 0L
+                                var routeLabel = selectedRoute
+                                try {
+                                    val stageSpec = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
+                                    val planStartMs = android.os.SystemClock.elapsedRealtime()
+                                    val useDeterministic = explicitUserApprovedFallback || preferFastDeterministicRoute || localScriptModelFile == null
+                                    val redBallPlan = if (useDeterministic) {
+                                        RedBallBouncePlanFactory.createIfSupported(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = stageSpec,
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                    } else null
+                                    val deterministicPlan = if (useDeterministic) {
+                                        redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = stageSpec,
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                    } else null
+                                    val semanticPlan = if (deterministicPlan != null) {
+                                        routeLabel = when {
+                                            explicitUserApprovedFallback -> "deterministic_user_approved_fallback"
+                                            redBallPlan != null -> "deterministic_red_ball"
+                                            else -> "deterministic_scene_card"
+                                        }
+                                        diagnosticStage = "deterministic_scene_card"
+                                        activePipelineStepLabel = "Building scene deterministically..."
+                                        localScriptBrainStatus = if (explicitUserApprovedFallback) {
+                                            "Running user-approved deterministic parser (not model-generated)..."
+                                        } else if (redBallPlan != null) {
+                                            "Building the deterministic red-ball animation (local model skipped)..."
+                                        } else {
+                                            "Building this supported scene locally (local model skipped)..."
+                                        }
+                                        SflipDiagnostics.log(
+                                            "pipeline",
+                                            "deterministic_route_selected",
+                                            mapOf(
+                                                "route" to routeLabel,
+                                                "modelSkipped" to (localScriptModelFile != null),
+                                                "userApprovedFallback" to explicitUserApprovedFallback,
+                                                "totalFrames" to deterministicPlan.totalFrames,
+                                                "subjects" to deterministicPlan.subjects.size,
+                                            ),
+                                        )
+                                        deterministicPlan
+                                    } else {
+                                        val selectedModelFile = localScriptModelFile
+                                            ?: error("This script needs the local .litertlm model because it is outside the supported deterministic scene library.")
+                                        diagnosticStage = "model_load"
+                                        val wasWarm = LocalScriptBrain.isLoaded()
+                                        activePipelineStepLabel = if (wasWarm) "Using warm local model..." else "Loading local model on CPU..."
+                                        localScriptBrainStatus = if (wasWarm) {
+                                            "Reusing warm local model in RAM..."
+                                        } else {
+                                            "Initializing the local model on the phone..."
+                                        }
+                                        LocalScriptBrain.loadModel(context, selectedModelFile, localModelDisplayName)
+                                        isLocalModelLoaded = LocalScriptBrain.isLoaded()
+                                        diagnosticStage = "compact_scene_card_inference"
+                                        activePipelineStepLabel = "Running local model inference..."
+                                        localScriptBrainStatus = "Understanding the script and planning its scenes..."
+                                        SflipDiagnostics.log(
+                                            "pipeline",
+                                            "compact_scene_card_started",
+                                            mapOf(
+                                                "scriptChars" to sourceScript.length,
+                                                "fps" to fps,
+                                                "stageWidth" to selectedStage.widthPx,
+                                                "stageHeight" to selectedStage.heightPx,
+                                                "warmEngine" to wasWarm,
+                                            ),
+                                        )
+                                        val assembledPlan = LocalScriptBrain.interpretSceneCardToPlan(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
+                                            defaultDurationSec = defaultDurationSec,
+                                        )
+                                        diagnosticStage = "scene_card_assembly"
+                                        SflipDiagnostics.log(
+                                            "pipeline",
+                                            "scene_card_assembled",
+                                            mapOf("scenes" to assembledPlan.scenes.size, "subjects" to assembledPlan.subjects.size, "frames" to assembledPlan.totalFrames),
+                                        )
+                                        assembledPlan
+                                    }
+                                    planElapsedMs = android.os.SystemClock.elapsedRealtime() - planStartMs
+                                    SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("route" to routeLabel, "planMs" to planElapsedMs, "totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
+
+                                    FrameLoader.setProductionPlan(semanticPlan)
+                                    activeProductionPlan = semanticPlan
+                                    diagnosticStage = "native_drawing_compile"
+                                    activePipelineStepLabel = "Compiling ${semanticPlan.totalFrames} frames..."
+                                    localScriptBrainStatus = "Compiling editable native frame artwork..."
+                                    SflipDiagnostics.log("pipeline", "compiler_started", mapOf("totalFrames" to semanticPlan.totalFrames, "subjects" to semanticPlan.subjects.size))
+                                    val compileStartMs = android.os.SystemClock.elapsedRealtime()
+                                    val generated = withContext(Dispatchers.Default) {
+                                        NativeScriptDrawingCompiler.compile(
+                                            plan = semanticPlan,
+                                            animateOnTwos = animateOnTwos,
+                                            includeContactShadows = includeContactShadows,
+                                        )
+                                    }
+                                    compileElapsedMs = android.os.SystemClock.elapsedRealtime() - compileStartMs
+                                    require(generated.frames.isNotEmpty()) {
+                                        "The script did not produce any animation frames."
+                                    }
+                                    require(generated.frames.size <= 10_000) {
+                                        "The script creates ${generated.frames.size} frames; split it into shorter scenes (10,000-frame import limit)."
+                                    }
+                                    require(generated.frames.all { frame ->
+                                        frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
+                                            frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
+                                    }) {
+                                        "At least one frame has no drawing content. The animation was not imported."
+                                    }
+                                    activePipelineStepLabel = "Verifying geometry & rendered pixels..."
+                                    val verifyStartMs = android.os.SystemClock.elapsedRealtime()
+                                    val verification = GeneratedAnimationVerifier.verify(
+                                        plan = semanticPlan,
+                                        project = generated,
+                                        sourceScript = sourceScript,
+                                    )
+                                    verifyElapsedMs = android.os.SystemClock.elapsedRealtime() - verifyStartMs
+                                    SflipDiagnostics.log(
+                                        "pipeline",
+                                        "verification_report",
+                                        mapOf(
+                                            "passed" to verification.passed,
+                                            "checkCount" to verification.checks.size,
+                                            "warnings" to verification.warnings,
+                                            "failures" to verification.failures,
+                                            "distinctFramesByLayer" to verification.metrics.distinctFrameCountsByLayer.mapKeys { "L${it.key}" },
+                                            "displacements" to verification.metrics.subjectDisplacements,
+                                        ),
+                                    )
+                                    if (!verification.passed) {
+                                        diagnosticStage = "pre_import_quality_gate"
+                                        val failureSummary = verification.failures.joinToString("; ")
+                                        SflipDiagnostics.log(
+                                            "pipeline",
+                                            "verification_rejected",
+                                            mapOf("failureCount" to verification.failures.size, "failures" to verification.failures),
+                                        )
+                                        throw IllegalStateException(
+                                            "Animation quality check failed; studio import was stopped. $failureSummary"
+                                        )
+                                    }
+
+                                    val rasterStartMs = android.os.SystemClock.elapsedRealtime()
+                                    val rasterVerification = withContext(Dispatchers.Default) {
+                                        GeneratedAnimationVerifier.verifyRenderedOutput(
+                                            plan = semanticPlan,
+                                            project = generated,
+                                            vectorReport = verification,
+                                        )
+                                    }
+                                    rasterVerifyElapsedMs = android.os.SystemClock.elapsedRealtime() - rasterStartMs
+                                    SflipDiagnostics.log(
+                                        "pipeline",
+                                        "raster_verification_report",
+                                        mapOf(
+                                            "passed" to rasterVerification.passed,
+                                            "sampledFrames" to rasterVerification.sampledFrameIndices,
+                                            "visibleOpaquePixelsByLayer" to rasterVerification.visibleOpaquePixelsByLayer.mapKeys { "L${it.key}" },
+                                            "mutatedAnimatedLayers" to rasterVerification.mutatedAnimatedLayers.map { "L$it" },
+                                            "failures" to rasterVerification.failures,
+                                            "rasterVerifyMs" to rasterVerifyElapsedMs,
+                                        ),
+                                    )
+                                    if (!rasterVerification.passed) {
+                                        diagnosticStage = "pre_import_raster_qa"
+                                        val rasterSummary = rasterVerification.failures.joinToString("; ")
+                                        throw IllegalStateException(
+                                            "Rendered pixel verification failed; studio import was stopped. $rasterSummary"
+                                        )
+                                    }
+
+                                    SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size, "qaPassed" to true, "rasterQaPassed" to true))
+                                    FrameLoader.setProject(generated)
+                                    activeProject = generated
+
+                                    if (previewOnly) {
+                                        diagnosticStage = "storyboard_preview"
+                                        activePipelineStepLabel = "Rendering fast storyboard strip..."
+                                        val previewFrames = withContext(Dispatchers.Default) {
+                                            StoryboardPreviewGenerator.renderStrip(generated)
+                                        }
+                                        storyboardPreviewFrames = previewFrames
+                                        previewedProject = generated
+                                        previewRouteLabel = routeLabel
+                                        val totalElapsedMs = android.os.SystemClock.elapsedRealtime() - pipelineStartMs
+                                        lastPipelineTimingSummary =
+                                            "Preview ($routeLabel, not yet imported): plan ${"%.2f".format(planElapsedMs / 1000.0)}s • " +
+                                            "compile ${"%.2f".format(compileElapsedMs / 1000.0)}s • " +
+                                            "verify ${verifyElapsedMs + rasterVerifyElapsedMs}ms • " +
+                                            "total ${"%.2f".format(totalElapsedMs / 1000.0)}s"
+                                        localScriptBrainStatus = "Storyboard preview ready (not yet imported to Native Studio). Tap Import & Open Studio to create the editable project."
+                                        Toast.makeText(context, "Storyboard preview ready (${previewFrames.size} sampled frames).", Toast.LENGTH_SHORT).show()
+                                        return@launch
+                                    }
+
+                                    diagnosticStage = "native_studio_import"
+                                    activePipelineStepLabel = "Importing 0/${generated.frames.size} frames..."
+                                    localScriptBrainStatus = "Importing frames into the native animation studio..."
+                                    SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
+                                    val importStartMs = android.os.SystemClock.elapsedRealtime()
+                                    val importedProjectId = KinetiFrameProjectImporter.importProject(
+                                        context = context,
+                                        project = generated,
+                                        audioImports = audioToImport,
+                                        stage = targetStage,
+                                    ) { completed, total ->
+                                        if (completed % 5 == 0 || completed == total) {
+                                            scope.launch {
+                                                studioImportProgress = completed
+                                                activePipelineStepLabel = "Importing $completed/$total frames..."
+                                            }
+                                        }
+                                    }
+                                    importElapsedMs = android.os.SystemClock.elapsedRealtime() - importStartMs
+                                    val totalElapsedMs = android.os.SystemClock.elapsedRealtime() - pipelineStartMs
+                                    lastPipelineTimingSummary =
+                                        "Last run ($routeLabel): plan ${"%.2f".format(planElapsedMs / 1000.0)}s • " +
+                                        "compile ${"%.2f".format(compileElapsedMs / 1000.0)}s • " +
+                                        "verify ${verifyElapsedMs + rasterVerifyElapsedMs}ms • " +
+                                        "import ${"%.2f".format(importElapsedMs / 1000.0)}s • " +
+                                        "total ${"%.2f".format(totalElapsedMs / 1000.0)}s"
+                                    SflipDiagnostics.log(
+                                        "pipeline",
+                                        "timing_summary",
+                                        mapOf(
+                                            "selectedRoute" to selectedRoute,
+                                            "route" to routeLabel,
+                                            "planMs" to planElapsedMs,
+                                            "compileMs" to compileElapsedMs,
+                                            "verifyMs" to verifyElapsedMs,
+                                            "rasterVerifyMs" to rasterVerifyElapsedMs,
+                                            "importMs" to importElapsedMs,
+                                            "totalMs" to totalElapsedMs,
+                                            "warningCount" to verification.warnings.size,
+                                            "modelWarm" to LocalScriptBrain.isLoaded(),
+                                        ),
+                                    )
+                                    SflipDiagnostics.log("pipeline", "studio_import_succeeded", mapOf("projectId" to importedProjectId.toString(), "frames" to generated.frames.size, "importMs" to importElapsedMs))
+                                    pendingAudioImports = emptyList()
+                                    val strokeCount = activeProject.frames.sumOf {
+                                        it.backgroundStrokes.size + it.foregroundStrokes.size
+                                    }
+                                    val fillCount = activeProject.frames.sumOf {
+                                        it.backgroundFills.size + it.foregroundFills.size
+                                    }
+                                    localScriptBrainStatus = if (routeLabel.startsWith("deterministic")) {
+                                        "Deterministic animation verified and imported to native studio."
+                                    } else {
+                                        "Model-planned animation verified and imported to native studio."
+                                    }
+                                    Toast.makeText(
+                                        context,
+                                        "Drew ${activeProject.frames.size} frames locally ($strokeCount strokes, $fillCount fills) and opened the editable native project.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
+                                } catch (cancelled: CancellationException) {
+                                    SflipDiagnostics.log("pipeline", "cancelled", mapOf("stage" to diagnosticStage))
+                                    localScriptBrainStatus = "Script generation cancelled. You can safely try again."
+                                    Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                } catch (error: Throwable) {
+                                    val failureCategory = (error as? LocalModelStageException)?.category?.name ?: "UNCLASSIFIED"
+                                    SflipDiagnostics.log(
+                                        "pipeline",
+                                        "failed",
+                                        mapOf(
+                                            "stage" to diagnosticStage,
+                                            "selectedRoute" to selectedRoute,
+                                            "failureCategory" to failureCategory,
+                                            "fallbackSubstituted" to false,
+                                        ),
+                                        error,
+                                    )
+                                    val errorMessage = error.message ?: "Local script drawing failed."
+                                    localScriptBrainStatus = errorMessage
+                                    val canOfferDeterministicFallback = selectedRoute == "local_model" &&
+                                        (RedBallBouncePlanFactory.supports(sourceScript) ||
+                                            DeterministicSceneCardFallback.supports(sourceScript, fps, defaultDurationSec))
+                                    if (canOfferDeterministicFallback) {
+                                        pendingFallbackScript = sourceScript
+                                        pendingFallbackFailureStage = diagnosticStage
+                                        pendingFallbackFailureReason = errorMessage
+                                    }
+                                    Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    SflipDiagnostics.log("pipeline", "finished", mapOf("lastStage" to diagnosticStage, "modelWarm" to LocalScriptBrain.isLoaded()))
+                                    isLocalModelLoaded = LocalScriptBrain.isLoaded()
+                                    activePipelineStepLabel = null
+                                    isGeneratingLocalDrawing = false
+                                    isImportingToStudio = false
+                                    localTaskJob = null
+                                }
+                            }
+                        }
+
+                        if (pendingFallbackScript != null) {
+                            AlertDialog(
+                                onDismissRequest = {
+                                    pendingFallbackScript = null
+                                    pendingFallbackFailureStage = null
+                                    pendingFallbackFailureReason = null
+                                },
+                                title = { Text("Selected local model did not finish") },
+                                text = {
+                                    Text(
+                                        "Stage: ${pendingFallbackFailureStage.orEmpty()}\n\n" +
+                                            "${pendingFallbackFailureReason.orEmpty()}\n\n" +
+                                            "No fallback was substituted automatically. This script is supported by Sflip's deterministic local parser. " +
+                                            "Would you like to run the deterministic parser instead for this request?"
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            val approvedScript = pendingFallbackScript
+                                            pendingFallbackScript = null
+                                            pendingFallbackFailureStage = null
+                                            pendingFallbackFailureReason = null
+                                            if (approvedScript != null) {
+                                                SflipDiagnostics.log("pipeline", "fallback_approved_by_user", mapOf("scriptChars" to approvedScript.length))
+                                                runLocalAnimationPipeline(approvedScript, explicitUserApprovedFallback = true)
+                                            }
+                                        },
+                                    ) { Text("Use Deterministic Parser") }
+                                },
+                                dismissButton = {
+                                    TextButton(
+                                        onClick = {
+                                            SflipDiagnostics.log("pipeline", "fallback_declined_by_user")
+                                            pendingFallbackScript = null
+                                            pendingFallbackFailureStage = null
+                                            pendingFallbackFailureReason = null
+                                        },
+                                    ) { Text("Keep Model Route") }
+                                },
+                            )
+                        }
 
                         Button(
                             enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && scriptText.isNotBlank() && (localScriptModelFile != null || RedBallBouncePlanFactory.supports(scriptText) || DeterministicSceneCardFallback.supports(scriptText, fps, defaultDurationSec)),
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                isGeneratingLocalDrawing = true
-                                isImportingToStudio = true
-                                studioImportProgress = 0
-                                val sourceScript = scriptText
-                                val audioToImport = pendingAudioImports
-                                val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
-                                SflipDiagnostics.log("pipeline", "started", mapOf("scriptChars" to sourceScript.length, "fps" to fps, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx, "modelFile" to localScriptModelFile?.name, "modelBytes" to localScriptModelFile?.length()))
-                                localTaskJob = scope.launch {
-                                    var diagnosticStage = "scene_card"
-                                    val pipelineStartMs = android.os.SystemClock.elapsedRealtime()
-                                    var planElapsedMs = 0L
-                                    var compileElapsedMs = 0L
-                                    var verifyElapsedMs = 0L
-                                    var importElapsedMs = 0L
-                                    var routeLabel = "local_model"
-                                    try {
-                                        val stageSpec = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx)
-                                        val planStartMs = android.os.SystemClock.elapsedRealtime()
-                                        val useDeterministic = preferFastDeterministicRoute || localScriptModelFile == null
-                                        val redBallPlan = if (useDeterministic) {
-                                            RedBallBouncePlanFactory.createIfSupported(
-                                                script = sourceScript,
-                                                fps = fps,
-                                                stage = stageSpec,
-                                                defaultDurationSec = defaultDurationSec,
-                                            )
-                                        } else null
-                                        val deterministicPlan = if (useDeterministic) {
-                                            redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
-                                                script = sourceScript,
-                                                fps = fps,
-                                                stage = stageSpec,
-                                                defaultDurationSec = defaultDurationSec,
-                                            )
-                                        } else null
-                                        val semanticPlan = if (deterministicPlan != null) {
-                                            routeLabel = if (redBallPlan != null) "deterministic_red_ball" else "deterministic_scene_card"
-                                            diagnosticStage = "deterministic_scene_card"
-                                            localScriptBrainStatus = if (redBallPlan != null) {
-                                                "Building the deterministic red-ball animation (local model skipped)..."
-                                            } else {
-                                                "Building this supported scene locally (local model skipped)..."
-                                            }
-                                            SflipDiagnostics.log(
-                                                "pipeline",
-                                                "deterministic_route_selected",
-                                                mapOf(
-                                                    "route" to if (redBallPlan != null) "red_ball_bounce" else "scene_card",
-                                                    "modelSkipped" to (localScriptModelFile != null),
-                                                    "totalFrames" to deterministicPlan.totalFrames,
-                                                    "subjects" to deterministicPlan.subjects.size,
-                                                ),
-                                            )
-                                            deterministicPlan
-                                        } else {
-                                            val selectedModelFile = localScriptModelFile
-                                                ?: error("This script needs the local .litertlm model because it is outside the supported deterministic scene library.")
-                                            diagnosticStage = "model_load"
-                                            val wasWarm = LocalScriptBrain.isLoaded()
-                                            localScriptBrainStatus = if (wasWarm) {
-                                                "Reusing warm local model in RAM..."
-                                            } else {
-                                                "Initializing the local model on the phone..."
-                                            }
-                                            LocalScriptBrain.loadModel(context, selectedModelFile, localModelDisplayName)
-                                            isLocalModelLoaded = LocalScriptBrain.isLoaded()
-                                            diagnosticStage = "compact_scene_card_inference"
-                                            localScriptBrainStatus = "Understanding the script and planning its scenes..."
-                                            SflipDiagnostics.log(
-                                                "pipeline",
-                                                "compact_scene_card_started",
-                                                mapOf(
-                                                    "scriptChars" to sourceScript.length,
-                                                    "fps" to fps,
-                                                    "stageWidth" to selectedStage.widthPx,
-                                                    "stageHeight" to selectedStage.heightPx,
-                                                    "warmEngine" to wasWarm,
-                                                ),
-                                            )
-                                            val assembledPlan = LocalScriptBrain.interpretSceneCardToPlan(
-                                                script = sourceScript,
-                                                fps = fps,
-                                                stage = com.sarim.frameoverlay.model.AnimationStage(selectedStage.widthPx, selectedStage.heightPx),
-                                                defaultDurationSec = defaultDurationSec,
-                                            )
-                                            diagnosticStage = "scene_card_assembly"
-                                            SflipDiagnostics.log(
-                                                "pipeline",
-                                                "scene_card_assembled",
-                                                mapOf("scenes" to assembledPlan.scenes.size, "subjects" to assembledPlan.subjects.size, "frames" to assembledPlan.totalFrames),
-                                            )
-                                            assembledPlan
-                                        }
-                                        planElapsedMs = android.os.SystemClock.elapsedRealtime() - planStartMs
-                                        SflipDiagnostics.log("pipeline", "planner_succeeded", mapOf("route" to routeLabel, "planMs" to planElapsedMs, "totalFrames" to semanticPlan.totalFrames, "scenes" to semanticPlan.scenes.size, "subjects" to semanticPlan.subjects.size, "actions" to semanticPlan.actions.size))
-
-                                        FrameLoader.setProductionPlan(semanticPlan)
-                                        activeProductionPlan = semanticPlan
-                                        diagnosticStage = "native_drawing_compile"
-                                        localScriptBrainStatus = "Compiling editable native frame artwork..."
-                                        SflipDiagnostics.log("pipeline", "compiler_started", mapOf("totalFrames" to semanticPlan.totalFrames, "subjects" to semanticPlan.subjects.size))
-                                        val compileStartMs = android.os.SystemClock.elapsedRealtime()
-                                        val generated = withContext(Dispatchers.Default) {
-                                            NativeScriptDrawingCompiler.compile(semanticPlan)
-                                        }
-                                        compileElapsedMs = android.os.SystemClock.elapsedRealtime() - compileStartMs
-                                        require(generated.frames.isNotEmpty()) {
-                                            "The script did not produce any animation frames."
-                                        }
-                                        require(generated.frames.size <= 10_000) {
-                                            "The script creates ${generated.frames.size} frames; split it into shorter scenes (10,000-frame import limit)."
-                                        }
-                                        require(generated.frames.all { frame ->
-                                            frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
-                                                frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
-                                        }) {
-                                            "At least one frame has no drawing content. The animation was not imported."
-                                        }
-                                        val verifyStartMs = android.os.SystemClock.elapsedRealtime()
-                                        val verification = GeneratedAnimationVerifier.verify(
-                                            plan = semanticPlan,
-                                            project = generated,
-                                            sourceScript = sourceScript,
-                                        )
-                                        verifyElapsedMs = android.os.SystemClock.elapsedRealtime() - verifyStartMs
-                                        SflipDiagnostics.log(
-                                            "pipeline",
-                                            "verification_report",
-                                            mapOf(
-                                                "passed" to verification.passed,
-                                                "checkCount" to verification.checks.size,
-                                                "warnings" to verification.warnings,
-                                                "failures" to verification.failures,
-                                                "distinctFramesByLayer" to verification.metrics.distinctFrameCountsByLayer.mapKeys { "L${it.key}" },
-                                                "displacements" to verification.metrics.subjectDisplacements,
-                                            ),
-                                        )
-                                        if (!verification.passed) {
-                                            diagnosticStage = "pre_import_quality_gate"
-                                            val failureSummary = verification.failures.joinToString("; ")
-                                            SflipDiagnostics.log(
-                                                "pipeline",
-                                                "verification_rejected",
-                                                mapOf("failureCount" to verification.failures.size, "failures" to verification.failures),
-                                            )
-                                            throw IllegalStateException(
-                                                "Animation quality check failed; studio import was stopped. $failureSummary"
-                                            )
-                                        }
-                                        SflipDiagnostics.log("pipeline", "compiler_succeeded", mapOf("frames" to generated.frames.size, "strokes" to generated.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to generated.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "layers" to generated.layerNames.size, "qaPassed" to true))
-                                        FrameLoader.setProject(generated)
-                                        activeProject = generated
-
-                                        diagnosticStage = "native_studio_import"
-                                        localScriptBrainStatus = "Importing frames into the native animation studio..."
-                                        SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
-                                        val importStartMs = android.os.SystemClock.elapsedRealtime()
-                                        val importedProjectId = KinetiFrameProjectImporter.importProject(
-                                            context = context,
-                                            project = generated,
-                                            audioImports = audioToImport,
-                                            stage = targetStage,
-                                        ) { completed, total ->
-                                            if (completed % 5 == 0 || completed == total) {
-                                                scope.launch { studioImportProgress = completed }
-                                            }
-                                        }
-                                        importElapsedMs = android.os.SystemClock.elapsedRealtime() - importStartMs
-                                        val totalElapsedMs = android.os.SystemClock.elapsedRealtime() - pipelineStartMs
-                                        lastPipelineTimingSummary =
-                                            "Last run ($routeLabel): plan ${"%.2f".format(planElapsedMs / 1000.0)}s • " +
-                                            "compile ${"%.2f".format(compileElapsedMs / 1000.0)}s • " +
-                                            "verify ${verifyElapsedMs}ms • " +
-                                            "import ${"%.2f".format(importElapsedMs / 1000.0)}s • " +
-                                            "total ${"%.2f".format(totalElapsedMs / 1000.0)}s"
-                                        SflipDiagnostics.log(
-                                            "pipeline",
-                                            "timing_summary",
-                                            mapOf(
-                                                "route" to routeLabel,
-                                                "planMs" to planElapsedMs,
-                                                "compileMs" to compileElapsedMs,
-                                                "verifyMs" to verifyElapsedMs,
-                                                "importMs" to importElapsedMs,
-                                                "totalMs" to totalElapsedMs,
-                                                "warningCount" to verification.warnings.size,
-                                                "modelWarm" to LocalScriptBrain.isLoaded(),
-                                            ),
-                                        )
-                                        SflipDiagnostics.log("pipeline", "studio_import_succeeded", mapOf("projectId" to importedProjectId.toString(), "frames" to generated.frames.size, "importMs" to importElapsedMs))
-                                        pendingAudioImports = emptyList()
-                                        val strokeCount = activeProject.frames.sumOf {
-                                            it.backgroundStrokes.size + it.foregroundStrokes.size
-                                        }
-                                        val fillCount = activeProject.frames.sumOf {
-                                            it.backgroundFills.size + it.foregroundFills.size
-                                        }
-                                        localScriptBrainStatus = "Native project imported successfully."
-                                        Toast.makeText(
-                                            context,
-                                            "Drew ${activeProject.frames.size} frames locally ($strokeCount strokes, $fillCount fills) and opened the editable native project.",
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                        context.startActivity(NativeEditorActivity.createIntent(context, importedProjectId))
-                                    } catch (cancelled: CancellationException) {
-                                        SflipDiagnostics.log("pipeline", "cancelled", mapOf("stage" to diagnosticStage))
-                                        localScriptBrainStatus = "Script generation cancelled. You can safely try again."
-                                        Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
-                                    } catch (error: Throwable) {
-                                        SflipDiagnostics.log("pipeline", "failed", mapOf("stage" to diagnosticStage), error)
-                                        localScriptBrainStatus = error.message ?: "Local script drawing failed."
-                                        Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
-                                    } finally {
-                                        SflipDiagnostics.log("pipeline", "finished", mapOf("lastStage" to diagnosticStage, "modelWarm" to LocalScriptBrain.isLoaded()))
-                                        isLocalModelLoaded = LocalScriptBrain.isLoaded()
-                                        isGeneratingLocalDrawing = false
-                                        isImportingToStudio = false
-                                        localTaskJob = null
-                                    }
-                                }
-                            },
+                            onClick = { runLocalAnimationPipeline(scriptText, explicitUserApprovedFallback = false) },
                         ) {
                             if (isGeneratingLocalDrawing || isImportingToStudio) {
                                 CircularProgressIndicator(modifier = Modifier.height(18.dp))
-                                Text(" Working...")
+                                Text(" ${activePipelineStepLabel ?: "Working..."}")
                             } else {
                                 Text("Draw Script Locally & Open Native Studio")
+                            }
+                        }
+                        OutlinedButton(
+                            enabled = !isGeneratingLocalDrawing && !isImportingToStudio && !isLoadingLocalModel && !isRunningBenchmark && scriptText.isNotBlank() && (localScriptModelFile != null || RedBallBouncePlanFactory.supports(scriptText) || DeterministicSceneCardFallback.supports(scriptText, fps, defaultDurationSec)),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { runLocalAnimationPipeline(scriptText, explicitUserApprovedFallback = false, previewOnly = true) },
+                        ) { Text("Preview Storyboard First (Fast)") }
+                        if (storyboardPreviewFrames.isNotEmpty() && previewedProject != null) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Storyboard preview (not yet imported to Native Studio)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        "Sampled ${storyboardPreviewFrames.size} frames from ${previewedProject?.frames?.size ?: 0} total frames" + (previewRouteLabel?.let { " • Route: $it" } ?: ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        storyboardPreviewFrames.forEach { sample ->
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Image(
+                                                    bitmap = sample.bitmap.asImageBitmap(),
+                                                    contentDescription = sample.label,
+                                                    modifier = Modifier
+                                                        .width(120.dp)
+                                                        .aspectRatio(16f / 9f)
+                                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
+                                                )
+                                                Text(sample.label, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Button(
+                                            modifier = Modifier.weight(1f),
+                                            enabled = !isImportingToStudio && !isGeneratingLocalDrawing,
+                                            onClick = {
+                                                val projToImport = previewedProject ?: return@Button
+                                                isImportingToStudio = true
+                                                studioImportProgress = 0
+                                                activePipelineStepLabel = "Importing 0/${projToImport.frames.size} frames..."
+                                                val audioToImport = pendingAudioImports
+                                                val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
+                                                localTaskJob = scope.launch {
+                                                    try {
+                                                        val importedId = KinetiFrameProjectImporter.importProject(
+                                                            context = context,
+                                                            project = projToImport,
+                                                            audioImports = audioToImport,
+                                                            stage = targetStage,
+                                                        ) { completed, total ->
+                                                            if (completed % 5 == 0 || completed == total) {
+                                                                scope.launch {
+                                                                    studioImportProgress = completed
+                                                                    activePipelineStepLabel = "Importing $completed/$total frames..."
+                                                                }
+                                                            }
+                                                        }
+                                                        pendingAudioImports = emptyList()
+                                                        storyboardPreviewFrames = emptyList()
+                                                        previewedProject = null
+                                                        localScriptBrainStatus = "Previewed animation imported to Native Studio."
+                                                        context.startActivity(NativeEditorActivity.createIntent(context, importedId))
+                                                    } catch (cancelled: CancellationException) {
+                                                        localScriptBrainStatus = "Import cancelled."
+                                                    } catch (err: Throwable) {
+                                                        localScriptBrainStatus = err.message ?: "Import failed."
+                                                        Toast.makeText(context, localScriptBrainStatus, Toast.LENGTH_LONG).show()
+                                                    } finally {
+                                                        activePipelineStepLabel = null
+                                                        isImportingToStudio = false
+                                                        localTaskJob = null
+                                                    }
+                                                }
+                                            },
+                                        ) { Text("Import & Open Studio") }
+                                        OutlinedButton(
+                                            enabled = !isImportingToStudio,
+                                            onClick = {
+                                                storyboardPreviewFrames = emptyList()
+                                                previewedProject = null
+                                                previewRouteLabel = null
+                                            },
+                                        ) { Text("Clear") }
+                                    }
+                                }
                             }
                         }
                         if (isGeneratingLocalDrawing || isImportingToStudio) {
