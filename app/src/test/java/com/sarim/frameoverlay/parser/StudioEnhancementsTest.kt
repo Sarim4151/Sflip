@@ -1,5 +1,6 @@
 package com.sarim.frameoverlay.parser
 
+import com.sarim.frameoverlay.model.AnimationLayerRouting
 import com.sarim.frameoverlay.model.AnimationStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,14 +30,17 @@ class StudioEnhancementsTest {
         val twosProject = NativeScriptDrawingCompiler.compile(plan, animateOnTwos = true, includeContactShadows = false)
 
         assertEquals(onesProject.frames.size, twosProject.frames.size)
-        val boxLayer = twosProject.layerNames.indexOfFirst { !it.contains("background", ignoreCase = true) }
-        assertTrue("Expected subject layer in project", boxLayer >= 0)
+        // layerNames is keyed by 1-based native layer index.
+        val boxLayer = twosProject.layerNames.entries
+            .firstOrNull { !it.value.contains("background", ignoreCase = true) }?.key
+        assertTrue("Expected subject layer in project: ${twosProject.layerNames}", boxLayer != null)
 
+        // LayerContent is a data class, so equality is an exact per-cel geometry signature.
         val onesSignatures = onesProject.frames.map { frame ->
-            AnimationLayerRouting.contentSignature(AnimationLayerRouting.contentForLayer(frame, boxLayer))
+            AnimationLayerRouting.contentForLayer(frame, boxLayer!!)
         }
         val twosSignatures = twosProject.frames.map { frame ->
-            AnimationLayerRouting.contentSignature(AnimationLayerRouting.contentForLayer(frame, boxLayer))
+            AnimationLayerRouting.contentForLayer(frame, boxLayer!!)
         }
 
         val onesDistinct = onesSignatures.distinct().size
@@ -61,15 +65,24 @@ class StudioEnhancementsTest {
         val plan = requireNotNull(DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 2.0f))
 
         val project = NativeScriptDrawingCompiler.compile(plan, animateOnTwos = false, includeContactShadows = true)
-        val shadowLayerIndex = project.layerNames.indexOfFirst { it.contains("Contact Shadows", ignoreCase = true) }
-        assertEquals("Contact Shadows layer should sit directly above Background (index 1)", 1, shadowLayerIndex)
+        val shadowLayerIndex = project.layerNames.entries
+            .single { it.value.contains("Contact Shadows", ignoreCase = true) }.key
+        val topBackgroundLayer = project.layerNames.entries
+            .filter { it.value.endsWith("background", ignoreCase = true) }
+            .maxOf { it.key }
+        assertEquals(
+            "Contact Shadows layer should sit directly above the topmost Background layer: ${project.layerNames}",
+            topBackgroundLayer + 1,
+            shadowLayerIndex,
+        )
 
         val firstFrameShadows = AnimationLayerRouting.contentForLayer(project.frames.first(), shadowLayerIndex)
         assertTrue("Expected shadow fill geometry on first frame", firstFrameShadows.fills.isNotEmpty())
 
         val widthsByFrame = project.frames.map { frame ->
-            val fills = AnimationLayerRouting.contentForLayer(frame, shadowLayerIndex).fills
-            val xs = fills.flatMap { fill -> fill.points.map { it.x } }
+            // Fills are single seed points; the shadow ellipse geometry lives in its contour stroke.
+            val contours = AnimationLayerRouting.contentForLayer(frame, shadowLayerIndex).strokes
+            val xs = contours.flatMap { stroke -> stroke.points.map { it.x } }
             if (xs.isEmpty()) 0f else (xs.maxOrNull() ?: 0f) - (xs.minOrNull() ?: 0f)
         }
         val minShadowWidth = widthsByFrame.minOrNull() ?: 0f
