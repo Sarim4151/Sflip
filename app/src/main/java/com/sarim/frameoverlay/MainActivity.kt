@@ -1078,7 +1078,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     diagnosticStage = "painting_background"
                                     activePipelineStepLabel = "Painting background..."
                                     val painted = StoryBackdropPainter.paint(context, sourceScript, generated)
-                                    val paintingNote = painted.status + if (framePainter != null) " Now painting every frame on the laptop." else " Frame-by-frame painting needs the laptop painter."
+                                    val paintingNote = painted.status + if (framePainter != null) " Now painting every frame on the laptop." else if (com.sarim.frameoverlay.generation.LaptopPainter.load(context) != null) " Story too long for frame-by-frame painting (max 1000 frames)." else " Frame-by-frame painting needs the laptop painter."
                                     SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrop" to (painted.backdrop != null), "status" to paintingNote))
                                     Toast.makeText(context, paintingNote, Toast.LENGTH_LONG).show()
                                     diagnosticStage = "native_studio_import"

@@ -140,7 +140,7 @@ object KinetiFrameProjectImporter {
                 importedAudioTracks.maxOfOrNull { it.placement.startFrame + it.placement.durationFrames } ?: 0,
             )
             val useNativeExposureHolds = hasExplicitLayers && resolvedTotalFrames <= MAX_HOLD_EXPOSURE_FRAMES
-            require(paintedBackdrop == null || useNativeExposureHolds) { "Painted backdrop needs a layered project of at most $MAX_HOLD_EXPOSURE_FRAMES frames (audio included)." }
+            require(paintedBackdrop == null || paintFrame != null || useNativeExposureHolds) { "Painted backdrop needs a layered project of at most $MAX_HOLD_EXPOSURE_FRAMES frames (audio included)." }
             val lastContentByLayer = HashMap<String, AnimationLayerRouting.LayerContent>()
             val lastBitmapByLayer = HashMap<String, Bitmap>()
             var renderedCelCount = 0

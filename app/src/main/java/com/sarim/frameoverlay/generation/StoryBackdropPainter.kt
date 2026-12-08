@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 
 /** Paints one story backdrop with the local painter (laptop or phone) before studio import. */
 object StoryBackdropPainter {
@@ -20,6 +21,10 @@ object StoryBackdropPainter {
         if (backgrounds != 1) {
             return Outcome(null, "Painted background skipped: $backgrounds background layers (one painting per scene is not built yet).")
         }
+        if (project.frames.size > KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES) {
+            // The importer can only hold one painted cel up to this length; painting first would waste minutes and then fail.
+            return Outcome(null, "Painted background skipped: ${project.frames.size} frames is over ${KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES}.")
+        }
         val cast = castNames(project)
         val request = ArtworkGenerationRequest(
             purpose = ArtworkGenerationPurpose.ENVIRONMENT_LAYER,
@@ -32,7 +37,7 @@ object StoryBackdropPainter {
         val result = try {
             ArtworkGenerationRouter(context, listOf(provider)).generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrThrow()
         } catch (e: Throwable) {
-            throw IllegalStateException("Background painting failed: ${e.message}", e)
+            throw IllegalStateException("Background painting failed: ${e.message} Fix: turn the laptop painter on, or tap \"Use phone only\" and install the painting model.", e)
         } finally {
             LocalPainterModel.unload() // free ~2 GB before the import renders cels
         }
@@ -49,6 +54,7 @@ object StoryBackdropPainter {
      */
     fun framePainter(context: Context, script: String, project: AnimationProject): (suspend (Bitmap) -> Bitmap)? {
         if (LaptopPainter.load(context) == null) return null
+        if (project.frames.size > KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES) return null // too long to import as painted frames
         val router = ArtworkGenerationRouter(context, listOf(LocalOnDeviceGenerationProvider(context)))
         val seed = script.trim().hashCode().toLong()
         val cast = castNames(project).joinToString(", ")
@@ -63,7 +69,7 @@ object StoryBackdropPainter {
                 referenceImages = listOf(ArtworkReferenceImage(LocalOnDeviceGenerationProvider.GUIDE_ROLE, "image/png", sketch)),
             )
             val result = router.generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrElse {
-                throw IllegalStateException("Painting a frame failed: ${it.message}", it)
+                throw IllegalStateException("Painting a frame failed: ${it.message} Fix: keep the laptop painter on and on the same Wi-Fi.", it)
             }
             BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size) ?: error("Painted frame is unreadable.")
         }

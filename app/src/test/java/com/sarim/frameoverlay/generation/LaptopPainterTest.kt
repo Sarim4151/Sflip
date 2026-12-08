@@ -115,6 +115,9 @@ class LaptopPainterTest {
         LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
         val painted = StoryBackdropPainter.framePainter(context, "A boy runs.", project("Park • background", "Boy • subject", "Contact Shadows • ground"))!!(sketch)
         assertEquals(64, painted.width)
+        val tooLong = AnimationProject("t", frames = List(1001) { AnimationFrame() }, layerNames = mapOf(1 to "Park • background"))
+        assertNull("over the hold limit: no frame painter, so Start does not fail late", StoryBackdropPainter.framePainter(context, "A boy runs.", tooLong))
+        assertNull(StoryBackdropPainter.paint(context, "A boy runs.", tooLong).backdrop)
         assertTrue(lastJob.contains("guide_png") && lastJob.contains("\"strength\"") && lastJob.contains("\"width\":128") && org.json.JSONObject(lastJob).getString("prompt").contains("frame of Boy: A boy runs."))
     }
 
