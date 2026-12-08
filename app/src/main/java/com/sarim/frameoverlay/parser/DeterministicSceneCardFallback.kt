@@ -702,6 +702,12 @@ object DeterministicSceneCardFallback {
                 AnimationSceneCardAction("stop_and_hold", 0.94f, 1.0f),
             )
         }
+        // A person who speaks stands and talks (jaw flaps, hands gesture) for the whole scene.
+        if (tmpl.shape == AnimationSceneCardShape.HUMAN &&
+            Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|talking|speaks?|speaking)\b""").containsMatchIn(lower)
+        ) {
+            return listOf(AnimationSceneCardAction("converse", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+        }
         // Test C pattern: human walks toward target, stops, and waves.
         if (tmpl.shape == AnimationSceneCardShape.HUMAN &&
             Regex("""\b(wave|waves|waving)\b""").containsMatchIn(lower)
@@ -773,13 +779,20 @@ object DeterministicSceneCardFallback {
         }
     }
 
+    /** Quoted speech takes about 2.5 words a second, plus half a second of breathing room. */
+    private fun spokenSeconds(script: String): Float {
+        val words = Regex("\"([^\"]+)\"|\u201c([^\u201d]+)\u201d").findAll(script)
+            .sumOf { (it.groupValues[1] + " " + it.groupValues[2]).trim().split(Regex("\\s+")).size }
+        return if (words == 0) 0f else words / 2.5f + 0.5f
+    }
+
     private fun extractDuration(script: String, fps: Int, defaultDurationSec: Float): Float? {
         val explicitSec = durationSecPattern.find(script)?.groupValues?.getOrNull(1)?.toFloatOrNull()
         val explicitFrames = durationFramePattern.find(script)?.groupValues?.getOrNull(1)?.toIntOrNull()
         val candidate = when {
             explicitSec != null -> explicitSec
             explicitFrames != null -> explicitFrames.toFloat() / fps.toFloat()
-            else -> defaultDurationSec
+            else -> maxOf(defaultDurationSec, spokenSeconds(script))
         }
         return candidate.takeIf { it.isFinite() && it in 0.5f..30f }
     }

@@ -42,6 +42,7 @@ Done:
 - Animal legs, snouts and ears drawn as rounded capsules, not rectangles (no straight-edged code look). Emoji/icon libraries tried and rejected by the owner: flat symbols, not animated characters. CI 1327/0 (`292c5cf`).
 - Laptop story reader (`/describe`, Ollama): the laptop reads the story into a place + character looks; backdrop and frame prompts use it, so any subject can be painted. Ollama off = reported, raw words used. Local verify 1329/0.
 - Second generator "Whimsical Storybook Cartoon" beside Cinematic Gouache (`SflipStyle`, `StyleProfiles`, `StyleChooser` on the start screen). Same pipeline; style changes painter prompt, pastel palette, warm-brown line, smoother surface, big shiny eyes. CI 1329/0 for `726e3fc`; local verify 1331/0 for this change. Cartoon blinking, talking mouth, squash-and-stretch, identity sheets: not done.
+- Talking: "says/asks/shouts…" makes a person stand and talk; jaw wedge (`jaw` joint, `mouth_gape` part) flaps ~5 syllables/s and hands gesture; quoted speech sets scene length (2.5 words/s + 0.5 s) unless the script gives seconds. Deterministic path, humans only. Not real phoneme lip-sync; animals/multi-scene/model path not done.
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 

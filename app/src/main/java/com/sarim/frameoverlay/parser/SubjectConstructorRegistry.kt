@@ -667,6 +667,8 @@ object SubjectConstructorRegistry {
             AnimationDrawingJointPlan("root", null, 0.50f, 0.55f),
             AnimationDrawingJointPlan("torso", "root", 0.50f, 0.55f),
             AnimationDrawingJointPlan("head", "torso", 0.50f, 0.28f),
+            // Jaw hinge at the left mouth corner: spoken lines swing the mouth wedge open and shut.
+            AnimationDrawingJointPlan("jaw", "head", 0.465f, 0.25f),
             // Two-joint limbs: shoulder -> elbow, hip -> knee. Upper bones keep legacy IDs.
             AnimationDrawingJointPlan("left_arm", "torso", 0.36f, 0.36f),
             AnimationDrawingJointPlan("left_forearm", "left_arm", 0.31f, 0.465f),
@@ -731,6 +733,7 @@ object SubjectConstructorRegistry {
             )
         } + outfit.beard() + listOf(
             buildHumanMouthPart(subject),
+            AnimationDrawingPartPlan("mouth_gape", "jaw", listOf(AnimationDrawingPoint(0.465f, 0.25f), AnimationDrawingPoint(0.50f, 0.25f), AnimationDrawingPoint(0.535f, 0.25f), AnimationDrawingPoint(0.535f, 0.254f)), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.52f, 0.2513f), 15, true),
             AnimationDrawingPartPlan("right_arm", "right_arm", capsule(0.645f, 0.35f, 0.735f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.41f), 15, true),
             AnimationDrawingPartPlan("right_forearm", "right_forearm", capsule(0.65f, 0.455f, 0.73f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.52f), 16, true),
             AnimationDrawingPartPlan("right_hand", "right_forearm", ellipsePoints(0.69f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.61f), 17, true),
@@ -760,7 +763,7 @@ object SubjectConstructorRegistry {
             kind = if (robot) "robot" else "human",
             bottomLocalY = 0.96f,
             secondaryJointIds = listOf(
-                "left_leg", "right_leg", "left_arm", "right_arm", "head",
+                "left_leg", "right_leg", "left_arm", "right_arm", "head", "jaw",
                 "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
             ),
         )

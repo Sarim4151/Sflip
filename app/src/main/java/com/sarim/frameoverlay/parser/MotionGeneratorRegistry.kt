@@ -111,7 +111,7 @@ enum class MotionKind {
                 Regex("""\b(morph|morphs|morphing|transform|transforms|transforming|turns?\s+into|changes?\s+into)\b""").containsMatchIn(lower) -> MORPH
                 Regex("""\b(pick\s+up|picks\s+up|picking\s+up|lift|lifts|lifting|grab|grabs|grabbing)\b""").containsMatchIn(lower) -> PICK_UP
                 Regex("""\b(place|places|placing|put\s+down|puts\s+down|set\s+down|sets\s+down)\b""").containsMatchIn(lower) -> PLACE
-                Regex("""\b(converse|converses|conversing|talk|talks|talking|chat|chats|chatting|speak|speaks|speaking|gesture|gestures)\b""").containsMatchIn(lower) -> CONVERSE
+                Regex("""\b(converse|converses|conversing|talk|talks|talking|chat|chats|chatting|speak|speaks|speaking|says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|gesture|gestures)\b""").containsMatchIn(lower) -> CONVERSE
                 Regex("""\b(react|reacts|reacting|startle|startles|startled|surprised|flinch|flinches|gasp|gasps)\b""").containsMatchIn(lower) -> REACT
                 Regex("""\b(fall_rain|rain\s+falls|raining|drizzle|downpour)\b""").containsMatchIn(lower) -> FALL_RAIN
                 Regex("""\b(chase|chases|chasing|pursue|pursues|pursuing|follows?\s+(?:after|it|him|her|them))\b""").containsMatchIn(lower) -> CHASE
@@ -763,6 +763,8 @@ object MotionGeneratorRegistry {
                     if ("right_arm" in spec.secondaryJointIds) put("right_arm", -32f + gesture * 26f)
                     if ("left_arm" in spec.secondaryJointIds) put("left_arm", -18f - gesture * 18f)
                     if ("head" in spec.secondaryJointIds) put("head", nod)
+                    // Lip flap: about 5 syllables a second at 24 fps, mouth opens then closes.
+                    if ("jaw" in spec.secondaryJointIds) put("jaw", abs(sin(i * PI.toFloat() / 2.4f)) * 32f)
                 }
                 val subtleBob = abs(sin(t * 4f * PI.toFloat())) * 0.005f
                 SampledStagePose(

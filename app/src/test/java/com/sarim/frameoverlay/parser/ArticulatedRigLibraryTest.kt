@@ -222,4 +222,16 @@ class ArticulatedRigLibraryTest {
         val dragon = parts("A green dragon walks to a rock.", "Dragon")
         assertTrue("wing" in dragon && "front_lower" in dragon)
     }
+
+    @Test
+    fun spokenLinesMoveTheMouthAndSetHowLongTheSceneLasts() {
+        val talk = plan("A girl says \"Hello there, my good old friend, how are you today?\" to a boy.")
+        val girl = talk.subjects.first { it.drawingBlueprint?.parts?.any { p -> p.id == "mouth_gape" } == true }
+        assertTrue("human has a jaw wedge", girl.drawingBlueprint!!.parts.any { it.id == "mouth_gape" })
+        assertTrue("mouth opens and closes while talking", rotationRange(talk, girl.id, "jaw") > 20f)
+        // 11 spoken words need about 4.9 s, more than the 2 s default.
+        assertTrue("scene lasts as long as the line", talk.totalFrames >= 24 * 4)
+        // An explicit time in the script still wins.
+        assertEquals(24 * 3, plan("A girl says \"Hello there, my good old friend, how are you today?\" for 3 seconds.").totalFrames)
+    }
 }
