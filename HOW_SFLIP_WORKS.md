@@ -78,7 +78,7 @@ Rules the parser follows:
   your word ("Fox", "Girl"). Animals can speak too (they gesture and nod; only people have a moving mouth).
 - **Goes to the Qwen model instead** (built-in parser steps aside): a scene over 800 characters, camera words
   ("camera pans", "zoom in"), or any scene the built-in parser cannot build.
-- **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, explosion, fire,
+- **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, explosion,
   lightning, waterfall, bicycle, motorcycle, train, boat, ship, sword, guitar, violin, book, phone, computer.
 
 Longer or multi-scene stories: see `docs/SCRIPT_WRITING_GUIDE.md` (scene template for the model path).
@@ -98,7 +98,11 @@ in `parser/DeterministicSceneCardFallback.kt`.
 - **Animals**: dogs, cats, big cats, bears, wolves, horses, cattle, deer, rabbits, rodents, birds, fowl, fish,
   sea life, insects, dragons, **monster, creature, beast, ogre, yeti, dinosaur** (four-legged beast body).
 - **Science** (round painted body + accurate detail):
-  - atom, hydrogen, oxygen, carbon, helium, nitrogen -> nucleus + three tilted electron orbits.
+  - atom, hydrogen, oxygen, carbon, helium, nitrogen -> nucleus + three tilted electron orbits that spin
+    (a `spin` joint, one turn every 2 s).
+  - fire, flame, campfire, bonfire, torch -> logs + two flame tongues on a `flame` joint that flickers.
+  - flask, beaker, test tube, potion, vial, bottle -> glass with coloured liquid.
+  - DNA, gene, chromosome, double helix -> two strands with rungs on a `helix` joint that turns.
   - electron, proton, neutron, photon, quark, particle, ion, nucleus, neutrino -> small glowing particle.
   - molecule, crystal -> joined atoms.
   - cell, bacteria, microbe, amoeba, neuron, blood cell -> membrane + nucleus.
@@ -111,7 +115,7 @@ in `parser/DeterministicSceneCardFallback.kt`.
   hospital**, tree, flower, rock, cloud, sun, moon, hill/mountain, water (river, lake, sea), table, chair,
   sofa, door, window, ball, box.
 
-Not drawn yet: lab glassware (beaker, flask, microscope), DNA helix, explosions, fire, lightning, and the
+Not drawn yet: microscope, explosions, lightning, and the
 refused words above. With the laptop painter on, the painting can still show them in backdrops.
 
 ---
@@ -139,7 +143,9 @@ Setup steps: `docs/painting-model-setup.md`.
 4. Sflip paints **one backdrop per scene** (one per background layer, in story order; each scene's own
    text from the same split the multi-scene planner uses), then repaints only the pixels near the
    characters in each drawn frame, using that frame's scene words and the story's one seed.
-5. Timing: 24 frames per second by default. Moving characters get a new drawing every frame; still
+5. Secondary motion: a cape hangs on its own `cape` joint and trails behind the body when it moves
+   (eases out, settles back when still). "X stands / sleeps / lies in Y" now keeps X still (it used to walk).
+   Timing: 24 frames per second by default. Moving characters get a new drawing every frame; still
    characters, props and backgrounds are drawn once and reused (held) on every frame. Painted frames:
    only moving characters take the laptop's new paint (`repaintMovingOnly`); still characters keep their
    first painting, and the spot a moving character left goes back to the backdrop.
@@ -195,7 +201,7 @@ Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing
 
 - Painted characters and multi-scene painting: partial; laptop key-pose painting not started.
 - Camera moves, shot choice from the script: only on the model path, not verified.
-- Lip-sync is a syllable-rate flap, not phonemes. Animals speak with gestures but have no moving mouth yet.
+- Lip-sync is a syllable-rate flap, not phonemes. Every eyed being gets a mouth wedge on a `jaw` joint, so animals talk with a moving mouth too.
 - Pose lock without `--controlnet` relies on img2img strength 0.55: limbs can drift. ControlNet path is
   untested on real hardware (UNVERIFIED). Character look per scene comes from the reader; no per-character
   reference image yet.

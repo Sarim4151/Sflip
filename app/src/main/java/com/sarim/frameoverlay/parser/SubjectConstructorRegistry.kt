@@ -68,6 +68,10 @@ object SubjectConstructorRegistry {
     fun supportedShapes(): Set<AnimationSceneCardShape> =
         synchronized(constructors) { constructors.keys.toSet() }
 
+    /** The subject's finished geometry: its constructor, then round blinking eyes and a talking mouth for every eyed being. */
+    fun construct(subject: AnimationSceneCardSubject, stage: AnimationStage): ConstructedSubjectGeometry =
+        withMouth(roundEyes(constructorFor(subject.shape).construct(subject, stage)))
+
     /** Builds a complete [AnimationSubjectPlan] for the given scene-card subject and stage. */
     fun buildSubjectPlan(
         subject: AnimationSceneCardSubject,
@@ -75,7 +79,7 @@ object SubjectConstructorRegistry {
         stage: AnimationStage,
         stylePreset: ArtStylePreset = ArtStylePreset.FLAT_CARTOON,
     ): AnimationSubjectPlan {
-        val constructed = roundEyes(constructorFor(subject.shape).construct(subject, stage))
+        val constructed = construct(subject, stage)
         val orientedJoints = if (subject.facingLeft) {
             constructed.joints.map { it.copy(bindX = (1f - it.bindX).coerceIn(0f, 1f)) }
         } else {
@@ -537,6 +541,9 @@ object SubjectConstructorRegistry {
         }
 
         register(AnimationSceneCardShape.BALL) { subject, stage ->
+            shapedBody(subject.styleHint, subject.color)?.let { (joints, parts) ->
+                return@register ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, subject.styleHint ?: "ball", bottomLocalY = 0.96f)
+            }
             val (w, h) = pixelEqualDimensions(subject.width, subject.height, stage)
             val isRolling = Regex("""\b(roll|rolling|spin|spinning|wheel)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn("${subject.motionName} ${subject.motionIntent} ${subject.description}")
@@ -581,8 +588,11 @@ object SubjectConstructorRegistry {
                     smooth = true,
                 )
             }
-            parts += scienceDetail(subject.styleHint)
-            ConstructedSubjectGeometry(w, h, rootOnly(), parts, "ball", bottomLocalY = 0.96f)
+            val detail = scienceDetail(subject.styleHint)
+            parts += detail
+            // Atom orbits and electrons sit on a `spin` joint at the centre; it turns on its own (MotionGeneratorRegistry).
+            val joints = if (detail.any { it.jointId == "spin" }) rootOnly() + AnimationDrawingJointPlan("spin", "root", 0.5f, 0.5f) else rootOnly()
+            ConstructedSubjectGeometry(w, h, joints, parts, "ball", bottomLocalY = 0.96f)
         }
 
         register(AnimationSceneCardShape.BOX) { subject, stage ->
@@ -761,7 +771,7 @@ object SubjectConstructorRegistry {
         return ConstructedSubjectGeometry(
             scaleX = subject.width,
             scaleY = subject.height,
-            joints = joints,
+            joints = if (outfit.cape) joints + AnimationDrawingJointPlan("cape", "torso", 0.50f, 0.34f) else joints,
             parts = body.mapIndexed { i, part -> part.copy(depthOrder = i) },
             kind = if (robot) "robot" else "human",
             bottomLocalY = 0.96f,
@@ -776,6 +786,28 @@ object SubjectConstructorRegistry {
      * Every creature drawn with a line eye ("eye", two points) gets a round dark eye with a catch-light on its own
      * `eyes` joint, so animals read better and blink like people (see MotionGeneratorRegistry.isBlinkFrame).
      */
+    /**
+     * Every eyed creature without a mouth gets one: a thin dark wedge on a `jaw` joint just below and in front of
+     * the eye, so animals talk with a moving mouth like people (CONVERSE flaps any `jaw` joint).
+     */
+    private fun withMouth(c: ConstructedSubjectGeometry): ConstructedSubjectGeometry {
+        if (c.joints.any { it.id == "jaw" }) return c
+        val eyes = c.joints.firstOrNull { it.id == "eyes" } ?: return c
+        val f = if (eyes.bindX >= 0.5f) 1f else -1f // the side the face looks to
+        val jx = eyes.bindX + f * 0.01f
+        val jy = (eyes.bindY + 0.055f).coerceAtMost(0.95f)
+        val wedge = listOf(0f, 0.025f, 0.05f).map { AnimationDrawingPoint(jx + f * it, jy) } + AnimationDrawingPoint(jx + f * 0.05f, jy + 0.004f)
+        val mouth = AnimationDrawingPartPlan(
+            "mouth_gape", "jaw", wedge, true, ColorRole.OUTLINE, ColorRole.SHADOW,
+            AnimationDrawingPoint(jx + f * 0.035f, jy + 0.0013f), (c.parts.maxOfOrNull { it.depthOrder } ?: 0) + 1, true,
+        )
+        return c.copy(
+            joints = c.joints + AnimationDrawingJointPlan("jaw", eyes.parentId ?: "root", jx, jy),
+            parts = c.parts + mouth,
+            secondaryJointIds = c.secondaryJointIds + "jaw",
+        )
+    }
+
     private fun roundEyes(c: ConstructedSubjectGeometry): ConstructedSubjectGeometry {
         val eye = c.parts.firstOrNull { it.id == "eye" && !it.closed } ?: return c
         if (c.joints.any { it.id == "eyes" }) return c
@@ -814,8 +846,8 @@ object SubjectConstructorRegistry {
         "atom" -> listOf(0f, 60f, 120f).flatMapIndexed { i, deg ->
             val orbit = tiltedEllipse(0.5f, 0.5f, 0.44f, 0.15f, deg)
             listOf(
-                AnimationDrawingPartPlan("orbit_$i", "root", orbit, true, ColorRole.HIGHLIGHT, null, null, 3 + i, true),
-                orbit[i * 7].let { e -> dot("electron_$i", e.x.coerceIn(0.05f, 0.95f), e.y.coerceIn(0.05f, 0.95f), 0.035f, ColorRole.WATER, 7) },
+                AnimationDrawingPartPlan("orbit_$i", "spin", orbit, true, ColorRole.HIGHLIGHT, null, null, 3 + i, true),
+                orbit[i * 7].let { e -> dot("electron_$i", e.x.coerceIn(0.05f, 0.95f), e.y.coerceIn(0.05f, 0.95f), 0.035f, ColorRole.WATER, 7).copy(jointId = "spin") },
             )
         } + listOf(dot("nucleus", 0.5f, 0.5f, 0.11f, ColorRole.RED, 6))
         "cell" -> listOf(dot("nucleus", 0.56f, 0.46f, 0.15f, ColorRole.SHADOW, 2), dot("nucleolus", 0.58f, 0.44f, 0.05f, ColorRole.ACCENT, 3))
@@ -830,6 +862,41 @@ object SubjectConstructorRegistry {
         else -> emptyList()
     }
 
+    /**
+     * Round-family subjects that are not round: fire (flame tongues on a `flame` joint that flickers), lab flask
+     * (glass with coloured liquid), DNA (double helix on a `helix` joint that turns). Null = ordinary ball.
+     */
+    private fun shapedBody(hint: String?, color: ColorRole): Pair<List<AnimationDrawingJointPlan>, List<AnimationDrawingPartPlan>>? {
+        fun pts(vararg xy: Float) = xy.toList().chunked(2).map { (x, y) -> AnimationDrawingPoint(x, y) }
+        fun part(id: String, joint: String, points: List<AnimationDrawingPoint>, fill: ColorRole?, seed: AnimationDrawingPoint?, depth: Int, closed: Boolean = true) =
+            AnimationDrawingPartPlan(id, joint, points, closed, ColorRole.OUTLINE, fill, seed, depth, true)
+        return when (hint) {
+            "fire" -> listOf(
+                AnimationDrawingJointPlan("root", null, 0.5f, 0.9f),
+                AnimationDrawingJointPlan("flame", "root", 0.5f, 0.86f),
+            ) to listOf(
+                part("log_a", "root", roundedRectanglePoints(0.14f, 0.84f, 0.80f, 0.95f, 0.45f, 4), ColorRole.WOOD, AnimationDrawingPoint(0.47f, 0.895f), 0),
+                part("log_b", "root", roundedRectanglePoints(0.24f, 0.80f, 0.88f, 0.91f, 0.45f, 4), ColorRole.WOOD, AnimationDrawingPoint(0.56f, 0.855f), 1),
+                part("flame_outer", "flame", pts(0.22f, 0.86f, 0.18f, 0.60f, 0.32f, 0.38f, 0.36f, 0.52f, 0.50f, 0.06f, 0.62f, 0.44f, 0.70f, 0.30f, 0.82f, 0.58f, 0.78f, 0.86f, 0.22f, 0.86f), ColorRole.RED, AnimationDrawingPoint(0.5f, 0.66f), 2),
+                part("flame_inner", "flame", pts(0.36f, 0.86f, 0.34f, 0.68f, 0.46f, 0.40f, 0.52f, 0.58f, 0.60f, 0.50f, 0.66f, 0.70f, 0.64f, 0.86f, 0.36f, 0.86f), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.74f), 3),
+            )
+            "flask" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("glass", "root", pts(0.40f, 0.04f, 0.60f, 0.04f, 0.60f, 0.38f, 0.90f, 0.86f, 0.86f, 0.95f, 0.14f, 0.95f, 0.10f, 0.86f, 0.40f, 0.38f, 0.40f, 0.04f), ColorRole.CLOUD, AnimationDrawingPoint(0.5f, 0.3f), 0),
+                part("liquid", "root", pts(0.27f, 0.62f, 0.73f, 0.62f, 0.88f, 0.87f, 0.85f, 0.93f, 0.15f, 0.93f, 0.12f, 0.87f, 0.27f, 0.62f), color, AnimationDrawingPoint(0.5f, 0.8f), 1),
+                part("glass_shine", "root", pts(0.45f, 0.10f, 0.45f, 0.34f), null, null, 2, closed = false).copy(strokeRole = ColorRole.HIGHLIGHT),
+            )
+            "dna" -> {
+                val strand = { phase: Float -> (0..16).map { i -> val y = 0.03f + i * 0.0588f; AnimationDrawingPoint(0.5f + 0.38f * kotlin.math.sin(i * 0.785f + phase), y) } }
+                val a = strand(0f)
+                val b = strand(Math.PI.toFloat())
+                listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f), AnimationDrawingJointPlan("helix", "root", 0.5f, 0.5f)) to
+                    (listOf(part("strand_a", "helix", a, null, null, 2, closed = false).copy(strokeRole = color), part("strand_b", "helix", b, null, null, 2, closed = false).copy(strokeRole = ColorRole.RED)) +
+                        (1 until 16 step 2).map { i -> part("rung_$i", "helix", listOf(a[i], b[i]), null, null, 1, closed = false).copy(strokeRole = ColorRole.HIGHLIGHT, smooth = false) })
+            }
+            else -> null
+        }
+    }
+
     private fun capsule(left: Float, top: Float, right: Float, bottom: Float) = roundedRectanglePoints(left, top, right, bottom, 0.45f, 4)
 
     /** Story-driven clothing for the human rig; each item is its own editable contour. */
@@ -840,9 +907,9 @@ object SubjectConstructorRegistry {
                 AnimationDrawingPoint(0.50f, 0.815f), AnimationDrawingPoint(0.30f, 0.80f), AnimationDrawingPoint(0.375f, 0.57f),
             ), true, ColorRole.OUTLINE, role, AnimationDrawingPoint(0.50f, 0.70f), 0, true),
         )
-        // shortcut: the cape rides the torso joint; give it its own sway joint for secondary motion later.
+        // The cape hangs from its own joint at the shoulders and trails behind when the body moves (follow-through).
         fun cape() = if (!cape) emptyList() else listOf(
-            AnimationDrawingPartPlan("cape", "torso", listOf(
+            AnimationDrawingPartPlan("cape", "cape", listOf(
                 AnimationDrawingPoint(0.37f, 0.34f), AnimationDrawingPoint(0.63f, 0.34f), AnimationDrawingPoint(0.70f, 0.60f),
                 AnimationDrawingPoint(0.74f, 0.78f), AnimationDrawingPoint(0.50f, 0.74f), AnimationDrawingPoint(0.26f, 0.78f),
                 AnimationDrawingPoint(0.30f, 0.60f), AnimationDrawingPoint(0.37f, 0.34f),

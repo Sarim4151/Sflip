@@ -27,7 +27,7 @@ object DeterministicSceneCardFallback {
         RegexOption.IGNORE_CASE,
     )
     private val unsupportedNounPattern = Regex(
-        """\b(airplane|helicopter|explosion|fire|lightning|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
+        """\b(airplane|helicopter|explosion|lightning|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val durationSecPattern = Regex("""\b(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b""", RegexOption.IGNORE_CASE)
@@ -118,6 +118,9 @@ object DeterministicSceneCardFallback {
         EntityTemplate("planet", Regex("""\b(?:planet|planets|earth|mars|venus|jupiter|neptune|mercury|pluto|exoplanet|asteroid|asteroids|comet|meteor|meteorite)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "planet", "planet", 0.2f, 0.2f, ColorRole.WATER, nameFromWord = true),
         EntityTemplate("black_hole", Regex("""\b(?:black\s+hole|wormhole|singularity)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "black hole", "black_hole", 0.22f, 0.22f, ColorRole.OUTLINE, nameFromWord = true),
         EntityTemplate("bubble", Regex("""\b(?:bubble|bubbles|droplet|drop|raindrop)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "bubble", "bubble", 0.08f, 0.08f, ColorRole.HIGHLIGHT, nameFromWord = true),
+        EntityTemplate("fire", Regex("""\b(?:fire|fires|flame|flames|campfire|bonfire|torch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "fire", "fire", 0.12f, 0.16f, ColorRole.RED, nameFromWord = true),
+        EntityTemplate("flask", Regex("""\b(?:flask|flasks|beaker|beakers|test\s+tubes?|potion|potions|vial|vials|bottle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "flask", "flask", 0.09f, 0.14f, ColorRole.FOLIAGE, nameFromWord = true),
+        EntityTemplate("dna", Regex("""\b(?:dna|gene|genes|chromosome|chromosomes|double\s+helix)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "dna", "dna", 0.1f, 0.3f, ColorRole.WATER, nameFromWord = true),
         EntityTemplate("castle", Regex("""\b(?:castle|palace|tower|city|skyscraper|laboratory|lab|museum|temple|hospital)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "building", "house", 0.32f, 0.36f, ColorRole.STONE, isSupportProp = true, nameFromWord = true),
         EntityTemplate("dragon", Regex("""\b(?:dragon|dragons)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "dragon", "dragon", 0.3f, 0.26f, ColorRole.FOLIAGE, nameFromWord = true),
         EntityTemplate("big_cat", Regex("""\b(?:lion|lioness|tiger|leopard|cheetah|panther|jaguar|lynx)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "big cat", "cat", 0.24f, 0.2f, ColorRole.ACCENT, nameFromWord = true),
@@ -484,7 +487,7 @@ object DeterministicSceneCardFallback {
 
             // Active actor or watching bystander.
             val restY = restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
-            val isWatcher = Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still)\b""", RegexOption.IGNORE_CASE)
+            val isWatcher = Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(text)
 
             if (isWatcher) {

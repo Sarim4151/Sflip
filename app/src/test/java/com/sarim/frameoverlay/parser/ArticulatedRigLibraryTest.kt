@@ -337,8 +337,41 @@ class ArticulatedRigLibraryTest {
         val p = plan("A fox says \"Where is the river?\" to a girl.")
         val fox = p.subjects.first { it.name.equals("Fox", true) }
         assertTrue("fox talks", p.actions.any { it.subjectId == fox.id && it.actionName.contains("converse") })
-        val girl = p.subjects.first { s -> s.drawingBlueprint?.parts?.any { it.id == "mouth_gape" } == true }
+        val girl = p.subjects.first { s -> s.id != fox.id && s.drawingBlueprint?.parts?.any { it.id == "mouth_gape" } == true }
         assertTrue("girl listens, mouth still", rotationRange(p, girl.id, "jaw") < 1f)
+    }
+
+    @Test
+    fun animalsTalkWithAMovingMouth() {
+        val p = plan("A fox says \"Where is the river?\" to a girl.")
+        val fox = p.subjects.first { it.name.equals("Fox", true) }
+        assertTrue(fox.drawingBlueprint!!.parts.any { it.id == "mouth_gape" && it.jointId == "jaw" })
+        assertTrue("fox mouth flaps", rotationRange(p, fox.id, "jaw") > 10f)
+    }
+
+    @Test
+    fun capesTrailWhenTheHeroMovesAndHangStillWhenStanding() {
+        val run = plan("A superhero runs to the right.")
+        val hero = run.subjects.first { it.name == "Superhero" }
+        assertTrue("cape trails while running", rotationRange(run, hero.id, "cape") > 3f)
+        val stand = plan("A superhero stands in the city.")
+        val still = stand.subjects.first { it.name == "Superhero" }
+        assertTrue("still hero: cape does not move", rotationRange(stand, still.id, "cape") < 0.1f)
+    }
+
+    @Test
+    fun atomsSpinFireFlickersDnaTurnsAndFlasksAreGlass() {
+        fun transforms(script: String, name: String, joint: String): List<com.sarim.frameoverlay.model.AnimationTransform2D> {
+            val p = plan(script)
+            val s = p.subjects.first { it.name == name }
+            return p.actions.filter { it.subjectId == s.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms[joint] }
+        }
+        assertTrue("atom spins", transforms("An atom floats in the dark.", "Atom", "spin").map { it.rotationDegrees }.distinct().size > 10)
+        val fire = transforms("A fire burns near a tree.", "Fire", "flame")
+        assertTrue("fire flickers", fire.map { it.scaleY }.let { it.max() - it.min() > 0.1f })
+        assertTrue("dna turns", transforms("The DNA floats in a cell.", "Dna", "helix").map { it.scaleX }.let { it.max() - it.min() > 0.5f })
+        val flask = plan("A scientist walks to a flask.").subjects.first { it.name == "Flask" }.drawingBlueprint!!.parts.map { it.id }
+        assertTrue(flask.toString(), "glass" in flask && "liquid" in flask)
     }
 
     @Test

@@ -1724,7 +1724,7 @@ object AnimationSceneCardPlanAssembler {
                 val productionSubject = if (existing != null) {
                     existing
                 } else {
-                    val constructed = SubjectConstructorRegistry.constructorFor(subject.shape).construct(subject, stage)
+                    val constructed = SubjectConstructorRegistry.construct(subject, stage)
                     geometryMetaById[subject.id] = constructed.bottomLocalY to constructed.secondaryJointIds
                     SubjectConstructorRegistry.buildSubjectPlan(subject, subjectIndex, stage).also {
                         subjectsById[subject.id] = it

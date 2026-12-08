@@ -706,7 +706,7 @@ class ScriptToAnimationRegressionTest {
 
     @Test
     fun unsupportedScriptsAndInvalidCardsFailClearly() {
-        assertNull(DeterministicSceneCardFallback.tryBuildPlan("A giant dragon breathes fire over a castle.", 24, stage1080p, 2f))
+        assertNull(DeterministicSceneCardFallback.tryBuildPlan("A giant dragon flies over a waterfall.", 24, stage1080p, 2f))
         assertNull(DeterministicSceneCardFallback.tryBuildPlan("A blue box slides left to right as the camera pans right.", 24, stage1080p, 2f))
 
         val badColor = brokenBlueBoxModelOutput.replace("\"color\": \"RED\"", "\"color\": \"ULTRAVIOLET\"")

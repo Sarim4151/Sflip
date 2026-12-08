@@ -273,6 +273,11 @@ object MotionGeneratorRegistry {
     /** Eyes close for 3 frames about every 3 s (at 24 fps); characters start out of step by stage position. */
     const val BLINK_PERIOD = 74
     const val BLINK_SCALE = 0.12f
+    /** Cape degrees per stage-width moved in one frame (walk ≈ 0.005/frame → ≈ 7°), capped. */
+    const val CAPE_TRAIL = 1500f
+    const val CAPE_MAX = 16f
+    /** Atoms turn once every 2 s at 24 fps. */
+    const val SPIN_DEGREES_PER_FRAME = 7.5f
     fun isBlinkFrame(frame: Int, anchorX: Float): Boolean =
         frame >= 12 && (frame + (anchorX * 40f).toInt()) % BLINK_PERIOD in 0..2
 
@@ -288,8 +293,14 @@ object MotionGeneratorRegistry {
         // Deduplicate by frameIndex keeping the latest sample to satisfy unique key-pose frame constraint.
         val byFrame = LinkedHashMap<Int, SampledStagePose>(samples.size)
         samples.forEach { sample -> byFrame[sample.frameIndex] = sample }
+        var lastX: Float? = null
+        var capeAngle = 0f
         return byFrame.values.sortedBy { it.frameIndex }.map { sample ->
             val transforms = LinkedHashMap<String, AnimationTransform2D>()
+            // Follow-through: the cape eases toward trailing behind the travel direction, and settles back when the body stops.
+            val dx = lastX?.let { sample.x - it } ?: 0f
+            lastX = sample.x
+            capeAngle += ((dx * CAPE_TRAIL).coerceIn(-CAPE_MAX, CAPE_MAX) - capeAngle) * 0.3f
             transforms["root"] = AnimationTransform2D(
                 x = (sample.x - blueprint.anchorX) / blueprint.scaleX,
                 y = (sample.y - blueprint.anchorY) / blueprint.scaleY,
@@ -312,6 +323,19 @@ object MotionGeneratorRegistry {
                         )
                     }
                 }
+            }
+            if ("cape" in validJointIds && abs(capeAngle) > 0.05f) {
+                transforms["cape"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = capeAngle)
+            }
+            if ("flame" in validJointIds) { // fire flickers: two out-of-step waves so it never looks like a loop
+                val f = sample.frameIndex.toFloat()
+                transforms["flame"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = sin(f * 0.53f) * 3f, scaleX = 1f + sin(f * 1.3f) * 0.05f, scaleY = 1f + sin(f * 0.9f) * 0.09f + sin(f * 2.1f) * 0.04f)
+            }
+            if ("helix" in validJointIds) { // DNA turns: width swings like a twisting ribbon
+                transforms["helix"] = AnimationTransform2D(x = 0f, y = 0f, scaleX = 0.3f + 0.7f * abs(kotlin.math.cos(sample.frameIndex * 0.08f)))
+            }
+            if ("spin" in validJointIds) {
+                transforms["spin"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = (sample.frameIndex * SPIN_DEGREES_PER_FRAME) % 360f)
             }
             if ("eyes" in validJointIds && isBlinkFrame(sample.frameIndex, blueprint.anchorX)) {
                 transforms["eyes"] = AnimationTransform2D(x = 0f, y = 0f, scaleY = BLINK_SCALE)
