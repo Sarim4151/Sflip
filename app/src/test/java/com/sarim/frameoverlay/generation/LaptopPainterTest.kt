@@ -10,11 +10,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import android.graphics.Bitmap
+import com.donnclab.kinetiframe.core.document.Layer
+import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import org.junit.Assert.assertNull
 import java.net.InetSocketAddress
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LaptopPainterTest {
-    private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0)
+    private val png = java.io.ByteArrayOutputStream().also { out ->
+        Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366AA.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, out)
+    }.toByteArray()
     private var lastJob = ""
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { ex ->
@@ -53,5 +63,39 @@ class LaptopPainterTest {
         LaptopPainter.save(context, null)
         val phoneOnly = LocalOnDeviceGenerationProvider(context).generate(request).exceptionOrNull()!!.message!!
         assertTrue(phoneOnly, !phoneOnly.contains("Laptop"))
+    }
+
+    private fun project(vararg names: String) =
+        AnimationProject("t", frames = listOf(AnimationFrame()), layerNames = names.withIndex().associate { it.index + 1 to it.value })
+
+    @Test
+    fun storyBackdropComesFromThePainterAndIsReported() = runBlocking {
+        val oneScene = project("Sky • background", "Girl • character")
+        val none = StoryBackdropPainter.paint(context, "A girl walks in a forest.", oneScene)
+        assertNull(none.backdrop)
+        assertTrue(none.status, none.status.contains("No painter"))
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        val painted = StoryBackdropPainter.paint(context, "A girl walks in a forest.", oneScene)
+        assertEquals(64, painted.backdrop!!.width)
+        assertTrue(painted.status, painted.status.contains("laptop: fake GPU"))
+        assertTrue(lastJob, lastJob.contains("no people") && lastJob.contains("A girl walks in a forest."))
+        val twoScenes = StoryBackdropPainter.paint(context, "x", project("Sky • background", "Room • background"))
+        assertNull(twoScenes.backdrop)
+    }
+
+    @Test
+    fun backdropReplacesExactlyOneUnbrokenBackgroundLayerAndCropsWithoutStretching() {
+        fun layer(id: String, name: String, frames: Set<Int>) = Layer(name = name, id = id, populatedFrames = frames)
+        val ok = listOf(layer("main", "Paper", setOf(0, 1, 2)), layer("sflip-layer-1", "Sky • background", setOf(0, 1, 2)), layer("sflip-layer-2", "Girl • character", setOf(1)))
+        assertEquals("sflip-layer-1", KinetiFrameProjectImporter.backdropLayerId(ok, 3))
+        val two = ok + layer("sflip-layer-3", "Room • background", setOf(2))
+        assertTrue(runCatching { KinetiFrameProjectImporter.backdropLayerId(two, 3) }.isFailure)
+        assertTrue(runCatching { KinetiFrameProjectImporter.backdropLayerId(listOf(layer("sflip-layer-1", "Sky • background", setOf(0, 2))), 3) }.isFailure)
+        // A square painting covers a wide stage: centre kept, sides cropped, colour intact.
+        val square = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366AA.toInt()) }
+        val wide = KinetiFrameProjectImporter.coverCrop(square, 160, 90)
+        assertEquals(160, wide.width)
+        assertEquals(0xFF3366AA.toInt(), wide.getPixel(80, 45))
+        assertEquals(0xFF3366AA.toInt(), wide.getPixel(0, 0))
     }
 }

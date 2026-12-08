@@ -522,7 +522,7 @@ class LocalOnDeviceGenerationProvider(private val context: Context? = null) : Ar
             }
             runCatching {
                 val painted = withContext(Dispatchers.Default) { LocalPainterModel.paint(ctx, prompt, seed) }
-                val sized = Bitmap.createScaledBitmap(painted, request.widthPx, request.heightPx, true)
+                val sized = com.sarim.frameoverlay.parser.KinetiFrameProjectImporter.coverCrop(painted, request.widthPx, request.heightPx)
                 val png = ByteArrayOutputStream().use { out -> sized.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
                 result(request, png, "phone: $defaultModel", "Painted on this phone by a local Stable Diffusion 1.5 model.", started, warnings)
             }

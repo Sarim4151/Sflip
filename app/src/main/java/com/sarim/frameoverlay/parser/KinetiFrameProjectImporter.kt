@@ -88,6 +88,7 @@ object KinetiFrameProjectImporter {
         project: AnimationProject,
         audioImports: List<AudioTrackImport> = emptyList(),
         stage: StageDimensions = StageDimensions.LandscapeHd,
+        paintedBackdrop: Bitmap? = null,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
         val importStartedAt = SystemClock.elapsedRealtime()
@@ -98,6 +99,7 @@ object KinetiFrameProjectImporter {
         // Validate the entire project and prepare its layer stack before creating any native
         // project. Invalid explicit layer indices must never be silently omitted on import.
         val layers = buildImportLayerStack(project)
+        val backdropLayerId = paintedBackdrop?.let { backdropLayerId(layers, project.frames.size) }
 
         val app = context.applicationContext as? KinetiFrameApplication
             ?: error("The Animation Studio application container is unavailable.")
@@ -130,6 +132,7 @@ object KinetiFrameProjectImporter {
                 importedAudioTracks.maxOfOrNull { it.placement.startFrame + it.placement.durationFrames } ?: 0,
             )
             val useNativeExposureHolds = hasExplicitLayers && resolvedTotalFrames <= MAX_HOLD_EXPOSURE_FRAMES
+            require(paintedBackdrop == null || useNativeExposureHolds) { "Painted backdrop needs a layered project of at most $MAX_HOLD_EXPOSURE_FRAMES frames (audio included)." }
             val lastContentByLayer = HashMap<String, AnimationLayerRouting.LayerContent>()
             val lastBitmapByLayer = HashMap<String, Bitmap>()
             var renderedCelCount = 0
@@ -168,6 +171,19 @@ object KinetiFrameProjectImporter {
                     val totalSteps = (artLayers.sumOf { it.populatedFrames.size }).coerceAtLeast(1)
                     var completedSteps = 0
                     artLayers.forEach { layer ->
+                        if (layer.id == backdropLayerId && paintedBackdrop != null) {
+                            // The painted backdrop replaces the shape-drawn sky/ground cel; it stays an editable raster layer.
+                            val first = layer.populatedFrames.min()
+                            val last = layer.populatedFrames.max()
+                            frameCache.putFrame(layer.id, first, coverCrop(paintedBackdrop, width, height))
+                            renderedCelCount++
+                            if (last > first) {
+                                frameCache.holdDrawing(layerId = layer.id, first = first, last = last, totalFrames = totalFrameCount, sourceFrame = first)
+                                heldExposureFrames += last - first
+                            }
+                            completedSteps += layer.populatedFrames.size
+                            return@forEach
+                        }
                         val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
                             ?: error("Invalid imported Sflip layer identity: ${layer.id}")
                         val contentByFrame = HashMap<Int, AnimationLayerRouting.LayerContent>(totalFrameCount)
@@ -881,6 +897,31 @@ object KinetiFrameProjectImporter {
                 (ch(cg, (d shr 8) and 0xFF) shl 8) or ch(cb, d and 0xFF)
         }
         bitmap.setPixels(buf, 0, boxW, minX, minY, boxW, boxH)
+    }
+
+    /** The single contiguous background layer a painted backdrop replaces; fails loudly otherwise. */
+    internal fun backdropLayerId(layers: List<Layer>, frameCount: Int): String {
+        require(frameCount <= MAX_HOLD_EXPOSURE_FRAMES) { "Painted backdrops need a project of at most $MAX_HOLD_EXPOSURE_FRAMES frames." }
+        val backgrounds = layers.filter { it.name.endsWith("• background") }
+        require(backgrounds.size == 1) { "Painted backdrop needs exactly one background layer; this project has ${backgrounds.size}." }
+        val frames = backgrounds.single().populatedFrames
+        require(frames.max() - frames.min() + 1 == frames.size) { "Painted backdrop layer must cover one unbroken frame range." }
+        return backgrounds.single().id
+    }
+
+    /** Scales [src] to cover width×height and crops the overflow (no stretching). */
+    internal fun coverCrop(src: Bitmap, width: Int, height: Int): Bitmap {
+        val scale = maxOf(width / src.width.toFloat(), height / src.height.toFloat())
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(
+            src,
+            android.graphics.Matrix().apply {
+                setScale(scale, scale)
+                postTranslate((width - src.width * scale) / 2f, (height - src.height * scale) / 2f)
+            },
+            Paint(Paint.FILTER_BITMAP_FLAG),
+        )
+        return out
     }
 
     internal fun polygonPath(points: List<PointF>, width: Int, height: Int): Path? {

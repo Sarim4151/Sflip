@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.donnclab.kinetiframe.core.document.StageDimensions
+import com.sarim.frameoverlay.generation.StoryBackdropPainter
 import com.sarim.frameoverlay.model.AiModelProvider
 import com.sarim.frameoverlay.SflipDiagnostics
 import com.sarim.frameoverlay.model.AnimationCelPlan
@@ -1073,6 +1074,11 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         return@launch
                                     }
 
+                                    diagnosticStage = "painting_background"
+                                    activePipelineStepLabel = "Painting background..."
+                                    val painted = StoryBackdropPainter.paint(context, sourceScript, generated)
+                                    SflipDiagnostics.log("pipeline", "background_painting", mapOf("painted" to (painted.backdrop != null), "status" to painted.status))
+                                    Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
                                     diagnosticStage = "native_studio_import"
                                     activePipelineStepLabel = "Importing 0/${generated.frames.size} frames..."
                                     localScriptBrainStatus = "Importing frames into the native animation studio..."
@@ -1083,6 +1089,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         project = generated,
                                         audioImports = audioToImport,
                                         stage = targetStage,
+                                        paintedBackdrop = painted.backdrop,
                                     ) { completed, total ->
                                         if (completed % 5 == 0 || completed == total) {
                                             scope.launch {
@@ -1276,11 +1283,15 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                 val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
                                                 localTaskJob = scope.launch {
                                                     try {
+                                                        activePipelineStepLabel = "Painting background..."
+                                                        val painted = StoryBackdropPainter.paint(context, scriptText, projToImport)
+                                                        Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
                                                         val importedId = KinetiFrameProjectImporter.importProject(
                                                             context = context,
                                                             project = projToImport,
                                                             audioImports = audioToImport,
                                                             stage = targetStage,
+                                                            paintedBackdrop = painted.backdrop,
                                                         ) { completed, total ->
                                                             if (completed % 5 == 0 || completed == total) {
                                                                 scope.launch {
