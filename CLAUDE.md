@@ -8,7 +8,8 @@ Read this file and `docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md` before editi
 - **Model inventory (§4) is an audit task, not an instruction to download models.** Inspect what exists; never download or add model files.
 - Native Sflip only. No FlipaClip of any kind.
 - Never modify `gradle/sflip-audio-policy.gradle.kts` or `scripts/apply_sflip_audio_policy.py`. Keep background-music and SFX imports. No narration, TTS, voice-over, RECORD_AUDIO or audio editing.
-- No cloud image-generation for production artwork; the native engine draws it.
+- No cloud image-generation for production artwork.
+- **Owner decision (2026-12-08): painted art comes from a local on-device painting model.** Shapes and lines alone cannot reach the reference boards. The model paints backgrounds and character sheets once per story (offline, no cloud); the native engine cuts them into layers and cels and animates them (no slideshow, no per-frame video). The model file is installed on the phone by the owner, never committed to git. This overrides "never add model files" for this one model and "native engine draws all artwork". If the model is missing or fails, report it (zero silent fallback).
 - Zero silent fallback: if a selected local model fails, report it; never substitute the deterministic parser without explicit user approval.
 - Label every verification claim VERIFIED / UNVERIFIED / DISCREPANT / NOT ASSESSABLE. CI and Robolectric tests are not phone validation.
 - Small reviewable commits. Run `./gradlew verify` after each source commit, push, wait for GitHub Actions, report exact test counts.
