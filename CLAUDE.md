@@ -29,14 +29,19 @@ Done:
 - Milestone 1, painted look: every raster fill painted as gouache (`GouachePaint`, wired in `KinetiFrameProjectImporter.scanlineFillPolygon`); texture anchored per shape, so held cels stay identical. Backdrops gain depth (`AnimationSceneCardPlanAssembler.environmentDepthParts`): outdoor far hills, hedge, clouds, grass; indoor wall panel, window, picture, floorboards. New roles `DISTANT_HILL`, `CLOUD` (`d823a5d`). CI 1314/0.
 - Milestone 1, faces: human eyes, pupils, brows, blush, back hair (long for girl/woman words) (`fe3ecc5`). Local verify 1315/0; CI pending at time of writing.
 - Pixel tests use `isPaintedShade` (same hue, brightness 0.7–1.3) instead of exact RGB.
+- Bodies and clothes from story words: capsule limbs, organic torso, cape, beard, wizard hat, skirt; colour words bind only to their own noun (`3c201f1`). CI 1316/0.
+- Hand-inked outline: anti-aliased, tapered, width swell (`ce461fc`); line colour is a deep shade of the shape's own fill (`a199c49`). CI 1317/0.
+- Painting model (owner decision): MediaPipe Image Generator + SD 1.5 converted on PC (`tools/convert_painter_model.py`), .zip importer, self-test (`df01f39`). Optional laptop painter over Wi-Fi with pairing code (`tools/sflip_painter_server.py`), phone-only kept (`ee33ef1`). CI 1322/0. Google marked the MediaPipe image generator unsupported (Feb 2026).
+- Start paints one story backdrop (laptop or phone painter) and puts it on the editable background layer; no painter = shapes, with a status message; painter failure stops Start and reports it (`StoryBackdropPainter`).
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 
 Not verified / open gaps toward milestone 1 and the boards:
 - Phone: import time with painted fills, Start → canvas → playback on CMF Phone 1 are UNVERIFIED (no device evidence).
-- Characters still simple block bodies; no clothing variety, capes, accessories, expressions beyond a smile, or non-human face design.
+- Painted characters not done: the painter paints backdrops only; characters are still native shapes. One painting per scene (multi-scene) not done.
+- Painting on the CMF Phone 1 and on the laptop RTX 3050 Ti: UNVERIFIED (needs the owner's model file and hardware).
 - Backdrop props limited (tree, house, rock); no flowers, mountains, rivers, interiors beyond one template; no lighting/time-of-day.
-- Brush streaks horizontal only; outlines are uniform ink lines (not painted).
+- Brush streaks horizontal only.
 - Falling leaves, sit/reach actions, Task 3 (two-pass cast planning), Task 4 (camera/parallax), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base, model inventory audit: not started.
 
 Local build notes (session-only, never commit): Maven Central 429s were worked around with an `--init-script` mirroring Central to Google's mirror; each build patches the KinetiFrame submodule (clean with `git -C KinetiFrame checkout -- . && git -C KinetiFrame clean -fdq`) and leaves `app/build`.
