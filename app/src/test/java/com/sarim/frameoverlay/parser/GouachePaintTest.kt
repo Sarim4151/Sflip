@@ -60,4 +60,13 @@ class GouachePaintTest {
         val indoor = backgroundParts("A boy walks into a room, sees a cat, and picks it up.")
         assertTrue(indoor.toString(), "window_glass" in indoor && "wall_panel" in indoor && "far_hills" !in indoor)
     }
+    @Test
+    fun inkLineIsAntiAliasedAndTapersAtOpenEnds() {
+        val line = NormalizedStroke((0..20).map { PointF(0.1f + it * 0.04f, 0.5f) })
+        val bmp = KinetiFrameProjectImporter.renderFrame(AnimationFrame(foregroundStrokes = listOf(line)), 1000, 200)
+        fun thickness(x: Int) = (0 until 200).count { y -> Color.red(bmp.getPixel(x, y)) < 128 }
+        val column = (0 until 200).map { bmp.getPixel(500, it) }
+        assertTrue("soft edge pixels between ink and paper", column.any { Color.red(it) in 40..230 })
+        assertTrue("middle thicker than the tapered end (${thickness(500)} vs ${thickness(104)})", thickness(500) > thickness(104))
+    }
 }

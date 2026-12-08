@@ -793,97 +793,83 @@ object KinetiFrameProjectImporter {
     }
 
     /**
-     * Bounded chunked pixel-buffer stroke rasterizer matching exact circular dab semantics while
-     * eliminating millions of per-pixel JNI bitmap.setPixel calls on 1080p mobile frames.
+     * Hand-inked line: anti-aliased, wider than a pen dab, with slow width swells along the contour
+     * (deterministic per contour, so held cels stay pixel-identical) and tapered ends on open strokes.
+     * Coverage is accumulated per stroke (max, not sum) and composited once, so overlapping
+     * segments do not darken the soft edge.
      */
     private fun drawSingleStroke(bitmap: Bitmap, width: Int, height: Int, stroke: NormalizedStroke) {
         if (stroke.points.size < 2) return
-        val radius = (width * 0.0025f).coerceAtLeast(2.5f) / 2f
-        val radiusSq = radius * radius
-        val r = ceil(radius).toInt()
-        val color = colorFor(stroke.colorRole)
-        val maxBufPixels = 65_536
-        val points = stroke.points.map {
+        val pts = stroke.points.map {
             PointF(it.x.coerceIn(0f, 1f) * (width - 1), it.y.coerceIn(0f, 1f) * (height - 1))
         }
-        for (segment in 0 until points.lastIndex) {
-            val a = points[segment]
-            val b = points[segment + 1]
+        val closed = pts.size > 3 && kotlin.math.hypot(pts.first().x - pts.last().x, pts.first().y - pts.last().y) < 1.5f
+        val cum = FloatArray(pts.size)
+        for (i in 1 until pts.size) cum[i] = cum[i - 1] + kotlin.math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        val total = cum.last().coerceAtLeast(1f)
+        // Small features (eyes, brows) get a finer line so faces stay readable.
+        val base = (width * 0.0021f * (total / (width * 0.12f)).coerceIn(0.4f, 1f)).coerceAtLeast(1.2f)
+        val phase = ((stroke.contourId?.hashCode() ?: 0) and 0xFFFF) / 65535f * 6.2832f
+        val taperLen = (total * 0.3f).coerceAtMost(base * 10f)
+        fun radiusAt(s: Float): Float {
+            var f = 1f + 0.22f * kotlin.math.sin(s / (base * 28f) + phase)
+            if (!closed) f *= (kotlin.math.min(s, total - s) / taperLen).coerceIn(0.25f, 1f)
+            return base * f
+        }
+        val pad = ceil(base * 1.3f + 1f).toInt()
+        val minX = (pts.minOf { it.x }.toInt() - pad).coerceIn(0, width - 1)
+        val maxX = (pts.maxOf { it.x }.toInt() + pad).coerceIn(0, width - 1)
+        val minY = (pts.minOf { it.y }.toInt() - pad).coerceIn(0, height - 1)
+        val maxY = (pts.maxOf { it.y }.toInt() + pad).coerceIn(0, height - 1)
+        val boxW = maxX - minX + 1
+        val boxH = maxY - minY + 1
+        // shortcut: one coverage byte per pixel of the stroke's bounding box (≤ 2 MB at 1080p); tile it if frames grow past 4K.
+        val cover = ByteArray(boxW * boxH)
+        for (i in 0 until pts.lastIndex) {
+            val a = pts[i]
+            val b = pts[i + 1]
+            val ra = radiusAt(cum[i])
+            val rb = radiusAt(cum[i + 1])
             val dx = b.x - a.x
             val dy = b.y - a.y
-            val steps = ceil(kotlin.math.max(kotlin.math.abs(dx), kotlin.math.abs(dy)) * 2f).toInt().coerceAtLeast(1)
-            val minX = (kotlin.math.min(a.x, b.x).toInt() - r).coerceIn(0, width - 1)
-            val maxX = (kotlin.math.max(a.x, b.x).toInt() + r).coerceIn(0, width - 1)
-            val minY = (kotlin.math.min(a.y, b.y).toInt() - r).coerceIn(0, height - 1)
-            val maxY = (kotlin.math.max(a.y, b.y).toInt() + r).coerceIn(0, height - 1)
-            val boxW = maxX - minX + 1
-            val boxH = maxY - minY + 1
-            if (boxW.toLong() * boxH.toLong() <= maxBufPixels.toLong()) {
-                val buf = IntArray(boxW * boxH)
-                bitmap.getPixels(buf, 0, boxW, minX, minY, boxW, boxH)
-                for (step in 0..steps) {
-                    val t = step.toFloat() / steps
-                    val px = a.x + dx * t
-                    val py = a.y + dy * t
-                    val cx = px.toInt()
-                    val cy = py.toInt()
-                    val y0 = (cy - r).coerceAtLeast(minY)
-                    val y1 = (cy + r).coerceAtMost(maxY)
-                    val x0 = (cx - r).coerceAtLeast(minX)
-                    val x1 = (cx + r).coerceAtMost(maxX)
-                    for (y in y0..y1) {
-                        val oy = y - py
-                        val oySq = oy * oy
-                        val rowOffset = (y - minY) * boxW
-                        for (x in x0..x1) {
-                            val ox = x - px
-                            if (ox * ox + oySq <= radiusSq) buf[rowOffset + (x - minX)] = color
-                        }
-                    }
-                }
-                bitmap.setPixels(buf, 0, boxW, minX, minY, boxW, boxH)
-            } else {
-                // Subdivide long diagonal segments into small bounded chunks to keep peak RAM tiny.
-                val chunks = 8
-                for (c in 0 until chunks) {
-                    val s0 = c * steps / chunks
-                    val s1 = if (c == chunks - 1) steps else ((c + 1) * steps / chunks)
-                    val p0x = a.x + dx * (s0.toFloat() / steps)
-                    val p0y = a.y + dy * (s0.toFloat() / steps)
-                    val p1x = a.x + dx * (s1.toFloat() / steps)
-                    val p1y = a.y + dy * (s1.toFloat() / steps)
-                    val cMinX = (kotlin.math.min(p0x, p1x).toInt() - r).coerceIn(0, width - 1)
-                    val cMaxX = (kotlin.math.max(p0x, p1x).toInt() + r).coerceIn(0, width - 1)
-                    val cMinY = (kotlin.math.min(p0y, p1y).toInt() - r).coerceIn(0, height - 1)
-                    val cMaxY = (kotlin.math.max(p0y, p1y).toInt() + r).coerceIn(0, height - 1)
-                    val cW = cMaxX - cMinX + 1
-                    val cH = cMaxY - cMinY + 1
-                    val buf = IntArray(cW * cH)
-                    bitmap.getPixels(buf, 0, cW, cMinX, cMinY, cW, cH)
-                    for (step in s0..s1) {
-                        val t = step.toFloat() / steps
-                        val px = a.x + dx * t
-                        val py = a.y + dy * t
-                        val cx = px.toInt()
-                        val cy = py.toInt()
-                        val y0 = (cy - r).coerceAtLeast(cMinY)
-                        val y1 = (cy + r).coerceAtMost(cMaxY)
-                        val x0 = (cx - r).coerceAtLeast(cMinX)
-                        val x1 = (cx + r).coerceAtMost(cMaxX)
-                        for (y in y0..y1) {
-                            val oy = y - py
-                            val oySq = oy * oy
-                            val rowOffset = (y - cMinY) * cW
-                            for (x in x0..x1) {
-                                val ox = x - px
-                                if (ox * ox + oySq <= radiusSq) buf[rowOffset + (x - cMinX)] = color
-                            }
-                        }
-                    }
-                    bitmap.setPixels(buf, 0, cW, cMinX, cMinY, cW, cH)
+            val lenSq = (dx * dx + dy * dy).coerceAtLeast(1e-6f)
+            val reach = ceil(kotlin.math.max(ra, rb) + 1f).toInt()
+            val x0 = (kotlin.math.min(a.x, b.x).toInt() - reach).coerceAtLeast(minX)
+            val x1 = (kotlin.math.max(a.x, b.x).toInt() + reach).coerceAtMost(maxX)
+            val y0 = (kotlin.math.min(a.y, b.y).toInt() - reach).coerceAtLeast(minY)
+            val y1 = (kotlin.math.max(a.y, b.y).toInt() + reach).coerceAtMost(maxY)
+            for (y in y0..y1) {
+                val row = (y - minY) * boxW - minX
+                for (x in x0..x1) {
+                    val t = (((x - a.x) * dx + (y - a.y) * dy) / lenSq).coerceIn(0f, 1f)
+                    val ex = x - (a.x + dx * t)
+                    val ey = y - (a.y + dy * t)
+                    val c = ((ra + (rb - ra) * t) + 0.5f - kotlin.math.sqrt(ex * ex + ey * ey)).coerceIn(0f, 1f)
+                    val v = (c * 255f).toInt()
+                    if (v > (cover[row + x].toInt() and 0xFF)) cover[row + x] = v.toByte()
                 }
             }
         }
+        val color = colorFor(stroke.colorRole)
+        val cr = (color shr 16) and 0xFF
+        val cg = (color shr 8) and 0xFF
+        val cb = color and 0xFF
+        val buf = IntArray(boxW * boxH)
+        bitmap.getPixels(buf, 0, boxW, minX, minY, boxW, boxH)
+        for (i in buf.indices) {
+            val v = cover[i].toInt() and 0xFF
+            if (v == 0) continue
+            if (v == 255) { buf[i] = color; continue }
+            val sa = v / 255f
+            val d = buf[i]
+            val da = ((d ushr 24) and 0xFF) / 255f
+            val oa = sa + da * (1f - sa)
+            val k = da * (1f - sa)
+            fun ch(s: Int, dc: Int) = ((s * sa + dc * k) / oa).toInt().coerceIn(0, 255)
+            buf[i] = ((oa * 255f).toInt() shl 24) or (ch(cr, (d shr 16) and 0xFF) shl 16) or
+                (ch(cg, (d shr 8) and 0xFF) shl 8) or ch(cb, d and 0xFF)
+        }
+        bitmap.setPixels(buf, 0, boxW, minX, minY, boxW, boxH)
     }
 
     internal fun polygonPath(points: List<PointF>, width: Int, height: Int): Path? {
