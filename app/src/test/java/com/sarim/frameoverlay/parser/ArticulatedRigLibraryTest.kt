@@ -280,4 +280,25 @@ class ArticulatedRigLibraryTest {
         assertTrue("front_lower" in parts("A monster walks to the right.", "Monster"))
         assertTrue("A spaceship flies up.", plan("A rocket and a spaceship fly up.").subjects.any { it.name == "Spaceship" })
     }
+
+    @Test
+    fun lessonsAreVersionedPromotedOnlyByVerifiedStoriesAndCanBeRolledBack() {
+        WordLessons.reset()
+        try {
+            WordLessons.approve("helicopter", "rocket")
+            val v1 = WordLessons.version
+            assertEquals(WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["helicopter"]!!.status)
+            WordLessons.recordVerifiedStory("A cat walks to a tree.")
+            assertEquals("a story without the word promotes nothing", WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["helicopter"]!!.status)
+            WordLessons.recordVerifiedStory("A helicopter flies up.")
+            assertEquals(WordLessons.Status.VERIFIED, WordLessons.lessons["helicopter"]!!.status)
+            WordLessons.approve("airplane", "rocket")
+            WordLessons.rollback(v1)
+            assertTrue("later lesson undone", "airplane" !in WordLessons.lessons)
+            assertEquals("earlier lesson kept, back to its state at v1", WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["helicopter"]!!.status)
+            assertTrue("rollback is itself recorded", WordLessons.history.last().action == "rollback")
+        } finally {
+            WordLessons.reset()
+        }
+    }
 }

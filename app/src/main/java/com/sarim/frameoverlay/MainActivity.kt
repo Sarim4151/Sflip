@@ -738,6 +738,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                             }
                         }
                         StyleChooser()
+                        TeachSflipCard()
                         PainterModelCard()
 
                         OutlinedTextField(
@@ -1045,6 +1046,11 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                             "rasterVerifyMs" to rasterVerifyElapsedMs,
                                         ),
                                     )
+                                    if (rasterVerification.passed && verification.passed) {
+                                        // System 1: only stories that passed both checks may promote lessons to VERIFIED.
+                                        com.sarim.frameoverlay.parser.WordLessons.recordVerifiedStory(sourceScript)
+                                        com.sarim.frameoverlay.parser.WordLessons.save(context)
+                                    }
                                     if (!rasterVerification.passed) {
                                         diagnosticStage = "pre_import_raster_qa"
                                         val rasterSummary = rasterVerification.failures.joinToString("; ")

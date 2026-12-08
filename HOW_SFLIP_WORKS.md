@@ -133,15 +133,28 @@ Painting on the CMF Phone 1 and on the laptop GPU: **UNVERIFIED** (no device run
 
 ---
 
-## 6. Learning from mistakes
+## 6. Learning from mistakes (System 1, first slice)
 
-`parser/WordLessons.kt`, saved in the app's private `sflip_word_lessons.json`.
-- A refused word is noted as a **miss**. A miss never changes any drawing.
-- `WordLessons.approve(word, like)` teaches: "draw `word` with the body of `like`" (e.g. helicopter -> rocket).
-  The word is then drawn and named by the story's word.
-- Not built yet: an approve screen in the app, learning from verified good results.
+`parser/WordLessons.kt`, saved atomically in the app's private `sflip_word_lessons.json`.
+On the start screen: **"Teach Sflip new words"** card.
+- A refused word is noted as a **miss** and listed on the card. A miss never changes any drawing.
+- Teach: type the word and what it looks like ("helicopter" -> "rocket"), press **Teach**. The lesson is
+  **experimental**; the word is now drawn with that body and named by the story's word.
+- A lesson becomes **verified** only when a story that uses it passes both quality checks (geometry + pixels)
+  on Start. Failed stories never promote anything.
+- Every change is a numbered **version** with its source. **Undo last** rolls back; `rollback(v)` returns to any
+  version (the rollback itself is logged).
+- Not built yet: learning poses, timing or construction rules; shared knowledge base beyond words.
 
----
+Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing imported yet).
+
+## 6b. Local AI models on the phone
+
+- Script model: Qwen3.5-0.8B `.litertlm` (mixed 4/8-bit ~487 MB or INT8 ~965 MB), runtime LiteRT-LM 0.20.1
+  (`app/build.gradle.kts`). File checks, load stages and failure types: `parser/LocalScriptBrain.kt`.
+  It is text-only: it cannot look at images. One model slot; no automatic choice between several models yet.
+- Painting model: SD 1.5 converted for MediaPipe (`generation/LocalPainterModel.kt`), or the laptop painter.
+- Real inference on the CMF Phone 1: **UNVERIFIED**.
 
 ## 7. How to build, test and ship a change (for agents)
 

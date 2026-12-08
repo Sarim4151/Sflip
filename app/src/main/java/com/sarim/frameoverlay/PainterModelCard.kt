@@ -157,3 +157,38 @@ fun StyleChooser() {
         }
     }
 }
+
+/** System 1: shows words Sflip could not draw and lets the owner teach "draw X like Y". Lessons are versioned. */
+@Composable
+fun TeachSflipCard() {
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    remember { com.sarim.frameoverlay.parser.WordLessons.load(context); 0 }
+    val lessons = com.sarim.frameoverlay.parser.WordLessons
+    var word by remember { mutableStateOf("") }
+    var like by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    // Lessons live outside Compose state; bumping tick redraws the card after a change.
+    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { androidx.compose.runtime.key(tick) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Teach Sflip new words (v${lessons.version})", style = MaterialTheme.typography.titleSmall)
+            val misses = lessons.misses.entries.sortedByDescending { it.value }.take(8)
+            Text(if (misses.isEmpty()) "No unknown words yet." else "Could not draw: " + misses.joinToString { "${it.key} (${it.value}x)" })
+            OutlinedTextField(value = word, onValueChange = { word = it }, label = { Text("New word, e.g. helicopter") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = like, onValueChange = { like = it }, label = { Text("Draw it like, e.g. rocket") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    message = runCatching { lessons.approve(word, like); lessons.save(context); "Learned: $word looks like $like (experimental until a story with it passes the checks)." }
+                        .getOrElse { "Not saved: ${it.message}" }
+                    word = ""; like = ""; tick++
+                }) { Text("Teach") }
+                OutlinedButton(enabled = lessons.version > 0, onClick = {
+                    lessons.rollback(lessons.history.lastOrNull { it.action != "rollback" }?.version?.minus(1) ?: 0)
+                    lessons.save(context); message = "Undid the last lesson."; tick++
+                }) { Text("Undo last") }
+            }
+            lessons.lessons.values.forEach { Text("${it.word} -> ${it.like}: ${it.status.name.lowercase()}") }
+            if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall)
+        }
+    } }
+}
