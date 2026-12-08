@@ -1093,7 +1093,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     activePipelineStepLabel = "Painting background..."
                                     val painted = keepScreenOnWhile(context) { StoryBackdropPainter.paint(context, sourceScript, generated) }
                                     val paintingNote = painted.status + if (framePainter != null) " Now painting every frame on the laptop." else if (com.sarim.frameoverlay.generation.LaptopPainter.load(context) != null) " Story too long for frame-by-frame painting (max 1000 frames)." else " Frame-by-frame painting needs the laptop painter."
-                                    SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrop" to (painted.backdrop != null), "status" to paintingNote))
+                                    SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrops" to painted.backdrops.size, "status" to paintingNote))
                                     Toast.makeText(context, paintingNote, Toast.LENGTH_LONG).show()
                                     diagnosticStage = "native_studio_import"
                                     activePipelineStepLabel = "Importing 0/${generated.frames.size} frames..."
@@ -1105,7 +1105,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         project = generated,
                                         audioImports = audioToImport,
                                         stage = targetStage,
-                                        paintedBackdrop = painted.backdrop,
+                                        paintedBackdrops = painted.backdrops,
                                         paintFrame = framePainter,
                                         style = com.sarim.frameoverlay.generation.SflipStyle.load(context),
                                     ) { completed, total ->
@@ -1310,7 +1310,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                             project = projToImport,
                                                             audioImports = audioToImport,
                                                             stage = targetStage,
-                                                            paintedBackdrop = painted.backdrop,
+                                                            paintedBackdrops = painted.backdrops,
                                                             paintFrame = framePainter,
                                                             style = com.sarim.frameoverlay.generation.SflipStyle.load(context),
                                                         ) { completed, total ->

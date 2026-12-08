@@ -5,17 +5,31 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import com.sarim.frameoverlay.parser.MultiSceneStoryPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Paints one story backdrop with the local painter (laptop or phone) before studio import. */
+/** Paints one backdrop per scene with the local painter (laptop or phone) before studio import. */
 object StoryBackdropPainter {
-    class Outcome(val backdrop: Bitmap?, val status: String)
+    /** [backdrops]: painted picture per background layer index (one per scene). */
+    class Outcome(val backdrops: Map<Int, Bitmap>, val status: String) {
+        val backdrop: Bitmap? get() = backdrops.values.firstOrNull()
+    }
 
-    // The laptop's reading of the last story, shared by the backdrop and the frame prompts.
-    private var briefCache: Pair<String, LaptopPainter.Brief>? = null
+    // The laptop's reading of each scene text, shared by the backdrop and the frame prompts.
+    private val briefCache = java.util.concurrent.ConcurrentHashMap<String, LaptopPainter.Brief>()
 
-    private fun briefFor(script: String) = briefCache?.takeIf { it.first == script.trim() }?.second
+    private fun briefFor(script: String) = briefCache[script.trim()]
+
+    /**
+     * Each scene's background layer, its frames and its own text. Scene texts come from the same split
+     * the multi-scene planner uses; if the counts differ, every scene is read from the whole story.
+     */
+    internal fun scenes(script: String, project: AnimationProject): List<Triple<Int, IntRange, String>> {
+        val ranges = KinetiFrameProjectImporter.backgroundRanges(project)
+        val texts = if (ranges.size > 1) MultiSceneStoryPlanner.splitScenes(script) else emptyList()
+        return ranges.mapIndexed { i, (index, frames) -> Triple(index, frames, if (texts.size == ranges.size) texts[i] else script) }
+    }
 
     /** Asks the laptop to read the story. Returns the brief, or the reason it was not used (never silent). */
     private suspend fun readStory(context: Context, script: String): Pair<LaptopPainter.Brief?, String?> {
@@ -23,7 +37,7 @@ object StoryBackdropPainter {
         val laptop = LaptopPainter.load(context) ?: return null to null
         return try {
             val brief = withContext(Dispatchers.IO) { LaptopPainter.describe(laptop, script) }
-            briefCache = script.trim() to brief
+            briefCache[script.trim()] = brief
             brief to null
         } catch (e: Exception) {
             null to "Laptop did not read the story (${e.message}); painting from the raw story words."
@@ -31,21 +45,34 @@ object StoryBackdropPainter {
     }
 
     /**
-     * Returns no backdrop, with the reason, when no painter is set up or the project has several
-     * background layers. Throws when a set-up painter fails: never a silent switch to shapes.
+     * Paints one backdrop per scene. Returns none, with the reason, when no painter is set up.
+     * Throws when a set-up painter fails: never a silent switch to shapes.
      */
     suspend fun paint(context: Context, script: String, project: AnimationProject): Outcome {
         val provider = LocalOnDeviceGenerationProvider(context)
-        if (!provider.isConfigured()) return Outcome(null, "No painter set up: background drawn with shapes.")
-        val backgrounds = project.layerNames.values.count { it.endsWith("• background") }
-        if (backgrounds != 1) {
-            return Outcome(null, "Painted background skipped: $backgrounds background layers (one painting per scene is not built yet).")
-        }
+        if (!provider.isConfigured()) return Outcome(emptyMap(), "No painter set up: background drawn with shapes.")
+        val scenes = scenes(script, project)
+        if (scenes.isEmpty()) return Outcome(emptyMap(), "Painted background skipped: the project has no background layer.")
         if (project.frames.size > KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES) {
             // The importer can only hold one painted cel up to this length; painting first would waste minutes and then fail.
-            return Outcome(null, "Painted background skipped: ${project.frames.size} frames is over ${KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES}.")
+            return Outcome(emptyMap(), "Painted background skipped: ${project.frames.size} frames is over ${KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES}.")
         }
         val cast = castNames(project)
+        val painted = LinkedHashMap<Int, Bitmap>()
+        val notes = ArrayList<String>()
+        try {
+            scenes.forEachIndexed { i, (index, _, text) ->
+                val (bitmap, note) = paintScene(context, provider, text, cast)
+                painted[index] = bitmap
+                notes += if (scenes.size > 1) "Scene ${i + 1}: $note" else note
+            }
+        } finally {
+            LocalPainterModel.unload() // free ~2 GB before the import renders cels
+        }
+        return Outcome(painted, notes.joinToString(" "))
+    }
+
+    private suspend fun paintScene(context: Context, provider: LocalOnDeviceGenerationProvider, script: String, cast: List<String>): Pair<Bitmap, String> {
         val (brief, briefWarning) = readStory(context, script)
         val setting = brief?.scene?.take(200) ?: withoutCast(script, cast).take(300)
         val request = ArtworkGenerationRequest(
@@ -61,34 +88,36 @@ object StoryBackdropPainter {
             ArtworkGenerationRouter(context, listOf(provider)).generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrThrow()
         } catch (e: Throwable) {
             throw IllegalStateException("Background painting failed: ${e.message} Fix: turn the laptop painter on, or tap \"Use phone only\" and install the painting model.", e)
-        } finally {
-            LocalPainterModel.unload() // free ~2 GB before the import renders cels
         }
         val bitmap = BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size)
             ?: error("Background painting returned an unreadable image.")
         val note = (listOf("Background painted by ${result.modelId}${if (result.cached) " (cached)" else ""} in ${result.elapsedMs / 1000}s.") + result.warnings + listOfNotNull(briefWarning, brief?.let { "Story read by ${it.reader}." })).joinToString(" ")
-        return Outcome(bitmap, note)
+        return bitmap to note
     }
 
     /**
      * Frame-by-frame painting: returns a function that repaints one frame's pose sketch, or null when
      * no laptop painter is paired (the phone runtime cannot repaint sketches). Every frame uses the
-     * same seed and prompt so the painted look stays steady from frame to frame.
+     * story's seed and its scene's prompt, so the painted look and each character stay steady.
+     * Painted frames are cached on disk by sketch, prompt, seed and style: an interrupted Start
+     * re-run asks the laptop only for the frames it has not painted yet.
      */
-    fun framePainter(context: Context, script: String, project: AnimationProject): (suspend (Bitmap) -> Bitmap)? {
+    fun framePainter(context: Context, script: String, project: AnimationProject): (suspend (Bitmap, Int) -> Bitmap)? {
         if (LaptopPainter.load(context) == null) return null
         if (project.frames.size > KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES) return null // too long to import as painted frames
         val router = ArtworkGenerationRouter(context, listOf(LocalOnDeviceGenerationProvider(context)))
         val seed = script.trim().hashCode().toLong()
         val cast = castNames(project).joinToString(", ")
-        return { guide ->
+        val scenes = scenes(script, project)
+        return { guide, frameIndex ->
+            val text = scenes.firstOrNull { frameIndex in it.second }?.third ?: script
             val sketch = java.io.ByteArrayOutputStream().use { out -> guide.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
             val request = ArtworkGenerationRequest(
                 purpose = ArtworkGenerationPurpose.ANIMATION_KEY_CEL,
-                prompt = briefFor(script)?.let { b ->
+                prompt = briefFor(text)?.let { b ->
                     // The painter reads about 60 words: the place, then what each character looks like.
                     "storybook animation frame, ${b.scene.take(120)}. " + b.cast.take(3).joinToString(". ") { (n, look) -> "$n: ${look.take(80)}" }
-                } ?: ("storybook animation frame" + (if (cast.isNotEmpty()) " of $cast" else "") + ": ${script.trim().take(300)}"),
+                } ?: ("storybook animation frame" + (if (cast.isNotEmpty()) " of $cast" else "") + ": ${text.trim().take(300)}"),
                 widthPx = guide.width,
                 heightPx = guide.height,
                 seed = seed,

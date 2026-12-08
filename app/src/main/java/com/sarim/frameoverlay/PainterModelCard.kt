@@ -124,7 +124,7 @@ fun PainterModelCard() {
                     laptopStatus = "Checking the laptop..."
                     scope.launch {
                         laptopStatus = try {
-                            "Laptop OK: ${withContext(Dispatchers.IO) { LaptopPainter.health(config) }}. Saved."
+                            "Laptop OK: ${withContext(Dispatchers.IO) { LaptopPainter.readiness(config) }}. Saved."
                         } catch (c: CancellationException) {
                             throw c
                         } catch (t: Throwable) {

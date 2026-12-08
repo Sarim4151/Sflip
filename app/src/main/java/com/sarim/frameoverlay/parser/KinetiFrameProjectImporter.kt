@@ -89,14 +89,14 @@ object KinetiFrameProjectImporter {
         project: AnimationProject,
         audioImports: List<AudioTrackImport> = emptyList(),
         stage: StageDimensions = StageDimensions.LandscapeHd,
-        paintedBackdrop: Bitmap? = null,
-        paintFrame: (suspend (guide: Bitmap) -> Bitmap)? = null,
+        paintedBackdrops: Map<Int, Bitmap> = emptyMap(),
+        paintFrame: (suspend (guide: Bitmap, frameIndex: Int) -> Bitmap)? = null,
         style: SflipStyle = SflipStyle.CINEMATIC_GOUACHE,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
         activeStyle = style
         try {
-            importProjectInStyle(context, project, audioImports, stage, paintedBackdrop, paintFrame, onProgress)
+            importProjectInStyle(context, project, audioImports, stage, paintedBackdrops, paintFrame, onProgress)
         } finally {
             activeStyle = SflipStyle.CINEMATIC_GOUACHE
         }
@@ -107,8 +107,8 @@ object KinetiFrameProjectImporter {
         project: AnimationProject,
         audioImports: List<AudioTrackImport>,
         stage: StageDimensions,
-        paintedBackdrop: Bitmap?,
-        paintFrame: (suspend (guide: Bitmap) -> Bitmap)?,
+        paintedBackdrops: Map<Int, Bitmap>,
+        paintFrame: (suspend (guide: Bitmap, frameIndex: Int) -> Bitmap)?,
         onProgress: (completed: Int, total: Int) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val importStartedAt = SystemClock.elapsedRealtime()
@@ -126,7 +126,7 @@ object KinetiFrameProjectImporter {
         } else {
             buildImportLayerStack(project)
         }
-        val backdropLayerId = paintedBackdrop?.takeIf { paintFrame == null }?.let { backdropLayerId(layers, project.frames.size) }
+        val backdropLayerIds = if (paintFrame == null && paintedBackdrops.isNotEmpty()) backdropLayerIds(layers, project.frames.size, paintedBackdrops.keys) else emptySet()
 
         val app = context.applicationContext as? KinetiFrameApplication
             ?: error("The Animation Studio application container is unavailable.")
@@ -159,7 +159,7 @@ object KinetiFrameProjectImporter {
                 importedAudioTracks.maxOfOrNull { it.placement.startFrame + it.placement.durationFrames } ?: 0,
             )
             val useNativeExposureHolds = hasExplicitLayers && resolvedTotalFrames <= MAX_HOLD_EXPOSURE_FRAMES
-            require(paintedBackdrop == null || paintFrame != null || useNativeExposureHolds) { "Painted backdrop needs a layered project of at most $MAX_HOLD_EXPOSURE_FRAMES frames (audio included)." }
+            require(paintedBackdrops.isEmpty() || paintFrame != null || useNativeExposureHolds) { "Painted backdrop needs a layered project of at most $MAX_HOLD_EXPOSURE_FRAMES frames (audio included)." }
             val lastContentByLayer = HashMap<String, AnimationLayerRouting.LayerContent>()
             val lastBitmapByLayer = HashMap<String, Bitmap>()
             var renderedCelCount = 0
@@ -170,12 +170,14 @@ object KinetiFrameProjectImporter {
                 if (paintFrame != null) {
                     val guideW = 768
                     val guideH = (guideW * height / width) / 8 * 8
-                    // With a painted backdrop, the background is painted once and only the characters are repainted per frame.
-                    val bgIndex = project.layerNames.entries.singleOrNull { it.value.endsWith("• background") }?.key
-                    val backdrop = paintedBackdrop?.takeIf { bgIndex != null }?.let { coverCrop(it, guideW, guideH) }
+                    // With painted backdrops, each scene's background is painted once and only the characters are repainted per frame.
+                    val scenes = backgroundRanges(project).filter { it.first in paintedBackdrops }
+                    val fitted = scenes.associate { (index, _) -> index to coverCrop(paintedBackdrops.getValue(index), guideW, guideH) }
                     val layerCount = AnimationLayerRouting.requiredLayerCount(project.frames)
                     computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] }.forEach { run ->
                         val frame = project.frames[run.startFrame]
+                        val bgIndex = scenes.firstOrNull { run.startFrame in it.second }?.first
+                        val backdrop = bgIndex?.let { fitted.getValue(it) }
                         val overlay = backdrop?.let {
                             withContext(Dispatchers.Default) { characterOverlay(frame, bgIndex!!, layerCount, guideW, guideH) }
                         }
@@ -186,7 +188,7 @@ object KinetiFrameProjectImporter {
                                 renderFrame(frame, guideW, guideH)
                             }
                         }
-                        val painted = paintFrame(guide)
+                        val painted = paintFrame(guide, run.startFrame)
                         guide.recycle()
                         val finished = if (backdrop != null && overlay != null) {
                             withContext(Dispatchers.Default) {
@@ -238,7 +240,8 @@ object KinetiFrameProjectImporter {
                     val totalSteps = (artLayers.sumOf { it.populatedFrames.size }).coerceAtLeast(1)
                     var completedSteps = 0
                     artLayers.forEach { layer ->
-                        if (layer.id == backdropLayerId && paintedBackdrop != null) {
+                        val paintedBackdrop = layer.id.takeIf { it in backdropLayerIds }?.let { paintedBackdrops[it.removePrefix("sflip-layer-").toInt()] }
+                        if (paintedBackdrop != null) {
                             // The painted backdrop replaces the shape-drawn sky/ground cel; it stays an editable raster layer.
                             val first = layer.populatedFrames.min()
                             val last = layer.populatedFrames.max()
@@ -1033,15 +1036,29 @@ object KinetiFrameProjectImporter {
         return out
     }
 
-    /** The single contiguous background layer a painted backdrop replaces; fails loudly otherwise. */
-    internal fun backdropLayerId(layers: List<Layer>, frameCount: Int): String {
+    /** The contiguous background layers (by Sflip layer index) the painted backdrops replace; fails loudly otherwise. */
+    internal fun backdropLayerIds(layers: List<Layer>, frameCount: Int, indices: Set<Int>): Set<String> {
         require(frameCount <= MAX_HOLD_EXPOSURE_FRAMES) { "Painted backdrops need a project of at most $MAX_HOLD_EXPOSURE_FRAMES frames." }
-        val backgrounds = layers.filter { it.name.endsWith("• background") }
-        require(backgrounds.size == 1) { "Painted backdrop needs exactly one background layer; this project has ${backgrounds.size}." }
-        val frames = backgrounds.single().populatedFrames
-        require(frames.max() - frames.min() + 1 == frames.size) { "Painted backdrop layer must cover one unbroken frame range." }
-        return backgrounds.single().id
+        return indices.map { index ->
+            val layer = layers.singleOrNull { it.id == "sflip-layer-$index" && it.name.endsWith("• background") }
+                ?: throw IllegalArgumentException("Painted backdrop $index has no matching background layer.")
+            val frames = layer.populatedFrames
+            require(frames.max() - frames.min() + 1 == frames.size) { "Painted backdrop layer ${layer.name} must cover one unbroken frame range." }
+            layer.id
+        }.toSet()
     }
+
+    /**
+     * Every background layer (Sflip layer index) with the frames it covers, in story order: one per scene.
+     * A layer with no drawn content in any frame counts as covering the whole project.
+     */
+    internal fun backgroundRanges(project: AnimationProject): List<Pair<Int, IntRange>> =
+        project.layerNames.filterValues { it.endsWith("• background") }.keys.map { index ->
+            val drawn = project.frames.indices.filter { f ->
+                AnimationLayerRouting.contentForLayer(project.frames[f], index).let { it.strokes.isNotEmpty() || it.fills.isNotEmpty() }
+            }
+            index to if (drawn.isEmpty()) project.frames.indices else drawn.first()..drawn.last()
+        }.sortedBy { it.second.first }
 
     /** Scales [src] to cover width×height and crops the overflow (no stretching). */
     internal fun coverCrop(src: Bitmap, width: Int, height: Int): Bitmap {

@@ -34,6 +34,19 @@ object LaptopPainter {
         return conn.useResponse { JSONObject(String(it)).getString("painter") }
     }
 
+    /** Pairing check line: painter, how firmly it keeps the pose, and whether the story reader is ready. */
+    fun readiness(config: Config, timeoutMs: Int = 4_000): String {
+        val conn = open(config, "/health", timeoutMs, timeoutMs)
+        return conn.useResponse { bytes ->
+            val j = JSONObject(String(bytes))
+            listOfNotNull(
+                j.getString("painter"),
+                j.optString("pose_lock").takeIf { it.isNotEmpty() }?.let { "pose lock: $it" },
+                j.optString("reader").takeIf { it.isNotEmpty() }?.let { "story reader: $it" },
+            ).joinToString("; ")
+        }
+    }
+
     /** Paints one picture on the laptop and returns PNG bytes. */
     fun paint(
         config: Config, prompt: String, negative: String, seed: Int, width: Int, height: Int, steps: Int = 25,

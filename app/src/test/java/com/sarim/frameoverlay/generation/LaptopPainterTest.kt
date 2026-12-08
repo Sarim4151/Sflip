@@ -18,6 +18,10 @@ import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import org.junit.Assert.assertNull
 import java.net.InetSocketAddress
+import android.graphics.PointF
+import com.sarim.frameoverlay.model.ColorRole
+import com.sarim.frameoverlay.model.FillTarget
+import com.sarim.frameoverlay.model.StrokeLayer
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -28,6 +32,7 @@ class LaptopPainterTest {
     private var lastJob = ""
     private var lastDescribe = ""
     private var describeDown = false
+    private var paintJobs = 0
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { ex ->
             val ok = ex.requestHeaders.getFirst("X-Sflip-Code") == "123456"
@@ -39,7 +44,7 @@ class LaptopPainterTest {
                     if (describeDown) "{\"error\":\"Ollama is not answering\"}".toByteArray().also { ex.sendResponseHeaders(503, it.size.toLong()); ex.responseBody.use { o -> o.write(it) }; return@createContext }
                     "{\"scene\":\"a stone castle roof at dawn\",\"characters\":[{\"name\":\"Dragon\",\"look\":\"grey scales, red wings\"}],\"reader\":\"fake ollama\"}".toByteArray()
                 }
-                else -> { lastJob = String(ex.requestBody.readBytes()); png }
+                else -> { lastJob = String(ex.requestBody.readBytes()); paintJobs++; png }
             }
             ex.sendResponseHeaders(if (ok) 200 else 403, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -91,17 +96,18 @@ class LaptopPainterTest {
         assertTrue(job.getString("prompt"), job.getString("prompt").contains("setting of: A walks in a forest."))
         assertTrue(job.getString("negative"), job.getString("negative").contains(", Girl"))
         val twoScenes = StoryBackdropPainter.paint(context, "x", project("Sky • background", "Room • background"))
-        assertNull(twoScenes.backdrop)
+        assertEquals("one painting per background layer", setOf(1, 2), twoScenes.backdrops.keys)
     }
 
     @Test
     fun backdropReplacesExactlyOneUnbrokenBackgroundLayerAndCropsWithoutStretching() {
         fun layer(id: String, name: String, frames: Set<Int>) = Layer(name = name, id = id, populatedFrames = frames)
-        val ok = listOf(layer("main", "Paper", setOf(0, 1, 2)), layer("sflip-layer-1", "Sky • background", setOf(0, 1, 2)), layer("sflip-layer-2", "Girl • character", setOf(1)))
-        assertEquals("sflip-layer-1", KinetiFrameProjectImporter.backdropLayerId(ok, 3))
+        val ok = listOf(layer("main", "Paper", setOf(0, 1, 2)), layer("sflip-layer-1", "Sky • background", setOf(0, 1)), layer("sflip-layer-2", "Girl • character", setOf(1)))
+        assertEquals(setOf("sflip-layer-1"), KinetiFrameProjectImporter.backdropLayerIds(ok, 3, setOf(1)))
         val two = ok + layer("sflip-layer-3", "Room • background", setOf(2))
-        assertTrue(runCatching { KinetiFrameProjectImporter.backdropLayerId(two, 3) }.isFailure)
-        assertTrue(runCatching { KinetiFrameProjectImporter.backdropLayerId(listOf(layer("sflip-layer-1", "Sky • background", setOf(0, 2))), 3) }.isFailure)
+        assertEquals(setOf("sflip-layer-1", "sflip-layer-3"), KinetiFrameProjectImporter.backdropLayerIds(two, 3, setOf(1, 3)))
+        assertTrue("a character layer is never replaced", runCatching { KinetiFrameProjectImporter.backdropLayerIds(two, 3, setOf(2)) }.isFailure)
+        assertTrue(runCatching { KinetiFrameProjectImporter.backdropLayerIds(listOf(layer("sflip-layer-1", "Sky • background", setOf(0, 2))), 3, setOf(1)) }.isFailure)
         // A square painting covers a wide stage: centre kept, sides cropped, colour intact.
         val square = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366AA.toInt()) }
         val wide = KinetiFrameProjectImporter.coverCrop(square, 160, 90)
@@ -121,7 +127,7 @@ class LaptopPainterTest {
         val phone = LocalOnDeviceGenerationProvider(context).generate(guided).exceptionOrNull() as ArtworkGenerationException
         assertEquals(ArtworkGenerationErrorCode.UNSUPPORTED_BY_PROVIDER, phone.code)
         LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
-        val painted = StoryBackdropPainter.framePainter(context, "A boy runs.", project("Park • background", "Boy • subject", "Contact Shadows • ground"))!!(sketch)
+        val painted = StoryBackdropPainter.framePainter(context, "A boy runs.", project("Park • background", "Boy • subject", "Contact Shadows • ground"))!!(sketch, 0)
         assertEquals(64, painted.width)
         val tooLong = AnimationProject("t", frames = List(1001) { AnimationFrame() }, layerNames = mapOf(1 to "Park • background"))
         assertNull("over the hold limit: no frame painter, so Start does not fail late", StoryBackdropPainter.framePainter(context, "A boy runs.", tooLong))
@@ -155,7 +161,7 @@ class LaptopPainterTest {
         assertTrue(backdropJob.getString("prompt"), backdropJob.getString("prompt").contains("setting of: a stone castle roof at dawn"))
         assertTrue(backdropJob.getString("negative").contains("Dragon"))
         val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
-        StoryBackdropPainter.framePainter(context, story, proj)!!(sketch)
+        StoryBackdropPainter.framePainter(context, story, proj)!!(sketch, 0)
         val frameJob = org.json.JSONObject(lastJob).getString("prompt")
         assertTrue(frameJob, frameJob.contains("stone castle roof at dawn") && frameJob.contains("Dragon: grey scales, red wings"))
     }
@@ -167,5 +173,58 @@ class LaptopPainterTest {
         val painted = StoryBackdropPainter.paint(context, "A fox sleeps under a pine tree.", project("Sky • background", "Fox • subject"))
         assertTrue(painted.status, painted.status.contains("Laptop did not read the story") && painted.status.contains("Ollama is not answering"))
         assertTrue(org.json.JSONObject(lastJob).getString("prompt").contains("sleeps under a pine tree"))
+    }
+
+    private fun sky(layer: Int) = FillTarget(PointF(0.5f, 0.1f), StrokeLayer.BACKGROUND, ColorRole.SKY_BG, layerIndex = layer)
+
+    @Test
+    fun everySceneGetsItsOwnBackdropAndEachFrameUsesItsScenesWords() = runBlocking {
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        describeDown = true
+        // Scene 1 (frames 0-1) on layer 1, scene 2 (frames 2-3) on layer 3.
+        val frames = listOf(1, 1, 3, 3).map { AnimationFrame(backgroundFills = listOf(sky(it))) }
+        val proj = AnimationProject("t", frames = frames, layerNames = mapOf(1 to "Forest • background", 2 to "Fox • subject", 3 to "Cave • background"))
+        val story = "Scene 1: A fox runs through a sunny forest.\nScene 2: The fox sleeps in a dark cave."
+        assertEquals(listOf(1 to 0..1, 3 to 2..3), KinetiFrameProjectImporter.backgroundRanges(proj))
+        val painted = StoryBackdropPainter.paint(context, story, proj)
+        assertEquals(setOf(1, 3), painted.backdrops.keys)
+        assertTrue(painted.status, painted.status.contains("Scene 1:") && painted.status.contains("Scene 2:"))
+        assertTrue(lastJob, org.json.JSONObject(lastJob).getString("prompt").contains("dark cave"))
+        val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
+        val painter = StoryBackdropPainter.framePainter(context, story, proj)!!
+        painter(sketch, 0)
+        assertTrue(lastJob, org.json.JSONObject(lastJob).getString("prompt").contains("sunny forest"))
+        painter(sketch, 3)
+        assertTrue(lastJob, org.json.JSONObject(lastJob).getString("prompt").contains("dark cave"))
+    }
+
+    @Test
+    fun interruptedPaintingResumesWithoutRepaintingFinishedFramesAndIdenticalSketchesArePaintedOnce() = runBlocking {
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        describeDown = true
+        val proj = project("Park • background", "Boy • subject")
+        val pose1 = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
+        val pose2 = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF0000FF.toInt()) }
+        StoryBackdropPainter.framePainter(context, "A boy waves.", proj)!!(pose1, 0)
+        assertEquals(1, paintJobs)
+        // Start is run again after the phone lost the laptop: a fresh painter reuses the finished frame.
+        val again = StoryBackdropPainter.framePainter(context, "A boy waves.", proj)!!
+        again(pose1, 0)
+        assertEquals("finished frame came from the disk cache", 1, paintJobs)
+        again(pose2, 1)
+        assertEquals("a new pose is painted", 2, paintJobs)
+        // Identical frames in a run are painted once by the importer.
+        val runs = KinetiFrameProjectImporter.computeIdenticalRuns(listOf(0, 1, 2, 3)) { a, b -> (a < 2) == (b < 2) }
+        assertEquals(2, runs.size)
+    }
+
+    @Test
+    fun laptopOffIsAClearErrorNotASilentSwitch() = runBlocking {
+        LaptopPainter.save(context, LaptopPainter.Config("127.0.0.1:1", "123456"))
+        val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF123456.toInt()) }
+        val error = runCatching { StoryBackdropPainter.framePainter(context, "A boy waves.", project("Park • background", "Boy • subject"))!!(sketch, 0) }.exceptionOrNull()!!
+        assertTrue(error.message!!, error.message!!.contains("Painting a frame failed") && error.message!!.contains("keep the laptop painter on"))
+        val backdrop = runCatching { StoryBackdropPainter.paint(context, "A boy waves.", project("Park • background", "Boy • subject")) }.exceptionOrNull()!!
+        assertTrue(backdrop.message!!, backdrop.message!!.contains("Background painting failed"))
     }
 }

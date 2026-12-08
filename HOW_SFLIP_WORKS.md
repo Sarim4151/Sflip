@@ -136,8 +136,18 @@ Setup steps: `docs/painting-model-setup.md`.
 3. On Start, Sflip asks the laptop to **read the story** (`/describe`): it returns the place and each
    character's look. The reader's instructions are in **`tools/sflip_story_reader_prompt.txt`**: edit that
    file to teach the laptop AI (science accuracy, superhero costumes, "What if" stories). No code change needed.
-4. Sflip paints the backdrop once, then repaints only the pixels near the characters each drawn frame.
-5. If the painter or reader fails, Start says so (no silent fallback).
+4. Sflip paints **one backdrop per scene** (one per background layer, in story order; each scene's own
+   text from the same split the multi-scene planner uses), then repaints only the pixels near the
+   characters in each drawn frame, using that frame's scene words and the story's one seed.
+5. Repeated frames are painted once and held. Every painted picture is cached on the phone by sketch,
+   prompt, seed and style (`ArtworkGenerationRouter`), so a Start that was cut off (laptop off, Wi-Fi lost)
+   can be run again and asks the laptop only for the frames it has not painted. The story reader runs
+   at temperature 0 with a fixed seed so the same story reads the same way and the cache still matches.
+6. "Save and test laptop" shows the laptop's readiness from `/health`: painter, pose lock
+   (`img2img only`, or `controlnet <name>` when started with `--controlnet <folder>`), and whether the
+   Ollama story reader is on with its model pulled.
+7. If the painter or reader fails, Start says so (no silent fallback). Laptop off during frame painting
+   stops Start with "Painting a frame failed ... keep the laptop painter on".
 
 Painting on the CMF Phone 1 and on the laptop GPU: **UNVERIFIED** (no device run yet).
 
@@ -182,5 +192,7 @@ Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing
 - Painted characters and multi-scene painting: partial; laptop key-pose painting not started.
 - Camera moves, shot choice from the script: only on the model path, not verified.
 - Lip-sync is a syllable-rate flap, not phonemes. Animals speak with gestures but have no moving mouth yet.
-- Multi-scene: the painter still paints one backdrop for the whole story.
+- Pose lock without `--controlnet` relies on img2img strength 0.55: limbs can drift. ControlNet path is
+  untested on real hardware (UNVERIFIED). Character look per scene comes from the reader; no per-character
+  reference image yet.
 - Phone run of the whole Start -> canvas -> playback: **UNVERIFIED**.

@@ -42,7 +42,17 @@ hidden guide sketch, the laptop repaints it (img2img, same seed and prompt every
 frame becomes one editable cel on the "Painted frames" layer. Repeated frames are painted once and held.
 Phone-only paints the background once; the phone runtime cannot repaint sketches yet.
 
+Each scene gets its own painted background. Painted frames are cached on the phone, so if the laptop
+drops out mid-way, run Start again: finished frames are reused.
+
+**Firm pose lock (optional):** download a scribble or lineart ControlNet for SD 1.5 into a folder on the
+laptop (for example `control_v11p_sd15_scribble`, diffusers format) and add
+`--controlnet <that folder>`. The sketch's lines then steer every painting step, so limbs stay where the
+phone drew them. Without it, only the img2img strength (0.55) keeps the pose. "Save and test laptop"
+shows which one is active and whether the story reader is ready.
+
 Laptop speed on the RTX 3050 Ti (4 GB) is UNVERIFIED; expect seconds per picture, not minutes.
+ControlNet adds about 1.4 GB of VRAM use: on 4 GB it may run out of memory (reported, not hidden).
 
 ## Story reader on the laptop (any subject)
 

@@ -29,6 +29,8 @@ class DryRunPainter:
     """Paints a plain gradient so the phone link can be tested without a model."""
     name = "dry-run gradient (no model)"
 
+    pose_lock = "dry run"
+
     def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0):
         from PIL import Image
         if guide is not None:  # repaint the sketch: tint it so the link test shows the frame went through
@@ -39,7 +41,7 @@ class DryRunPainter:
 
 
 class DiffusersPainter:
-    def __init__(self, weights):
+    def __init__(self, weights, controlnet=None):
         import torch
         from diffusers import StableDiffusionPipeline
         cuda = torch.cuda.is_available()
@@ -54,10 +56,23 @@ class DiffusersPainter:
         # Same weights, second pipeline that repaints a guide sketch (frame-by-frame animation).
         from diffusers import StableDiffusionImg2ImgPipeline
         self.redraw = StableDiffusionImg2ImgPipeline(**self.pipe.components)
+        # Optional ControlNet (scribble/lineart, a local folder): the pose sketch's lines steer every step,
+        # so limbs stay where the phone drew them. Without it, only the img2img strength keeps the pose.
+        self.pose = None
+        self.pose_lock = "img2img only (start with --controlnet for a firm pose lock)"
+        if controlnet:
+            from diffusers import ControlNetModel, StableDiffusionControlNetImg2ImgPipeline
+            net = ControlNetModel.from_pretrained(controlnet, torch_dtype=self.pipe.unet.dtype).to(self.device)
+            self.pose = StableDiffusionControlNetImg2ImgPipeline(**self.pipe.components, controlnet=net)
+            self.pose_lock = f"controlnet {Path(controlnet).name}"
         self.name = f"stable-diffusion-1.5 on {torch.cuda.get_device_name(0) if cuda else 'CPU'}"
 
     def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0):
         gen = self.torch.Generator(device=self.device).manual_seed(seed)
+        if guide is not None and self.pose is not None:
+            sketch = guide.convert("RGB").resize((width, height))
+            return self.pose(prompt, image=sketch, control_image=sketch, strength=strength,
+                             negative_prompt=negative or None, num_inference_steps=steps, generator=gen).images[0]
         if guide is not None:
             return self.redraw(prompt, image=guide.convert("RGB").resize((width, height)), strength=strength,
                                negative_prompt=negative or None, num_inference_steps=steps, generator=gen).images[0]
@@ -73,7 +88,9 @@ def describe_story(script, dry_run, model, ollama_url):
     """Reads the story with a local Ollama model and returns {scene, characters}. Raises with a reason if it can't."""
     if dry_run:
         return {"scene": script[:120], "characters": [], "reader": "dry-run (no model)"}
-    body = json.dumps({"model": model, "prompt": BRIEF_PROMPT + script[:3000], "stream": False, "format": "json"}).encode()
+    # temperature 0 + fixed seed: the same story reads the same way, so a re-run reuses the phone's painted-frame cache.
+    body = json.dumps({"model": model, "prompt": BRIEF_PROMPT + script[:3000], "stream": False, "format": "json",
+                       "options": {"temperature": 0, "seed": 7}}).encode()
     req = urllib.request.Request(ollama_url.rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
@@ -87,7 +104,21 @@ def describe_story(script, dry_run, model, ollama_url):
     return {"scene": scene[:200], "characters": people, "reader": f"ollama {model}"}
 
 
-def make_handler(painter, code, reader):
+def reader_status(dry_run, model, ollama_url):
+    """One line for /health: is the story reader ready? Never raises."""
+    if dry_run:
+        return "dry run"
+    try:
+        with urllib.request.urlopen(ollama_url.rstrip("/") + "/api/tags", timeout=2) as resp:
+            names = [m.get("name", "") for m in json.loads(resp.read()).get("models", [])]
+    except (OSError, ValueError) as e:
+        return f"Ollama not answering at {ollama_url}: {e}"
+    if not any(n == model or n.split(":")[0] == model for n in names):
+        return f"Ollama is on but model {model} is not pulled (run: ollama pull {model})"
+    return f"ollama {model} ready"
+
+
+def make_handler(painter, code, reader, reader_health=lambda: "not checked"):
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -109,7 +140,9 @@ def make_handler(painter, code, reader):
             if self.path != "/health":
                 return self._send(404, "text/plain", b"not found")
             if self._authorized():
-                self._send(200, "application/json", json.dumps({"painter": painter.name}).encode())
+                self._send(200, "application/json", json.dumps({
+                    "painter": painter.name, "pose_lock": painter.pose_lock, "reader": reader_health(),
+                    "busy": lock.locked()}).encode())
 
         def do_POST(self):
             if self.path not in ("/paint", "/describe"):
@@ -181,13 +214,17 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--ollama-model", default="gemma3:4b", help="local Ollama model that reads the story")
     ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    ap.add_argument("--controlnet", help="optional local ControlNet folder (e.g. control_v11p_sd15_scribble) for a firm pose lock")
     args = ap.parse_args()
     if not args.dry_run and not args.weights:
         ap.error("--weights is required (or use --dry-run)")
-    painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights)
+    painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights, args.controlnet)
     code = args.code or f"{secrets.randbelow(10**6):06d}"
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(painter, code, lambda script: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url)))
-    print(f"Sflip painter ready: {painter.name}", flush=True)
+    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(
+        painter, code, lambda script: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url),
+        lambda: reader_status(args.dry_run, args.ollama_model, args.ollama_url)))
+    print(f"Sflip painter ready: {painter.name}; pose lock: {painter.pose_lock}", flush=True)
+    print(f"Story reader: {reader_status(args.dry_run, args.ollama_model, args.ollama_url)}", flush=True)
     print(f"In Sflip enter laptop address {lan_ip()}:{args.port} and pairing code {code}", flush=True)
     server.serve_forever()
 
