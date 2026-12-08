@@ -1336,7 +1336,7 @@ object SubjectConstructorRegistry {
                 )
                 ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts, "flower", 0.95f)
             }
-            Regex("""\bleaf\b|\bleaves\b""").containsMatchIn(descriptor) -> {
+            "falling_leaves" !in descriptor && Regex("""\bleaf\b|\bleaves\b""").containsMatchIn(descriptor) -> {
                 val parts = listOf(
                     AnimationDrawingPartPlan("blade", "root", ellipsePoints(0.50f, 0.50f, 0.38f, 0.22f, 14), true, ColorRole.OUTLINE, subject.color, AnimationDrawingPoint(0.50f, 0.50f), 0, true),
                     AnimationDrawingPartPlan("vein", "root", listOf(AnimationDrawingPoint(0.14f, 0.50f), AnimationDrawingPoint(0.86f, 0.50f)), false, ColorRole.OUTLINE, null, null, 1, false),
@@ -1383,6 +1383,20 @@ object SubjectConstructorRegistry {
                 ),
                 "terrain", 0.95f,
             )
+            Regex("""\b(snowfall|falling_leaves)\b""").containsMatchIn(descriptor) -> {
+                // Snowflakes or autumn leaves scattered over the sky; the whole layer drifts down (fall_rain motion).
+                val leaves = "falling_leaves" in descriptor
+                val spots = listOf(
+                    0.10f to 0.08f, 0.30f to 0.22f, 0.50f to 0.10f, 0.68f to 0.30f, 0.86f to 0.12f,
+                    0.20f to 0.48f, 0.42f to 0.62f, 0.62f to 0.50f, 0.80f to 0.70f, 0.14f to 0.84f, 0.52f to 0.88f,
+                )
+                val bits = spots.mapIndexed { idx, (x, y) ->
+                    val fill = if (leaves) (if (idx % 3 == 0) ColorRole.RED else if (idx % 3 == 1) ColorRole.ACCENT else ColorRole.FOLIAGE) else ColorRole.CLOUD
+                    val pts = if (leaves) tiltedEllipse(x, y, 0.025f, 0.012f, idx * 37f, 10) else ellipsePoints(x, y, 0.012f, 0.012f, 8)
+                    AnimationDrawingPartPlan(if (leaves) "leaf_$idx" else "flake_$idx", "root", pts, true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(x, y), idx, true)
+                }
+                ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), bits, if (leaves) "leaves" else "snow", 0.95f)
+            }
             Regex("""\b(rain|raindrop|raindrops|drizzle|downpour|shower)\b""").containsMatchIn(descriptor) -> {
                 val dropColor = if (subject.color == ColorRole.OUTLINE) ColorRole.WATER else subject.color
                 val drops = listOf(

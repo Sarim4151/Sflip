@@ -18,6 +18,8 @@ import kotlin.math.max
  * unrecognized subjects so Sflip never substitutes unrelated placeholder artwork.
  */
 object DeterministicSceneCardFallback {
+    /** Weather layers: drawn as one effect layer that keeps falling for the whole shot. */
+    private val WEATHER = setOf("rain", "snow", "leaves")
     private val cameraMovePattern = Regex(
         """\b(camera\s+(?:pans?|zooms?|tracks?|tilts?|follows?|dollies?|moves?|shakes?|pushes|pulls)|pan\s+(?:left|right)|zoom\s+(?:in|out)|tracking\s+shot|close[\s-]?up|wide\s+shot|establishing\s+shot)\b""",
         RegexOption.IGNORE_CASE,
@@ -161,11 +163,13 @@ object DeterministicSceneCardFallback {
         EntityTemplate("tree", Regex("""\b(?:tree|trees|pine|oak|palm|birch|willow|maple|bush|shrub|sapling)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.TREE, "tree", "tree", 0.22f, 0.44f, ColorRole.FOLIAGE, isSupportProp = true),
         EntityTemplate("house", Regex("""\b(?:house|cabin|cottage|building|roof|rooftop|hut|barn|shop|store|school|farmhouse|church)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "house", "house", 0.28f, 0.42f, ColorRole.HIGHLIGHT, isSupportProp = true),
         EntityTemplate("flower", Regex("""\b(?:flower|flowers|plant|rose|tulip|daisy|sunflower|lily|blossom)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "flower", "flower", 0.12f, 0.22f, ColorRole.RED),
+        EntityTemplate("leaves", Regex("""\b(?:falling\s+leaves|leaves\s+fall(?:ing|s)?|autumn\s+leaves)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "falling leaves", "falling_leaves", 0.78f, 0.56f, ColorRole.ACCENT),
         EntityTemplate("leaf", Regex("""\b(?:leaves|leaf)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "leaf", "leaf", 0.06f, 0.04f, ColorRole.ACCENT),
         EntityTemplate("cloud", Regex("""\b(?:clouds|cloud)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "cloud", "cloud", 0.20f, 0.12f, ColorRole.HIGHLIGHT, isSkyProp = true),
         EntityTemplate("sun", Regex("""\bsun\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "sun", "sun", 0.14f, 0.14f, ColorRole.ACCENT, isSkyProp = true),
         EntityTemplate("moon", Regex("""\bmoon\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "moon", "moon", 0.12f, 0.12f, ColorRole.HIGHLIGHT, isSkyProp = true),
         EntityTemplate("branch", Regex("""\b(?:branch|bough|twig|limb)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "branch", "branch", 0.28f, 0.12f, ColorRole.WOOD, isSupportProp = true),
+        EntityTemplate("snow", Regex("""\b(?:snowing|snows|snowfall|snowflakes?|snow\s+falls|falling\s+snow)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "snow", "snowfall", 0.78f, 0.56f, ColorRole.CLOUD),
         EntityTemplate("rain", Regex("""\b(?:rain|raindrops?|drizzle|downpour)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rain", "rain", 0.78f, 0.56f, ColorRole.WATER),
         EntityTemplate("water", Regex("""\b(?:pond|lake|river|puddle|stream|creek|brook|sea|ocean|pool|lagoon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "water", "water", 0.40f, 0.16f, ColorRole.WATER, isSupportProp = true),
         EntityTemplate("rock", Regex("""\b(?:rock|boulder|stone|pebble)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rock", "rock", 0.14f, 0.11f, ColorRole.STONE, isSupportProp = true),
@@ -510,7 +514,7 @@ object DeterministicSceneCardFallback {
 
             // Active actor or watching bystander.
             val restY = restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
-            val isWatcher = Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying)\b""", RegexOption.IGNORE_CASE)
+            val isWatcher = Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(text)
 
             if (isWatcher) {
@@ -526,7 +530,12 @@ object DeterministicSceneCardFallback {
                     width = tmpl.defaultWidth,
                     height = tmpl.defaultHeight,
                     motionName = "stop_and_hold",
-                    motionIntent = if (Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:sits|sitting)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) "Sits on the ground." else "Watches quietly from the ground.",
+                    motionIntent = when {
+                        Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:sits|sitting)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Sits on the ground."
+                        Regex("""\b${Regex.escape(ent.matchedWord)}\s+reach(?:es|ing)\s+(?:up|(?:for|toward|towards)\s+(?:a\s+|an\s+|the\s+)?(?:sky|stars?|moon|sun|branch|apple|fruit|shelf|cloud|bird|kite|balloon))""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Reaches up."
+                        Regex("""\b${Regex.escape(ent.matchedWord)}\s+reach(?:es|ing)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Reaches forward."
+                        else -> "Watches quietly from the ground."
+                    },
                     keyframes = emptyList(),
                     styleHint = tmpl.styleHint ?: ent.matchedWord,
                     depthPlane = DepthPlane.SUBJECT.name,
@@ -583,7 +592,7 @@ object DeterministicSceneCardFallback {
                 motionIntent = text.take(300),
                 keyframes = emptyList(),
                 styleHint = tmpl.styleHint ?: ent.matchedWord,
-                depthPlane = if (tmpl.key == "rain") DepthPlane.EFFECT.name else DepthPlane.SUBJECT.name,
+                depthPlane = if (tmpl.key in WEATHER) DepthPlane.EFFECT.name else DepthPlane.SUBJECT.name,
                 bounceCount = bounces,
                 actions = actorActions,
             )
@@ -716,7 +725,7 @@ object DeterministicSceneCardFallback {
             )
         }
         // Rain streaks fall diagonally across the mid-sky above the floor.
-        if (tmpl.key == "rain") {
+        if (tmpl.key in WEATHER) {
             return listOf(
                 AnimationSceneCardAction("fall_rain", 0.0f, 1.0f, fromX = 0.50f, fromY = 0.48f, toX = 0.48f, toY = 0.56f),
             )

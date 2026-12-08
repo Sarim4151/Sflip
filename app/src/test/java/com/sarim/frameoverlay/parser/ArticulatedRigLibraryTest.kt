@@ -401,6 +401,24 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun reachingRaisesTheArmAndWeatherKeepsFalling() {
+        fun arm(script: String): List<Float> {
+            val p = plan(script)
+            val girl = p.subjects.first { it.drawingBlueprint!!.parts.any { part -> part.id == "left_shin" } }
+            return p.actions.filter { it.subjectId == girl.id }.flatMap { it.keyPoses }.map { abs(it.jointTransforms["right_arm"]?.rotationDegrees ?: 0f) }
+        }
+        val up = arm("A girl reaches up for an apple near a tree.")
+        assertTrue("arm rises from rest", up.first() < 5f && up.last() > 140f)
+        assertTrue("forward reach is lower", arm("A girl reaches toward a dog.").last() in 60f..100f)
+        for ((script, name) in listOf("It is snowing on a house." to "snow", "Autumn leaves fall near a tree." to "falling leaves")) {
+            val p = plan(script)
+            val w = p.subjects.first { it.drawingBlueprint!!.parts.any { part -> part.id.startsWith("flake_") || part.id.startsWith("leaf_") } }
+            val ys = p.actions.filter { it.subjectId == w.id }.flatMap { it.keyPoses }.map { it.jointTransforms.getValue("root").y }
+            assertTrue("$name keeps moving", ys.distinct().size > 10)
+        }
+    }
+
+    @Test
     fun atomsSpinFireFlickersDnaTurnsAndFlasksAreGlass() {
         fun transforms(script: String, name: String, joint: String): List<com.sarim.frameoverlay.model.AnimationTransform2D> {
             val p = plan(script)

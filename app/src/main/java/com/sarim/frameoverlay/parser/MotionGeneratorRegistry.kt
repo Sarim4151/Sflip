@@ -488,7 +488,7 @@ object MotionGeneratorRegistry {
                     facingLeft = subject.facingLeft,
                 ),
             )
-            return toKeyPosePlans(sitIfSitting(samples, subject, secondaryJointIds, blueprint.scaleY), blueprint)
+            return toKeyPosePlans(reachIfReaching(sitIfSitting(samples, subject, secondaryJointIds, blueprint.scaleY), subject, secondaryJointIds), blueprint)
         }
 
         // For 3+ explicit keyframes (including slide + trailing hold: 0.0 -> 0.8 -> 1.0),
@@ -563,7 +563,27 @@ object MotionGeneratorRegistry {
             val facing = if (abs(travel) > 0.01f) (if (travel < 0f) -1f else 1f) else if (subject.facingLeft) -1f else 1f
             overlayArticulatedPickUp(samples, secondaryJointIds, facing, kind == MotionKind.PLACE, blueprint.scaleY)
         }
-        return toKeyPosePlans(sitIfSitting(samples, subject, secondaryJointIds, blueprint.scaleY), blueprint)
+        return toKeyPosePlans(reachIfReaching(sitIfSitting(samples, subject, secondaryJointIds, blueprint.scaleY), subject, secondaryJointIds), blueprint)
+    }
+
+    /** "Reaches up/forward": the front arm rises with ease-in-out over the first 40% of the shot, then holds (eyes follow). */
+    private fun reachIfReaching(samples: List<SampledStagePose>, subject: AnimationSceneCardSubject, ids: List<String>): List<SampledStagePose> {
+        val up = "reaches up" in subject.motionIntent.lowercase()
+        if (!up && "reaches forward" !in subject.motionIntent.lowercase()) return samples
+        val arm = ArticulatedPoseLibrary.RIGHT_ARM
+        if (arm !in ids || samples.isEmpty()) return samples
+        val f = if (subject.facingLeft) -1f else 1f
+        val first = samples.first().frameIndex
+        val span = ((samples.last().frameIndex - first) * 0.4f).coerceAtLeast(1f)
+        return samples.map { s ->
+            val t = MotionEasing.EASE_IN_OUT.evaluate(((s.frameIndex - first) / span).coerceIn(0f, 1f))
+            val pose = buildMap {
+                put(arm, -f * (if (up) 160f else 82f) * t)
+                if (ArticulatedPoseLibrary.RIGHT_FOREARM in ids) put(ArticulatedPoseLibrary.RIGHT_FOREARM, -f * 8f * t)
+                if (ArticulatedPoseLibrary.HEAD in ids) put(ArticulatedPoseLibrary.HEAD, -f * (if (up) 10f else 3f) * t)
+            }
+            s.copy(secondaryJointRotations = s.secondaryJointRotations + pose)
+        }
     }
 
     /** Sitting on the ground: thighs forward, legs out, hips lowered to the ground, hands resting back. */
