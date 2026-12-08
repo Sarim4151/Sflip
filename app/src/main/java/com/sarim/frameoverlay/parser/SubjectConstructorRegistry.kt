@@ -670,6 +670,8 @@ object SubjectConstructorRegistry {
             AnimationDrawingJointPlan("head", "torso", 0.50f, 0.28f),
             // Jaw hinge at the left mouth corner: spoken lines swing the mouth wedge open and shut.
             AnimationDrawingJointPlan("jaw", "head", 0.465f, 0.25f),
+            // Eyes hinge on their own centre line so a blink squeezes them shut vertically.
+            AnimationDrawingJointPlan("eyes", "head", 0.50f, 0.197f),
             // Two-joint limbs: shoulder -> elbow, hip -> knee. Upper bones keep legacy IDs.
             AnimationDrawingJointPlan("left_arm", "torso", 0.36f, 0.36f),
             AnimationDrawingJointPlan("left_forearm", "left_arm", 0.31f, 0.465f),
@@ -727,8 +729,8 @@ object SubjectConstructorRegistry {
             ),
         ) + listOf(0.445f to "left", 0.555f to "right").flatMap { (ex, side) ->
             listOf(
-                AnimationDrawingPartPlan("${side}_eye", "head", ellipsePoints(ex, 0.195f, 0.03f, 0.032f, 14), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(ex, 0.195f), 12, true),
-                AnimationDrawingPartPlan("${side}_pupil", "head", ellipsePoints(ex + 0.004f, 0.199f, 0.017f, 0.02f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex + 0.004f, 0.199f), 12, true),
+                AnimationDrawingPartPlan("${side}_eye", "eyes", ellipsePoints(ex, 0.195f, 0.03f, 0.032f, 14), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(ex, 0.195f), 12, true),
+                AnimationDrawingPartPlan("${side}_pupil", "eyes", ellipsePoints(ex + 0.004f, 0.199f, 0.017f, 0.02f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex + 0.004f, 0.199f), 12, true),
                 AnimationDrawingPartPlan("${side}_brow", "head", listOf(AnimationDrawingPoint(ex - 0.025f, 0.155f), AnimationDrawingPoint(ex, 0.148f), AnimationDrawingPoint(ex + 0.025f, 0.153f)), false, ColorRole.HAIR, null, null, 12, true),
                 AnimationDrawingPartPlan("${side}_cheek", "head", ellipsePoints(ex + (if (side == "left") -0.03f else 0.03f), 0.235f, 0.02f, 0.011f, 10), true, ColorRole.ACCENT, ColorRole.ACCENT, AnimationDrawingPoint(ex + (if (side == "left") -0.03f else 0.03f), 0.235f), 12, true),
             )

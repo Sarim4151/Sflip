@@ -183,7 +183,7 @@ class ArticulatedRigLibraryTest {
         fun parts(script: String) = blueprintWith(plan(script), "left_shin").second.parts
         val girl = parts("A girl waves at a dog.")
         listOf("left_eye", "right_eye", "left_pupil", "right_pupil", "left_brow", "left_cheek", "back_hair").forEach { id ->
-            assertTrue("missing $id", girl.any { it.id == id && it.jointId == "head" })
+            assertTrue("missing $id", girl.any { it.id == id && it.jointId in setOf("head", "eyes") })
         }
         val girlHairBottom = girl.first { it.id == "back_hair" }.points.maxOf { it.y }
         val boyHairBottom = parts("A boy walks from the left to the right across a grey floor.").first { it.id == "back_hair" }.points.maxOf { it.y }
@@ -300,5 +300,16 @@ class ArticulatedRigLibraryTest {
         } finally {
             WordLessons.reset()
         }
+    }
+
+    @Test
+    fun peopleBlinkEveryFewSecondsAndOpenAgain() {
+        val p = plan("A girl walks to a tree for 5 seconds.")
+        val girl = p.subjects.first { it.drawingBlueprint?.joints?.any { j -> j.id == "eyes" } == true }
+        assertTrue("eyes and pupils ride the eyes joint", girl.drawingBlueprint!!.parts.filter { it.id.endsWith("_eye") || it.id.endsWith("_pupil") }.all { it.jointId == "eyes" })
+        val poses = p.actions.filter { it.subjectId == girl.id }.flatMap { it.keyPoses }
+        val closed = poses.filter { (it.jointTransforms["eyes"]?.scaleY ?: 1f) < 0.5f }.map { it.frameIndex }.distinct()
+        assertTrue("blinks happen in 5 s: $closed", closed.size in 3..9)
+        assertTrue("eyes are open most of the time", poses.count { it.jointTransforms["eyes"] == null } > poses.size * 0.8)
     }
 }

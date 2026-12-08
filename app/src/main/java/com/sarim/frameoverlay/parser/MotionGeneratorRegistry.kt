@@ -270,6 +270,12 @@ object MotionGeneratorRegistry {
         return generatorFor(spec.kind).generate(spec)
     }
 
+    /** Eyes close for 3 frames about every 3 s (at 24 fps); characters start out of step by stage position. */
+    const val BLINK_PERIOD = 74
+    const val BLINK_SCALE = 0.12f
+    fun isBlinkFrame(frame: Int, anchorX: Float): Boolean =
+        frame >= 12 && (frame + (anchorX * 40f).toInt()) % BLINK_PERIOD in 0..2
+
     /**
      * Converts stage-space [SampledStagePose] entries into validated [AnimationKeyPosePlan]
      * records referencing the blueprint's local coordinate frame (`root` plus any secondary joints).
@@ -306,6 +312,9 @@ object MotionGeneratorRegistry {
                         )
                     }
                 }
+            }
+            if ("eyes" in validJointIds && isBlinkFrame(sample.frameIndex, blueprint.anchorX)) {
+                transforms["eyes"] = AnimationTransform2D(x = 0f, y = 0f, scaleY = BLINK_SCALE)
             }
             AnimationKeyPosePlan(
                 frameIndex = sample.frameIndex,

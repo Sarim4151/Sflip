@@ -80,7 +80,7 @@ Longer or multi-scene stories: see `docs/SCRIPT_WRITING_GUIDE.md` (scene templat
 Each word is drawn with the closest real body and named by the story's word. Full list: the `entityTemplates`
 in `parser/DeterministicSceneCardFallback.kt`.
 
-- **People** (full rig, knees, elbows, face, talking jaw): boy, girl, man, woman, child, king, queen, wizard,
+- **People** (full rig, knees, elbows, face, talking jaw, blinking eyes every ~3 s): boy, girl, man, woman, child, king, queen, wizard,
   witch, knight, doctor, nurse, teacher, astronaut, pirate, ninja, hero, **superhero, villain, scientist,
   professor, chemist, physicist, biologist, astronomer, inventor, engineer, researcher, sidekick, alien**...
   Heroes, kings, knights, wizards get a cape; wizards a hat and beard.
