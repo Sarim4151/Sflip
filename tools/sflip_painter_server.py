@@ -14,6 +14,7 @@ import base64
 import hmac
 import io
 import json
+from pathlib import Path
 import secrets
 import socket
 import threading
@@ -64,19 +65,15 @@ class DiffusersPainter:
                          width=width, height=height, generator=gen).images[0]
 
 
-BRIEF_PROMPT = (
-    "You prepare prompts for a storybook painter. Read the story and answer with JSON only: "
-    '{"scene": "<place, time of day, weather, mood; at most 20 words; no characters>", '
-    '"characters": [{"name": "<name as in the story>", "look": "<species or age, colours, clothes; at most 15 words>"}]}. '
-    "Keep every character the story mentions, at most 6. Story: "
-)
+# The reader's instructions live in a text file next to this script so the owner can edit them.
+BRIEF_PROMPT = (Path(__file__).with_name("sflip_story_reader_prompt.txt").read_text(encoding="utf-8").rstrip() + "\n")
 
 
 def describe_story(script, dry_run, model, ollama_url):
     """Reads the story with a local Ollama model and returns {scene, characters}. Raises with a reason if it can't."""
     if dry_run:
         return {"scene": script[:120], "characters": [], "reader": "dry-run (no model)"}
-    body = json.dumps({"model": model, "prompt": BRIEF_PROMPT + script[:1500], "stream": False, "format": "json"}).encode()
+    body = json.dumps({"model": model, "prompt": BRIEF_PROMPT + script[:3000], "stream": False, "format": "json"}).encode()
     req = urllib.request.Request(ollama_url.rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:

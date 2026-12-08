@@ -581,6 +581,7 @@ object SubjectConstructorRegistry {
                     smooth = true,
                 )
             }
+            parts += scienceDetail(subject.styleHint)
             ConstructedSubjectGeometry(w, h, rootOnly(), parts, "ball", bottomLocalY = 0.96f)
         }
 
@@ -767,6 +768,42 @@ object SubjectConstructorRegistry {
                 "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
             ),
         )
+    }
+
+    /** Ellipse turned by [deg] around its centre (orbits, rings). */
+    private fun tiltedEllipse(cx: Float, cy: Float, rx: Float, ry: Float, deg: Float, segments: Int = 24): List<AnimationDrawingPoint> {
+        val r = Math.toRadians(deg.toDouble())
+        val c = kotlin.math.cos(r).toFloat()
+        val sn = kotlin.math.sin(r).toFloat()
+        return ellipsePoints(0f, 0f, rx, ry, segments).map { AnimationDrawingPoint(cx + it.x * c - it.y * sn, cy + it.x * sn + it.y * c) }
+    }
+
+    private fun dot(id: String, x: Float, y: Float, r: Float, fill: ColorRole, depth: Int) =
+        AnimationDrawingPartPlan(id, "root", ellipsePoints(x, y, r, r, 10), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(x, y), depth, true)
+
+    /**
+     * Science look on top of the round body, chosen by the story word's style hint: atom = small nucleus with
+     * three tilted electron orbits; cell = nucleus; virus = spikes; ringed planet = ring; black hole =
+     * glowing disc. The body itself stays the painted ball, so motion and colour rules do not change.
+     */
+    private fun scienceDetail(hint: String?): List<AnimationDrawingPartPlan> = when (hint) {
+        "atom" -> listOf(0f, 60f, 120f).flatMapIndexed { i, deg ->
+            val orbit = tiltedEllipse(0.5f, 0.5f, 0.44f, 0.15f, deg)
+            listOf(
+                AnimationDrawingPartPlan("orbit_$i", "root", orbit, true, ColorRole.HIGHLIGHT, null, null, 3 + i, true),
+                orbit[i * 7].let { e -> dot("electron_$i", e.x.coerceIn(0.05f, 0.95f), e.y.coerceIn(0.05f, 0.95f), 0.035f, ColorRole.WATER, 7) },
+            )
+        } + listOf(dot("nucleus", 0.5f, 0.5f, 0.11f, ColorRole.RED, 6))
+        "cell" -> listOf(dot("nucleus", 0.56f, 0.46f, 0.15f, ColorRole.SHADOW, 2), dot("nucleolus", 0.58f, 0.44f, 0.05f, ColorRole.ACCENT, 3))
+        "molecule" -> listOf(dot("atom_a", 0.24f, 0.3f, 0.14f, ColorRole.RED, 2), dot("atom_b", 0.76f, 0.3f, 0.14f, ColorRole.RED, 2))
+        "virus" -> (0 until 8).map { i ->
+            val a = i * Math.PI.toFloat() / 4f
+            val cs = kotlin.math.cos(a); val sn = kotlin.math.sin(a)
+            AnimationDrawingPartPlan("spike_$i", "root", listOf(AnimationDrawingPoint(0.5f + cs * 0.44f, 0.5f + sn * 0.44f), AnimationDrawingPoint(0.5f + cs * 0.5f, 0.5f + sn * 0.5f)), false, ColorRole.OUTLINE, null, null, 2, false)
+        }
+        "ringed_planet" -> listOf(AnimationDrawingPartPlan("ring", "root", tiltedEllipse(0.5f, 0.5f, 0.5f, 0.1f, -18f), true, ColorRole.HIGHLIGHT, null, null, 3, true))
+        "black_hole" -> listOf(AnimationDrawingPartPlan("accretion_disc", "root", tiltedEllipse(0.5f, 0.5f, 0.5f, 0.12f, -12f), true, ColorRole.ACCENT, null, null, 3, true))
+        else -> emptyList()
     }
 
     private fun capsule(left: Float, top: Float, right: Float, bottom: Float) = roundedRectanglePoints(left, top, right, bottom, 0.45f, 4)

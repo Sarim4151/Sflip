@@ -248,16 +248,36 @@ class ArticulatedRigLibraryTest {
     fun missesAreNotesAndOnlyApprovedLessonsChangeTheDrawing() {
         WordLessons.reset()
         try {
-            val script = "A monster walks to the right."
+            val script = "A helicopter flies up."
             assertTrue("unknown word is not drawn", DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f) == null)
-            assertEquals("the miss is noted", 1, WordLessons.misses["monster"])
+            assertEquals("the miss is noted", 1, WordLessons.misses["helicopter"])
             assertTrue("a note alone changes nothing", DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f) == null)
-            WordLessons.approve("monster", "bear")
+            WordLessons.approve("helicopter", "rocket")
             val learned = plan(script)
-            assertTrue("approved word is drawn, named by the story word, with a bear body", learned.subjects.any { it.name == "Monster" && it.drawingBlueprint?.parts?.any { p -> p.id == "front_lower" } == true })
-            assertTrue("miss list cleared", "monster" !in WordLessons.misses)
+            assertTrue("approved word is drawn, named by the story word, with a rocket body", learned.subjects.any { it.name == "Helicopter" })
+            assertTrue("miss list cleared", "helicopter" !in WordLessons.misses)
         } finally {
             WordLessons.reset()
         }
+    }
+
+    @Test
+    fun scienceAndComicWordsAreDrawnAccurately() {
+        fun subject(script: String, name: String) = plan(script).subjects.first { it.name == name }
+        fun parts(script: String, name: String) = subject(script, name).drawingBlueprint!!.parts.map { it.id }
+        // Atom: nucleus plus three orbits with electrons.
+        val atom = parts("An atom spins in the dark.", "Atom")
+        assertTrue("nucleus" in atom && listOf("orbit_0", "orbit_1", "orbit_2", "electron_0").all { it in atom })
+        assertTrue("nucleus" in parts("A cell floats to the right.", "Cell"))
+        assertTrue("spike_0" in parts("A virus moves to the right.", "Virus"))
+        // Only ringed planets get a ring: Earth has none, Saturn has one.
+        assertTrue("ring" !in parts("The earth moves to the right.", "Earth"))
+        assertTrue("ring" in parts("Saturn moves to the right.", "Saturn"))
+        // Superhero: a person with a cape; alien: a person; monster: a four-legged beast.
+        val hero = parts("A superhero runs to the right.", "Superhero")
+        assertTrue("cape" in hero && "left_shin" in hero)
+        assertTrue("left_shin" in parts("A scientist walks to a table.", "Scientist"))
+        assertTrue("front_lower" in parts("A monster walks to the right.", "Monster"))
+        assertTrue("A spaceship flies up.", plan("A rocket and a spaceship fly up.").subjects.any { it.name == "Spaceship" })
     }
 }

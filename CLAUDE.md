@@ -1,6 +1,6 @@
 # CLAUDE.md — Sflip
 
-Read this file and `docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md` before editing code.
+Read this file, `HOW_SFLIP_WORKS.md` (how everything works, script format, step by step) and `docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md` before editing code. **Every change or fix must update `HOW_SFLIP_WORKS.md` and the progress list below in the same commit.**
 
 ## Owner notes (take precedence where they clarify the master prompt)
 
@@ -44,6 +44,7 @@ Done:
 - Second generator "Whimsical Storybook Cartoon" beside Cinematic Gouache (`SflipStyle`, `StyleProfiles`, `StyleChooser` on the start screen). Same pipeline; style changes painter prompt, pastel palette, warm-brown line, smoother surface, big shiny eyes. CI 1329/0 for `726e3fc`; local verify 1331/0 for this change. Cartoon blinking, talking mouth, squash-and-stretch, identity sheets: not done.
 - Talking: "says/asks/shouts…" makes a person stand and talk; jaw wedge (`jaw` joint, `mouth_gape` part) flaps ~5 syllables/s and hands gesture; quoted speech sets scene length (2.5 words/s + 0.5 s) unless the script gives seconds. Deterministic path, humans only. Not real phoneme lip-sync; animals/multi-scene/model path not done.
 - Only the speaker talks (nearest person before the speech verb); the listener stands still. Learning (`WordLessons`): story words the parser cannot draw are noted as misses (never change drawings); an approved lesson `approve(word, like)` draws the word with the body of a known word, named by the story word. No UI to approve yet; no automatic learning from verified results yet.
+- Science, comic and documentary words: superhero/villain/scientist/alien (person rig, heroes caped), monster/creature/dinosaur (beast body), spaceship/UFO/satellite (rocket body), castle/city/lab/tower (building); atom (nucleus + 3 orbits + electrons), particle, molecule, cell (nucleus), virus (spikes), planet, Saturn/Uranus (ring), black hole (accretion disc), bubble. Laptop story reader prompt moved to `tools/sflip_story_reader_prompt.txt` (science accuracy, superhero costumes, "What if" stories). Guide: `HOW_SFLIP_WORKS.md`.
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 

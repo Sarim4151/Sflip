@@ -1,0 +1,162 @@
+# How Sflip works (read this first)
+
+This file is the single guide for people and AI agents. **Every change or fix must update it in the same commit**
+(what changed, where the code is, how to use it). Facts here are checked against the code; when a feature is
+only tested in CI/Robolectric and not on the phone, it says **UNVERIFIED**.
+
+Rules from the owner live in `CLAUDE.md` (branch, no FlipaClip, no cloud art, audio policy, reply style).
+
+---
+
+## 1. What happens when you press Start
+
+```
+Story text
+  -> plan  (built-in parser for short single-scene stories, else the on-phone Qwen model)
+  -> style (Cinematic Gouache or Whimsical Storybook Cartoon, chosen on the start screen)
+  -> compile frames (NativeScriptDrawingCompiler: bodies, joints, poses per frame)
+  -> verify (GeneratedAnimationVerifier: things that should move do move)
+  -> paint (optional painter: laptop over Wi-Fi, or the phone model) backdrop + characters
+  -> import into the native editor as editable layers and raster cels (KinetiFrameProjectImporter)
+  -> NativeEditorActivity: edit, play, save
+```
+
+| Step | Code |
+|---|---|
+| Start button, whole pipeline | `app/src/main/java/com/sarim/frameoverlay/MainActivity.kt` |
+| Built-in story parser (words -> characters, actions, timing) | `parser/DeterministicSceneCardFallback.kt` |
+| Bodies (human, animal, robot, dragon, atom, cell...) | `parser/SubjectConstructorRegistry.kt` |
+| Motions (walk, run, jump, fly, wave, talk...) | `parser/MotionGeneratorRegistry.kt`, `parser/ArticulatedPoseLibrary.kt` |
+| Style rules (eyes, palette, line) | `generation/SflipStyle.kt`, `parser/StyleProfiles.kt` |
+| Painting look of every fill | `parser/GouachePaint.kt` |
+| Painter (laptop / phone) | `generation/StoryBackdropPainter.kt`, `generation/LaptopPainter.kt`, `tools/sflip_painter_server.py` |
+| Learning unknown words | `parser/WordLessons.kt` |
+| Import to editable cels | `parser/KinetiFrameProjectImporter.kt` |
+
+All paths above are under `app/src/main/java/com/sarim/frameoverlay/` unless they start with `tools/`.
+
+---
+
+## 2. How to write a story (script format)
+
+Plain English. One scene per Start works best today.
+
+```
+[Who] [does what] [where / to what] [for how long].
+[Who] says "[words]" to [whom].
+```
+
+Examples that work with the built-in parser (no model needed):
+
+```
+A girl walks to a tree and waves.
+A superhero runs to the right for 3 seconds.
+A scientist says "What if the Sun vanished?" to a boy.
+An atom spins in the dark.
+A virus moves to the right.
+Saturn moves to the right.
+A rocket and a spaceship fly up.
+A bear picks up a ball.
+```
+
+Rules the parser follows:
+- **Characters** get a stable ID and are named by your word ("Bear", "Superhero", "Scientist").
+- **Colours** bind to their own noun: "a red cape and a blue ball".
+- **Time**: "for 3 seconds" or "for 48 frames" sets the length. Without it, quoted speech sets it
+  (2.5 words per second + 0.5 s); otherwise the default length is used.
+- **Talking**: says / asks / shouts / replies / whispers / tells / talks / speaks. The speaker is the nearest
+  person named before the verb; only that person's mouth moves; the listener stands still.
+- **Goes to the Qwen model instead** (built-in parser steps aside): more than 800 characters, camera words
+  ("camera pans", "zoom in"), scene breaks ("Scene 2", "cut to", "meanwhile", "fade to").
+- **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, explosion, fire,
+  lightning, waterfall, bicycle, motorcycle, train, boat, ship, sword, guitar, violin, book, phone, computer.
+
+Longer or multi-scene stories: see `docs/SCRIPT_WRITING_GUIDE.md` (scene template for the model path).
+
+---
+
+## 3. What Sflip can draw (built-in word list)
+
+Each word is drawn with the closest real body and named by the story's word. Full list: the `entityTemplates`
+in `parser/DeterministicSceneCardFallback.kt`.
+
+- **People** (full rig, knees, elbows, face, talking jaw): boy, girl, man, woman, child, king, queen, wizard,
+  witch, knight, doctor, nurse, teacher, astronaut, pirate, ninja, hero, **superhero, villain, scientist,
+  professor, chemist, physicist, biologist, astronomer, inventor, engineer, researcher, sidekick, alien**...
+  Heroes, kings, knights, wizards get a cape; wizards a hat and beard.
+- **Robots**: robot, android, droid, cyborg (metal body, antenna).
+- **Animals**: dogs, cats, big cats, bears, wolves, horses, cattle, deer, rabbits, rodents, birds, fowl, fish,
+  sea life, insects, dragons, **monster, creature, beast, ogre, yeti, dinosaur** (four-legged beast body).
+- **Science** (round painted body + accurate detail):
+  - atom, hydrogen, oxygen, carbon, helium, nitrogen -> nucleus + three tilted electron orbits.
+  - electron, proton, neutron, photon, quark, particle, ion, nucleus, neutrino -> small glowing particle.
+  - molecule, crystal -> joined atoms.
+  - cell, bacteria, microbe, amoeba, neuron, blood cell -> membrane + nucleus.
+  - virus, germ, pathogen -> body with spikes.
+  - planet, earth, mars, venus, jupiter, neptune, mercury, pluto, asteroid, comet, meteor -> planet.
+  - saturn, uranus, ringed planet -> planet with ring. black hole, wormhole -> dark disc with glowing ring.
+  - bubble, droplet, raindrop.
+- **Vehicles**: car, truck, bus, rocket, **spaceship, spacecraft, UFO, satellite, space shuttle, probe**.
+- **Places and props**: house, school, **castle, palace, tower, city, skyscraper, lab, museum, temple,
+  hospital**, tree, flower, rock, cloud, sun, moon, hill/mountain, water (river, lake, sea), table, chair,
+  sofa, door, window, ball, box.
+
+Not drawn yet: lab glassware (beaker, flask, microscope), DNA helix, explosions, fire, lightning, and the
+refused words above. With the laptop painter on, the painting can still show them in backdrops.
+
+---
+
+## 4. Styles
+
+Start screen -> "Animation style":
+- **Cinematic Gouache** (default): full gouache pigment texture, line = deep shade of each fill.
+- **Whimsical Storybook Cartoon**: pastel colours, warm brown line, smoother surface, big shiny eyes.
+Same story, cast and motion in both; only the look changes.
+
+---
+
+## 5. The painter (laptop or phone) and the laptop story reader
+
+Setup steps: `docs/painting-model-setup.md`.
+
+1. On the laptop: `python tools/sflip_painter_server.py` (Stable Diffusion 1.5 via diffusers, img2img).
+   It prints the address and a pairing code. Optional story reader: install Ollama, `ollama pull gemma3:4b`.
+2. In Sflip: enter the laptop address and code in the painter card. Phone-only painting needs the owner's
+   converted model .zip (never in git).
+3. On Start, Sflip asks the laptop to **read the story** (`/describe`): it returns the place and each
+   character's look. The reader's instructions are in **`tools/sflip_story_reader_prompt.txt`**: edit that
+   file to teach the laptop AI (science accuracy, superhero costumes, "What if" stories). No code change needed.
+4. Sflip paints the backdrop once, then repaints only the pixels near the characters each drawn frame.
+5. If the painter or reader fails, Start says so (no silent fallback).
+
+Painting on the CMF Phone 1 and on the laptop GPU: **UNVERIFIED** (no device run yet).
+
+---
+
+## 6. Learning from mistakes
+
+`parser/WordLessons.kt`, saved in the app's private `sflip_word_lessons.json`.
+- A refused word is noted as a **miss**. A miss never changes any drawing.
+- `WordLessons.approve(word, like)` teaches: "draw `word` with the body of `like`" (e.g. helicopter -> rocket).
+  The word is then drawn and named by the story's word.
+- Not built yet: an approve screen in the app, learning from verified good results.
+
+---
+
+## 7. How to build, test and ship a change (for agents)
+
+1. Read `CLAUDE.md` and this file. Work on branch `feature/in-app-diagnostics` only. Never touch main,
+   never force-push, never change workflows, signing or `gradle/sflip-audio-policy.gradle.kts`.
+2. Make the smallest change. Add a test next to similar ones (e.g. `app/src/test/.../parser/ArticulatedRigLibraryTest.kt`).
+3. Run `./gradlew verify` (or the Gradle 9.9.1 binary) and record the exact test count.
+4. **Update this file and the progress list in `CLAUDE.md`** in the same commit.
+5. Push, wait for GitHub Actions, report exact counts. Label claims VERIFIED / UNVERIFIED.
+
+---
+
+## 8. Known gaps (be honest)
+
+- Painted characters and multi-scene painting: partial; laptop key-pose painting not started.
+- Camera moves, shot choice from the script: only on the model path, not verified.
+- Lip-sync is a syllable-rate flap, not phonemes. Animals do not talk yet.
+- Phone run of the whole Start -> canvas -> playback: **UNVERIFIED**.
