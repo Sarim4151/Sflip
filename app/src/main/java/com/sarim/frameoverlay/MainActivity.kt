@@ -1077,7 +1077,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     val framePainter = StoryBackdropPainter.framePainter(context, sourceScript, generated)
                                     diagnosticStage = "painting_background"
                                     activePipelineStepLabel = "Painting background..."
-                                    val painted = StoryBackdropPainter.paint(context, sourceScript, generated)
+                                    val painted = keepScreenOnWhile(context) { StoryBackdropPainter.paint(context, sourceScript, generated) }
                                     val paintingNote = painted.status + if (framePainter != null) " Now painting every frame on the laptop." else if (com.sarim.frameoverlay.generation.LaptopPainter.load(context) != null) " Story too long for frame-by-frame painting (max 1000 frames)." else " Frame-by-frame painting needs the laptop painter."
                                     SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrop" to (painted.backdrop != null), "status" to paintingNote))
                                     Toast.makeText(context, paintingNote, Toast.LENGTH_LONG).show()
@@ -1086,7 +1086,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     localScriptBrainStatus = "Importing frames into the native animation studio..."
                                     SflipDiagnostics.log("pipeline", "studio_import_started", mapOf("frames" to generated.frames.size, "stageWidth" to selectedStage.widthPx, "stageHeight" to selectedStage.heightPx))
                                     val importStartMs = android.os.SystemClock.elapsedRealtime()
-                                    val importedProjectId = KinetiFrameProjectImporter.importProject(
+                                    val importedProjectId = keepScreenOnWhile(context) { KinetiFrameProjectImporter.importProject(
                                         context = context,
                                         project = generated,
                                         audioImports = audioToImport,
@@ -1100,7 +1100,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                 activePipelineStepLabel = if (framePainter != null) "Painting frames $completed/$total..." else "Importing $completed/$total frames..."
                                             }
                                         }
-                                    }
+                                    } }
                                     importElapsedMs = android.os.SystemClock.elapsedRealtime() - importStartMs
                                     val totalElapsedMs = android.os.SystemClock.elapsedRealtime() - pipelineStartMs
                                     lastPipelineTimingSummary =
@@ -1288,9 +1288,9 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                     try {
                                                         val framePainter = StoryBackdropPainter.framePainter(context, scriptText, projToImport)
                                                         activePipelineStepLabel = "Painting background..."
-                                                        val painted = StoryBackdropPainter.paint(context, scriptText, projToImport)
+                                                        val painted = keepScreenOnWhile(context) { StoryBackdropPainter.paint(context, scriptText, projToImport) }
                                                         Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
-                                                        val importedId = KinetiFrameProjectImporter.importProject(
+                                                        val importedId = keepScreenOnWhile(context) { KinetiFrameProjectImporter.importProject(
                                                             context = context,
                                                             project = projToImport,
                                                             audioImports = audioToImport,
@@ -1304,7 +1304,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                                     activePipelineStepLabel = "Importing $completed/$total frames..."
                                                                 }
                                                             }
-                                                        }
+                                                        } }
                                                         pendingAudioImports = emptyList()
                                                         storyboardPreviewFrames = emptyList()
                                                         previewedProject = null
@@ -1920,3 +1920,13 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
     }
 }
 
+/** Painting can take many minutes; a sleeping screen can drop Wi-Fi to the laptop and stop the work. */
+private suspend fun <T> keepScreenOnWhile(context: android.content.Context, block: suspend () -> T): T {
+    val window = (context as? android.app.Activity)?.window
+    window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    try {
+        return block()
+    } finally {
+        window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+}
