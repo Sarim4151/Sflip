@@ -98,6 +98,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // Text-only on-device script understanding; model weights are user-selected and stay outside the APK.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    // On-device painting model runtime (Stable Diffusion 1.5 converted for MediaPipe); weights are user-installed, never in the APK.
+    implementation("com.google.mediapipe:tasks-vision-image-generator:0.10.26.1")
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(platform(libs.androidx.compose.bom))

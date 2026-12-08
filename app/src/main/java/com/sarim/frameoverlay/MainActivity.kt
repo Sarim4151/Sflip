@@ -736,6 +736,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                 }
                             }
                         }
+                        PainterModelCard()
 
                         OutlinedTextField(
                             value = scriptText, onValueChange = { scriptText = it },

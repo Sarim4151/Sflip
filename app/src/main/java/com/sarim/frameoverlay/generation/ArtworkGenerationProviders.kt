@@ -471,33 +471,61 @@ class CloudOpenRouterImageProvider(
 }
 
 /**
- * Hardware-honest local on-device provider slot for CMF Phone 1
- * (MediaTek Dimensity 7300, Mali-G615 MC2, MediaTek NPU 655, 6 GB RAM).
- * Fails closed until a verified MediaTek-compatible runtime and user-installed quantized model exist.
+ * Local on-device painter (MediaPipe Image Generator + owner-converted Stable Diffusion 1.5).
+ * Without a context or an installed model it fails closed with LOCAL_RUNTIME_UNAVAILABLE.
+ * CMF Phone 1 (Dimensity 7300, Mali-G615 MC2, 6 GB RAM) speed and memory: UNVERIFIED until the owner runs the self-test.
  */
-class LocalOnDeviceGenerationProvider : ArtworkGenerationProvider {
+class LocalOnDeviceGenerationProvider(private val context: Context? = null) : ArtworkGenerationProvider {
     override val kind: ArtworkGenerationProviderKind = ArtworkGenerationProviderKind.LOCAL_ON_DEVICE
-    override val id: String = "local-on-device-uninstalled"
-    override val defaultModel: String = "none"
+    override val id: String = "local-painter-sd15-mediapipe"
+    override val defaultModel: String = "stable-diffusion-1.5 (MediaPipe converted)"
     override val capabilities = ArtworkGenerationProviderCapabilities(
         supportsReferenceConditioning = false,
         supportsTransparency = false,
         requiresNetwork = false,
         requiresApiKey = false,
-        estimatedRamMb = 0,
+        estimatedRamMb = 2500,
         mediaTekDimensity7300Compatible = false,
-        notes = "No verified MediaTek Dimensity 7300 / 6 GB RAM local diffusion model is bundled. Use cloud generation, user artwork import, or native raster painting.",
+        notes = "Paints 512x512 images on the phone GPU. Runtime 0.10.26.1 is no longer supported by Google; phone speed is unverified.",
     )
 
-    override fun isConfigured(): Boolean = false
+    override fun isConfigured(): Boolean = context?.let { LocalPainterModel.isInstalled(it) } == true
 
-    override suspend fun generate(request: ArtworkGenerationRequest): Result<ArtworkGenerationResult> =
-        Result.failure(
-            ArtworkGenerationException(
-                ArtworkGenerationErrorCode.LOCAL_RUNTIME_UNAVAILABLE,
-                "Local on-device image generation is not installed or verified for CMF Phone 1 (6 GB RAM / MediaTek Dimensity 7300). Select a consented cloud provider, import artwork, or paint in the native raster pad.",
-            ),
-        )
+    override suspend fun generate(request: ArtworkGenerationRequest): Result<ArtworkGenerationResult> {
+        val ctx = context
+        if (ctx == null || !LocalPainterModel.isInstalled(ctx)) {
+            return Result.failure(
+                ArtworkGenerationException(
+                    ArtworkGenerationErrorCode.LOCAL_RUNTIME_UNAVAILABLE,
+                    ctx?.let { LocalPainterModel.inspect(LocalPainterModel.modelDir(it)).problem } ?: "Local painting model is not installed.",
+                ),
+            )
+        }
+        return runCatching {
+            withContext(Dispatchers.Default) {
+                val started = System.currentTimeMillis()
+                val seed = (request.seed ?: request.prompt.hashCode().toLong()).toInt()
+                val painted = LocalPainterModel.paint(ctx, "${request.prompt}, ${LocalPainterModel.STYLE}", seed)
+                val sized = Bitmap.createScaledBitmap(painted, request.widthPx, request.heightPx, true)
+                val bytes = java.io.ByteArrayOutputStream().use { out ->
+                    sized.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
+                }
+                ArtworkGenerationResult(
+                    imageBytes = bytes,
+                    mimeType = "image/png",
+                    widthPx = request.widthPx,
+                    heightPx = request.heightPx,
+                    providerKind = kind,
+                    providerId = id,
+                    modelId = defaultModel,
+                    sha256 = sha256Hex(bytes),
+                    aiDisclosure = "Painted on this phone by a local Stable Diffusion 1.5 model.",
+                    elapsedMs = System.currentTimeMillis() - started,
+                )
+            }
+        }
+    }
 }
 
 /**
