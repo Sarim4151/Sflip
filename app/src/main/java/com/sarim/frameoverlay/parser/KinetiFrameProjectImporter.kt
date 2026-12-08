@@ -174,6 +174,10 @@ object KinetiFrameProjectImporter {
                     val scenes = backgroundRanges(project).filter { it.first in paintedBackdrops }
                     val fitted = scenes.associate { (index, _) -> index to coverCrop(paintedBackdrops.getValue(index), guideW, guideH) }
                     val layerCount = AnimationLayerRouting.requiredLayerCount(project.frames)
+                    // Last finished frame of this scene: still characters keep its paint, only moving ones take new paint.
+                    var prev: Bitmap? = null
+                    var prevFrame: AnimationFrame? = null
+                    var prevBg: Int? = null
                     computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] }.forEach { run ->
                         val frame = project.frames[run.startFrame]
                         val bgIndex = scenes.firstOrNull { run.startFrame in it.second }?.first
@@ -193,14 +197,29 @@ object KinetiFrameProjectImporter {
                         val finished = if (backdrop != null && overlay != null) {
                             withContext(Dispatchers.Default) {
                                 val fitted = coverCrop(painted, guideW, guideH)
-                                keepPaintNearCharacters(backdrop, fitted, overlay).also { fitted.recycle() }
+                                val last = prev
+                                val lastFrame = prevFrame
+                                if (last == null || lastFrame == null || prevBg != bgIndex) {
+                                    keepPaintNearCharacters(backdrop, fitted, overlay)
+                                } else {
+                                    val (moving, still) = (1..layerCount).filter { it != bgIndex }.partition {
+                                        AnimationLayerRouting.contentForLayer(frame, it) != AnimationLayerRouting.contentForLayer(lastFrame, it)
+                                    }
+                                    val now = layersOverlay(frame, moving, guideW, guideH)
+                                    val before = layersOverlay(lastFrame, moving, guideW, guideH)
+                                    val kept = layersOverlay(frame, still, guideW, guideH)
+                                    repaintMovingOnly(last, backdrop, fitted, now, before, kept).also { now.recycle(); before.recycle(); kept.recycle() }
+                                }.also { fitted.recycle() }
                             }
                         } else {
                             painted
                         }
                         overlay?.recycle()
                         frameCache.putFrame("main", run.startFrame, coverCrop(finished, width, height))
-                        if (finished !== painted) finished.recycle()
+                        prev?.recycle()
+                        prev = finished.takeIf { it !== painted }
+                        prevFrame = frame
+                        prevBg = bgIndex
                         painted.recycle()
                         renderedCelCount++
                         if (run.endFrameInclusive > run.startFrame) {
@@ -209,6 +228,7 @@ object KinetiFrameProjectImporter {
                         }
                         onProgress(run.endFrameInclusive + 1, totalFrameCount)
                     }
+                    prev?.recycle()
                 } else if (!hasExplicitLayers) {
                     project.frames.forEachIndexed { frameIndex, frame ->
                         val bitmap = withContext(Dispatchers.Default) {
@@ -979,10 +999,14 @@ object KinetiFrameProjectImporter {
     }
 
     /** Every non-background layer of [frame] drawn onto one transparent bitmap. */
-    internal fun characterOverlay(frame: AnimationFrame, bgIndex: Int, layerCount: Int, w: Int, h: Int): Bitmap {
+    internal fun characterOverlay(frame: AnimationFrame, bgIndex: Int, layerCount: Int, w: Int, h: Int): Bitmap =
+        layersOverlay(frame, (1..layerCount).filter { it != bgIndex }, w, h)
+
+    /** The given layers of [frame] drawn onto one transparent bitmap. */
+    internal fun layersOverlay(frame: AnimationFrame, indices: List<Int>, w: Int, h: Int): Bitmap {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        (1..layerCount).filter { it != bgIndex }.forEach { i ->
+        indices.forEach { i ->
             renderLayer(frame, i, w, h).also { canvas.drawBitmap(it, 0f, 0f, null); it.recycle() }
         }
         return out
@@ -995,21 +1019,51 @@ object KinetiFrameProjectImporter {
     internal fun keepPaintNearCharacters(backdrop: Bitmap, painted: Bitmap, overlay: Bitmap, radius: Int = 6): Bitmap {
         val w = backdrop.width
         val h = backdrop.height
-        val alpha = IntArray(w * h).also { overlay.getPixels(it, 0, w, 0, 0, w, h) }
+        val bg = pixels(backdrop)
+        blendInto(bg, pixels(painted), featherMask(overlay, radius))
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(bg, 0, w, 0, 0, w, h) }
+    }
+
+    /**
+     * Only moving characters are redrawn: starts from the [previous] finished frame, puts the backdrop back
+     * where moving characters were ([movingBefore]), keeps the old paint of still characters ([still]),
+     * and takes new paint only around moving characters now ([movingNow]).
+     */
+    internal fun repaintMovingOnly(
+        previous: Bitmap, backdrop: Bitmap, painted: Bitmap,
+        movingNow: Bitmap, movingBefore: Bitmap, still: Bitmap, radius: Int = 6,
+    ): Bitmap {
+        val w = previous.width
+        val h = previous.height
+        val old = pixels(previous)
+        val out = old.copyOf()
+        blendInto(out, pixels(backdrop), featherMask(movingBefore, radius))
+        blendInto(out, old, featherMask(still, radius))
+        blendInto(out, pixels(painted), featherMask(movingNow, radius))
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, w, 0, 0, w, h) }
+    }
+
+    private fun pixels(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+
+    /** 1 on and a few pixels around the overlay's art, fading to 0. */
+    private fun featherMask(overlay: Bitmap, radius: Int): FloatArray {
+        val w = overlay.width
+        val h = overlay.height
+        val alpha = pixels(overlay)
         var m = FloatArray(w * h) { if ((alpha[it] ushr 24) > 0) 1f else 0f }
         m = boxBlur(m, w, h, radius).let { grown -> FloatArray(grown.size) { if (grown[it] > 0f) 1f else 0f } }
-        m = boxBlur(m, w, h, radius)
-        val bg = IntArray(w * h).also { backdrop.getPixels(it, 0, w, 0, 0, w, h) }
-        val pt = IntArray(w * h).also { painted.getPixels(it, 0, w, 0, 0, w, h) }
-        for (i in bg.indices) {
-            val k = m[i]
+        return boxBlur(m, w, h, radius)
+    }
+
+    private fun blendInto(dst: IntArray, src: IntArray, mask: FloatArray) {
+        for (i in dst.indices) {
+            val k = mask[i]
             if (k <= 0f) continue
-            val a = bg[i]
-            val b = pt[i]
+            val a = dst[i]
+            val b = src[i]
             fun mix(shift: Int) = (((a shr shift) and 0xFF) * (1f - k) + ((b shr shift) and 0xFF) * k).toInt()
-            bg[i] = (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+            dst[i] = (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
         }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(bg, 0, w, 0, 0, w, h) }
     }
 
     /** Separable box blur (running sums), edges clamped. */

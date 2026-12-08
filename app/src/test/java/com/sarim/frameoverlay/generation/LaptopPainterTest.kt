@@ -150,6 +150,22 @@ class LaptopPainterTest {
     }
 
     @Test
+    fun onlyMovingCharactersTakeNewPaintStillOnesKeepTheirFirstPainting() {
+        val w = 64; val h = 32
+        fun solid(c: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(c) }
+        fun box(x0: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { for (x in x0..x0 + 5) for (y in 12..19) setPixel(x, y, 0xFF000000.toInt()) }
+        val backdrop = solid(0xFF2060A0.toInt())
+        val previous = solid(0xFF2060A0.toInt()).apply { for (x in 4..9) for (y in 12..19) setPixel(x, y, 0xFF10A010.toInt()); for (x in 50..55) for (y in 12..19) setPixel(x, y, 0xFFA01010.toInt()) }
+        val newPaint = solid(0xFFE0A040.toInt()) // the laptop repainted everything this frame
+        // Walker moves from x=4 to x=24; the sitter at x=50 does not move.
+        val out = KinetiFrameProjectImporter.repaintMovingOnly(previous, backdrop, newPaint, box(24), box(4), box(50), radius = 2)
+        assertEquals("walker drawn anew", 0xFFE0A040.toInt(), out.getPixel(26, 15))
+        assertEquals("still character keeps its first painting", 0xFFA01010.toInt(), out.getPixel(52, 15))
+        assertEquals("old walker spot back to the backdrop", 0xFF2060A0.toInt(), out.getPixel(6, 15))
+        assertEquals("background untouched", 0xFF2060A0.toInt(), out.getPixel(40, 2))
+    }
+
+    @Test
     fun laptopReadsTheStoryAndThePaintersUseWhatItUnderstood() = runBlocking {
         LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
         val proj = project("Sky • background", "Dragon • subject")

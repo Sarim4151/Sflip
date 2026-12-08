@@ -139,7 +139,11 @@ Setup steps: `docs/painting-model-setup.md`.
 4. Sflip paints **one backdrop per scene** (one per background layer, in story order; each scene's own
    text from the same split the multi-scene planner uses), then repaints only the pixels near the
    characters in each drawn frame, using that frame's scene words and the story's one seed.
-5. Repeated frames are painted once and held. Every painted picture is cached on the phone by sketch,
+5. Timing: 24 frames per second by default. Moving characters get a new drawing every frame; still
+   characters, props and backgrounds are drawn once and reused (held) on every frame. Painted frames:
+   only moving characters take the laptop's new paint (`repaintMovingOnly`); still characters keep their
+   first painting, and the spot a moving character left goes back to the backdrop.
+   Repeated frames are painted once and held. Every painted picture is cached on the phone by sketch,
    prompt, seed and style (`ArtworkGenerationRouter`), so a Start that was cut off (laptop off, Wi-Fi lost)
    can be run again and asks the laptop only for the frames it has not painted. The story reader runs
    at temperature 0 with a fixed seed so the same story reads the same way and the cache still matches.
