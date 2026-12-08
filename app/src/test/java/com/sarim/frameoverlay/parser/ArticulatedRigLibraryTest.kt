@@ -177,4 +177,17 @@ class ArticulatedRigLibraryTest {
             assertTrue("QA failed for '$script': ${qa.failures}", qa.passed)
         }
     }
+
+    @Test
+    fun humanFaceHasEyesPupilsBrowsAndGenderedHair() {
+        fun parts(script: String) = blueprintWith(plan(script), "left_shin").second.parts
+        val girl = parts("A girl waves at a dog.")
+        listOf("left_eye", "right_eye", "left_pupil", "right_pupil", "left_brow", "left_cheek", "back_hair").forEach { id ->
+            assertTrue("missing $id", girl.any { it.id == id && it.jointId == "head" })
+        }
+        val girlHairBottom = girl.first { it.id == "back_hair" }.points.maxOf { it.y }
+        val boyHairBottom = parts("A boy walks from the left to the right across a grey floor.").first { it.id == "back_hair" }.points.maxOf { it.y }
+        assertTrue("girl hair reaches the shoulders ($girlHairBottom vs $boyHairBottom)", girlHairBottom > boyHairBottom + 0.05f)
+        assertEquals("depth orders are unique", girl.size, girl.map { it.depthOrder }.distinct().size)
+    }
 }

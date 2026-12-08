@@ -330,7 +330,7 @@ object DeterministicSceneCardFallback {
             val sub = AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = tmpl.label.replaceFirstChar { it.uppercase() },
-                description = "A stylized 2D ${tmpl.label}.",
+                description = "A stylized 2D ${tmpl.label} (${ent.matchedWord.lowercase()}).",
                 shape = tmpl.shape,
                 color = ent.color,
                 x = propX,
@@ -426,7 +426,7 @@ object DeterministicSceneCardFallback {
                 builtSubjects += AnimationSceneCardSubject(
                     id = tmpl.key,
                     name = tmpl.label.replaceFirstChar { it.uppercase() },
-                    description = "A stylized 2D ${tmpl.label} watching quietly from the ground.",
+                    description = "A stylized 2D ${tmpl.label} (${ent.matchedWord.lowercase()}) watching quietly from the ground.",
                     shape = tmpl.shape,
                     color = ent.color,
                     x = wx,
@@ -480,7 +480,7 @@ object DeterministicSceneCardFallback {
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = tmpl.label.replaceFirstChar { it.uppercase() },
-                description = "A stylized 2D ${tmpl.label}.",
+                description = "A stylized 2D ${tmpl.label} (${ent.matchedWord.lowercase()}).",
                 shape = tmpl.shape,
                 color = ent.color,
                 x = startPos.x,

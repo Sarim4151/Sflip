@@ -700,23 +700,34 @@ object SubjectConstructorRegistry {
                 ),
                 true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.50f, 0.49f), 9, false,
             ),
+            backHairPart(subject),
             AnimationDrawingPartPlan("head", "head", ellipsePoints(0.50f, 0.19f, 0.14f, 0.12f, 18), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.50f, 0.20f), 10, true),
             AnimationDrawingPartPlan(
                 "hair_cap", "head",
                 listOf(
-                    AnimationDrawingPoint(0.36f, 0.16f),
-                    AnimationDrawingPoint(0.40f, 0.08f),
-                    AnimationDrawingPoint(0.50f, 0.06f),
-                    AnimationDrawingPoint(0.60f, 0.08f),
-                    AnimationDrawingPoint(0.64f, 0.16f),
-                    AnimationDrawingPoint(0.55f, 0.13f),
-                    AnimationDrawingPoint(0.45f, 0.13f),
-                    AnimationDrawingPoint(0.36f, 0.16f),
+                    AnimationDrawingPoint(0.355f, 0.18f),
+                    AnimationDrawingPoint(0.37f, 0.10f),
+                    AnimationDrawingPoint(0.44f, 0.06f),
+                    AnimationDrawingPoint(0.53f, 0.055f),
+                    AnimationDrawingPoint(0.61f, 0.08f),
+                    AnimationDrawingPoint(0.645f, 0.17f),
+                    AnimationDrawingPoint(0.60f, 0.135f),
+                    AnimationDrawingPoint(0.56f, 0.15f),
+                    AnimationDrawingPoint(0.52f, 0.12f),
+                    AnimationDrawingPoint(0.47f, 0.145f),
+                    AnimationDrawingPoint(0.42f, 0.125f),
+                    AnimationDrawingPoint(0.355f, 0.18f),
                 ),
-                true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.095f), 11, true,
+                true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.09f), 11, true,
             ),
-            AnimationDrawingPartPlan("left_eye", "head", listOf(AnimationDrawingPoint(0.45f, 0.185f), AnimationDrawingPoint(0.45f, 0.205f)), false, ColorRole.OUTLINE, null, null, 12, false),
-            AnimationDrawingPartPlan("right_eye", "head", listOf(AnimationDrawingPoint(0.55f, 0.185f), AnimationDrawingPoint(0.55f, 0.205f)), false, ColorRole.OUTLINE, null, null, 13, false),
+        ) + listOf(0.445f to "left", 0.555f to "right").flatMap { (ex, side) ->
+            listOf(
+                AnimationDrawingPartPlan("${side}_eye", "head", ellipsePoints(ex, 0.195f, 0.03f, 0.032f, 14), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(ex, 0.195f), 12, true),
+                AnimationDrawingPartPlan("${side}_pupil", "head", ellipsePoints(ex + 0.004f, 0.199f, 0.017f, 0.02f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex + 0.004f, 0.199f), 12, true),
+                AnimationDrawingPartPlan("${side}_brow", "head", listOf(AnimationDrawingPoint(ex - 0.025f, 0.155f), AnimationDrawingPoint(ex, 0.148f), AnimationDrawingPoint(ex + 0.025f, 0.153f)), false, ColorRole.HAIR, null, null, 12, true),
+                AnimationDrawingPartPlan("${side}_cheek", "head", ellipsePoints(ex + (if (side == "left") -0.03f else 0.03f), 0.235f, 0.02f, 0.011f, 10), true, ColorRole.ACCENT, ColorRole.ACCENT, AnimationDrawingPoint(ex + (if (side == "left") -0.03f else 0.03f), 0.235f), 12, true),
+            )
+        } + listOf(
             buildHumanMouthPart(subject),
             AnimationDrawingPartPlan("right_arm", "right_arm", rectanglePoints(0.645f, 0.35f, 0.735f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.41f), 15, false),
             AnimationDrawingPartPlan("right_forearm", "right_forearm", rectanglePoints(0.65f, 0.455f, 0.73f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.52f), 16, false),
@@ -726,7 +737,7 @@ object SubjectConstructorRegistry {
             scaleX = subject.width,
             scaleY = subject.height,
             joints = joints,
-            parts = parts,
+            parts = parts.mapIndexed { i, part -> part.copy(depthOrder = i) },
             kind = "human",
             bottomLocalY = 0.96f,
             secondaryJointIds = listOf(
@@ -734,6 +745,25 @@ object SubjectConstructorRegistry {
                 "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
             ),
         )
+    }
+
+    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|grandma|sister|daughter|she|her)\b""", RegexOption.IGNORE_CASE)
+
+    /** Hair mass behind the head: shoulder-length for feminine descriptions, a short crown otherwise. */
+    private fun backHairPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
+        val long = longHairWords.containsMatchIn("${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}")
+        val points = if (long) {
+            listOf(
+                AnimationDrawingPoint(0.50f, 0.045f), AnimationDrawingPoint(0.62f, 0.07f), AnimationDrawingPoint(0.67f, 0.16f),
+                AnimationDrawingPoint(0.68f, 0.28f), AnimationDrawingPoint(0.66f, 0.37f), AnimationDrawingPoint(0.58f, 0.35f),
+                AnimationDrawingPoint(0.50f, 0.31f), AnimationDrawingPoint(0.42f, 0.35f), AnimationDrawingPoint(0.34f, 0.37f),
+                AnimationDrawingPoint(0.32f, 0.28f), AnimationDrawingPoint(0.33f, 0.16f), AnimationDrawingPoint(0.38f, 0.07f),
+                AnimationDrawingPoint(0.50f, 0.045f),
+            )
+        } else {
+            ellipsePoints(0.50f, 0.165f, 0.15f, 0.12f, 18)
+        }
+        return AnimationDrawingPartPlan("back_hair", "head", points, true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.09f), 10, true)
     }
 
     private fun buildAnimal(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {
