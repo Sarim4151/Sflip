@@ -20,13 +20,13 @@ object StoryBackdropPainter {
         if (backgrounds != 1) {
             return Outcome(null, "Painted background skipped: $backgrounds background layers (one painting per scene is not built yet).")
         }
-        // shortcut: prompt is the raw story text, so the painter may add characters to the scenery; upgrade to the plan's environment description.
+        val cast = castNames(project)
         val request = ArtworkGenerationRequest(
             purpose = ArtworkGenerationPurpose.ENVIRONMENT_LAYER,
-            prompt = "empty storybook scenery, wide establishing shot, no people, no animals, setting of: ${script.trim().take(300)}",
+            prompt = "empty storybook scenery, wide establishing shot, no people, no animals, setting of: ${withoutCast(script, cast).take(300)}",
             widthPx = 768,
             heightPx = 432,
-            negativePrompt = "people, person, child, character, animal, creature",
+            negativePrompt = (listOf("people, person, child, character, animal, creature") + cast).joinToString(", "),
             seed = script.trim().hashCode().toLong(),
         )
         val result = try {
@@ -47,15 +47,16 @@ object StoryBackdropPainter {
      * no laptop painter is paired (the phone runtime cannot repaint sketches). Every frame uses the
      * same seed and prompt so the painted look stays steady from frame to frame.
      */
-    fun framePainter(context: Context, script: String): (suspend (Bitmap) -> Bitmap)? {
+    fun framePainter(context: Context, script: String, project: AnimationProject): (suspend (Bitmap) -> Bitmap)? {
         if (LaptopPainter.load(context) == null) return null
         val router = ArtworkGenerationRouter(context, listOf(LocalOnDeviceGenerationProvider(context)))
         val seed = script.trim().hashCode().toLong()
+        val cast = castNames(project).joinToString(", ")
         return { guide ->
             val sketch = java.io.ByteArrayOutputStream().use { out -> guide.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
             val request = ArtworkGenerationRequest(
                 purpose = ArtworkGenerationPurpose.ANIMATION_KEY_CEL,
-                prompt = "storybook animation frame: ${script.trim().take(300)}",
+                prompt = "storybook animation frame" + (if (cast.isNotEmpty()) " of $cast" else "") + ": ${script.trim().take(300)}",
                 widthPx = guide.width,
                 heightPx = guide.height,
                 seed = seed,
@@ -67,4 +68,15 @@ object StoryBackdropPainter {
             BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size) ?: error("Painted frame is unreadable.")
         }
     }
+
+    /** Names of the story's characters and props: every layer that is not background or shadow. */
+    internal fun castNames(project: AnimationProject): List<String> =
+        project.layerNames.values.map { it.substringBeforeLast(" • ") to it.substringAfterLast(" • ") }
+            .filter { (_, role) -> role != "background" && role != "ground" }
+            .map { it.first.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    /** The story with the cast's names cut out, so the backdrop prompt names only the place. */
+    internal fun withoutCast(script: String, cast: List<String>): String =
+        cast.fold(script.trim()) { text, name -> text.replace(Regex("""\b${Regex.escape(name)}\b""", RegexOption.IGNORE_CASE), "") }
+            .replace(Regex("""\s+"""), " ").trim()
 }

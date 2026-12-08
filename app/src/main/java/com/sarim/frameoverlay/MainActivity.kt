@@ -1074,7 +1074,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         return@launch
                                     }
 
-                                    val framePainter = StoryBackdropPainter.framePainter(context, sourceScript)
+                                    val framePainter = StoryBackdropPainter.framePainter(context, sourceScript, generated)
                                     diagnosticStage = "painting_background"
                                     activePipelineStepLabel = "Painting background..."
                                     val painted = StoryBackdropPainter.paint(context, sourceScript, generated)
@@ -1286,7 +1286,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                 val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
                                                 localTaskJob = scope.launch {
                                                     try {
-                                                        val framePainter = StoryBackdropPainter.framePainter(context, scriptText)
+                                                        val framePainter = StoryBackdropPainter.framePainter(context, scriptText, projToImport)
                                                         activePipelineStepLabel = "Painting background..."
                                                         val painted = StoryBackdropPainter.paint(context, scriptText, projToImport)
                                                         Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()

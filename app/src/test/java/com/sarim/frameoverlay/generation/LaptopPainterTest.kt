@@ -78,7 +78,10 @@ class LaptopPainterTest {
         val painted = StoryBackdropPainter.paint(context, "A girl walks in a forest.", oneScene)
         assertEquals(64, painted.backdrop!!.width)
         assertTrue(painted.status, painted.status.contains("laptop: fake GPU"))
-        assertTrue(lastJob, lastJob.contains("no people") && lastJob.contains("A girl walks in a forest."))
+        val job = org.json.JSONObject(lastJob)
+        // Cast names leave the backdrop prompt and join the negative prompt, so the scenery stays empty.
+        assertTrue(job.getString("prompt"), job.getString("prompt").contains("setting of: A walks in a forest."))
+        assertTrue(job.getString("negative"), job.getString("negative").contains(", Girl"))
         val twoScenes = StoryBackdropPainter.paint(context, "x", project("Sky • background", "Room • background"))
         assertNull(twoScenes.backdrop)
     }
@@ -101,7 +104,7 @@ class LaptopPainterTest {
 
     @Test
     fun everyFrameIsRepaintedFromItsPoseSketchOnTheLaptopOnly() = runBlocking {
-        assertNull("no laptop: no frame-by-frame painter", StoryBackdropPainter.framePainter(context, "A boy runs."))
+        assertNull("no laptop: no frame-by-frame painter", StoryBackdropPainter.framePainter(context, "A boy runs.", project("Park • background", "Boy • subject", "Contact Shadows • ground")))
         val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
         val guided = ArtworkGenerationRequest(
             ArtworkGenerationPurpose.ANIMATION_KEY_CEL, "frame", 128, 72,
@@ -110,9 +113,9 @@ class LaptopPainterTest {
         val phone = LocalOnDeviceGenerationProvider(context).generate(guided).exceptionOrNull() as ArtworkGenerationException
         assertEquals(ArtworkGenerationErrorCode.UNSUPPORTED_BY_PROVIDER, phone.code)
         LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
-        val painted = StoryBackdropPainter.framePainter(context, "A boy runs.")!!(sketch)
+        val painted = StoryBackdropPainter.framePainter(context, "A boy runs.", project("Park • background", "Boy • subject", "Contact Shadows • ground"))!!(sketch)
         assertEquals(64, painted.width)
-        assertTrue(lastJob.contains("guide_png") && lastJob.contains("\"strength\"") && lastJob.contains("\"width\":128"))
+        assertTrue(lastJob.contains("guide_png") && lastJob.contains("\"strength\"") && lastJob.contains("\"width\":128") && org.json.JSONObject(lastJob).getString("prompt").contains("frame of Boy: A boy runs."))
     }
 
     @Test

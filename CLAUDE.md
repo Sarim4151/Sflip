@@ -34,7 +34,8 @@ Done:
 - Painting model (owner decision): MediaPipe Image Generator + SD 1.5 converted on PC (`tools/convert_painter_model.py`), .zip importer, self-test (`df01f39`). Optional laptop painter over Wi-Fi with pairing code (`tools/sflip_painter_server.py`), phone-only kept (`ee33ef1`). CI 1322/0. Google marked the MediaPipe image generator unsupported (Feb 2026).
 - Start paints one story backdrop (laptop or phone painter) and puts it on the editable background layer; no painter = shapes, with a status message; painter failure stops Start and reports it (`StoryBackdropPainter`).
 - Frame-by-frame painting on the laptop: each drawn frame's pose sketch is repainted (img2img), held frames reuse it; no cut-out limbs (`04e84be`). CI 1325/0.
-- Steady background: backdrop painted once; per frame only pixels near the characters take the new paint, feathered edge (`keepPaintNearCharacters`). Local verify 1326/0.
+- Steady background: backdrop painted once; per frame only pixels near the characters take the new paint, feathered edge (`keepPaintNearCharacters`) (`671ec75`). CI 1326/0.
+- Painter prompts use the cast from layer names: backdrop prompt drops cast names (they go to the negative prompt); frame prompt names the cast. Local verify 1326/0.
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 
