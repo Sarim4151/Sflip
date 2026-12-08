@@ -883,6 +883,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                             defaultDurationSec = defaultDurationSec,
                                         )
                                     } else null
+                                    com.sarim.frameoverlay.parser.WordLessons.load(context)
                                     val deterministicPlan = if (useDeterministic) {
                                         redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
                                             script = sourceScript,
@@ -891,6 +892,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                             defaultDurationSec = defaultDurationSec,
                                         )
                                     } else null
+                                    com.sarim.frameoverlay.parser.WordLessons.save(context)
                                     val semanticPlan = if (deterministicPlan != null) {
                                         routeLabel = when {
                                             explicitUserApprovedFallback -> "deterministic_user_approved_fallback"

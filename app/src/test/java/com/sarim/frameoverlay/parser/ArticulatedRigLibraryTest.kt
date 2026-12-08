@@ -234,4 +234,30 @@ class ArticulatedRigLibraryTest {
         // An explicit time in the script still wins.
         assertEquals(24 * 3, plan("A girl says \"Hello there, my good old friend, how are you today?\" for 3 seconds.").totalFrames)
     }
+
+    @Test
+    fun onlyTheSpeakerTalksAndTheListenerStandsStill() {
+        val p = plan("A girl says \"Hello there, my good old friend!\" to a boy.")
+        val talkers = p.subjects.filter { s -> rotationRange(p, s.id, "jaw") > 20f }
+        assertEquals("exactly one mouth moves", 1, talkers.size)
+        val listener = p.subjects.first { it.drawingBlueprint?.parts?.any { x -> x.id == "mouth_gape" } == true && it !in talkers }
+        assertTrue("listener does not walk away", p.actions.filter { it.subjectId == listener.id }.none { it.actionName.contains("move") || it.actionName.contains("walk") })
+    }
+
+    @Test
+    fun missesAreNotesAndOnlyApprovedLessonsChangeTheDrawing() {
+        WordLessons.reset()
+        try {
+            val script = "A monster walks to the right."
+            assertTrue("unknown word is not drawn", DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f) == null)
+            assertEquals("the miss is noted", 1, WordLessons.misses["monster"])
+            assertTrue("a note alone changes nothing", DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f) == null)
+            WordLessons.approve("monster", "bear")
+            val learned = plan(script)
+            assertTrue("approved word is drawn, named by the story word, with a bear body", learned.subjects.any { it.name == "Monster" && it.drawingBlueprint?.parts?.any { p -> p.id == "front_lower" } == true })
+            assertTrue("miss list cleared", "monster" !in WordLessons.misses)
+        } finally {
+            WordLessons.reset()
+        }
+    }
 }

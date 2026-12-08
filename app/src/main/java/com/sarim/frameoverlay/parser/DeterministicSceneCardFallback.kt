@@ -67,6 +67,16 @@ object DeterministicSceneCardFallback {
         val nameFromWord: Boolean = false,
     )
 
+    /** Approved lessons act as extra templates: the new word is drawn with the body of the word it looks like. */
+    private fun templatesWithLessons(): List<EntityTemplate> {
+        val lessons = WordLessons.aliases
+        if (lessons.isEmpty()) return entityTemplates
+        return entityTemplates + lessons.mapNotNull { (word, like) ->
+            val base = entityTemplates.firstOrNull { it.regex.containsMatchIn(like) } ?: return@mapNotNull null
+            base.copy(key = "learned_$word", regex = Regex("""\b${Regex.escape(word)}s?\b""", RegexOption.IGNORE_CASE), nameFromWord = true)
+        }
+    }
+
     private val entityTemplates: List<EntityTemplate> = listOf(
         EntityTemplate("rounded_box", Regex("""\brounded[\s-]?(?:rectangle|rect|box|square)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ROUNDED_RECTANGLE, "rounded box", null, 0.24f, 0.15f, ColorRole.WATER),
         EntityTemplate("rect_box", Regex("""\b(?:rectangular\s+box|rectangle|rectangular\s+block)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.RECTANGLE, "rectangular box", null, 0.24f, 0.15f, ColorRole.WATER),
@@ -167,7 +177,11 @@ object DeterministicSceneCardFallback {
         if (text.isBlank() || text.length > 800 || fps !in 1..60) return null
         if (cameraMovePattern.containsMatchIn(text)) return null
         if (multiScenePattern.containsMatchIn(text)) return null
-        if (unsupportedNounPattern.containsMatchIn(text)) return null
+        val unsupported = unsupportedNounPattern.findAll(text).map { it.value.lowercase() }.filter { it !in WordLessons.aliases }.toList()
+        if (unsupported.isNotEmpty()) {
+            unsupported.forEach(WordLessons::recordMiss)
+            return null
+        }
 
         val durationSec = extractDuration(text, fps, defaultDurationSec) ?: return null
 
@@ -187,7 +201,7 @@ object DeterministicSceneCardFallback {
             """\b(?:and|plus|alongside)\s+(?:a|an|another|second|different|separate)\s+(?:(?:blue|red|green|brown|white|black|yellow|orange|rectangular|square|rounded)\s+){0,3}(?:box|rectangle|block|cube)\b""",
             RegexOption.IGNORE_CASE,
         ).containsMatchIn(text)
-        for (tmpl in entityTemplates) {
+        for (tmpl in templatesWithLessons()) {
             // A later generic "box" mention normally refers back to the already detected
             // rectangular/square/rounded box. Do not turn that coreference into a second actor.
             // Keep the generic template available when the script explicitly introduces another box.
@@ -702,11 +716,20 @@ object DeterministicSceneCardFallback {
                 AnimationSceneCardAction("stop_and_hold", 0.94f, 1.0f),
             )
         }
-        // A person who speaks stands and talks (jaw flaps, hands gesture) for the whole scene.
-        if (tmpl.shape == AnimationSceneCardShape.HUMAN &&
-            Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|talking|speaks?|speaking)\b""").containsMatchIn(lower)
-        ) {
-            return listOf(AnimationSceneCardAction("converse", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+        // The speaker stands and talks (jaw flaps, hands gesture); the listener stands still.
+        if (tmpl.shape == AnimationSceneCardShape.HUMAN) {
+            val verb = Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|talking|speaks?|speaking)\b""").find(lower)
+            if (verb != null) {
+                val humans = templatesWithLessons().filter { it.shape == AnimationSceneCardShape.HUMAN }
+                    .mapNotNull { t -> t.regex.find(text)?.range?.first?.let { t to it } }
+                val speaker = humans.filter { it.second < verb.range.first }.maxByOrNull { it.second }
+                    ?: humans.minByOrNull { it.second }
+                return if (speaker?.first === tmpl) {
+                    listOf(AnimationSceneCardAction("converse", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+                } else {
+                    listOf(AnimationSceneCardAction("stop_and_hold", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+                }
+            }
         }
         // Test C pattern: human walks toward target, stops, and waves.
         if (tmpl.shape == AnimationSceneCardShape.HUMAN &&
