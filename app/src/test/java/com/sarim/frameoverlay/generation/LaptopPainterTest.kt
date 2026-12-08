@@ -26,12 +26,19 @@ class LaptopPainterTest {
         Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366AA.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, out)
     }.toByteArray()
     private var lastJob = ""
+    private var lastDescribe = ""
+    private var describeDown = false
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { ex ->
             val ok = ex.requestHeaders.getFirst("X-Sflip-Code") == "123456"
             val body = when {
                 !ok -> "{\"error\":\"wrong pairing code\"}".toByteArray()
                 ex.requestURI.path == "/health" -> "{\"painter\":\"fake GPU\"}".toByteArray()
+                ex.requestURI.path == "/describe" -> {
+                    lastDescribe = String(ex.requestBody.readBytes())
+                    if (describeDown) "{\"error\":\"Ollama is not answering\"}".toByteArray().also { ex.sendResponseHeaders(503, it.size.toLong()); ex.responseBody.use { o -> o.write(it) }; return@createContext }
+                    "{\"scene\":\"a stone castle roof at dawn\",\"characters\":[{\"name\":\"Dragon\",\"look\":\"grey scales, red wings\"}],\"reader\":\"fake ollama\"}".toByteArray()
+                }
                 else -> { lastJob = String(ex.requestBody.readBytes()); png }
             }
             ex.sendResponseHeaders(if (ok) 200 else 403, body.size.toLong())
@@ -75,6 +82,7 @@ class LaptopPainterTest {
         assertNull(none.backdrop)
         assertTrue(none.status, none.status.contains("No painter"))
         LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        describeDown = true // raw-word path: the laptop's story reader has its own tests below
         val painted = StoryBackdropPainter.paint(context, "A girl walks in a forest.", oneScene)
         assertEquals(64, painted.backdrop!!.width)
         assertTrue(painted.status, painted.status.contains("laptop: fake GPU"))
@@ -133,5 +141,31 @@ class LaptopPainterTest {
         assertEquals(0xFF2060A0.toInt(), out.getPixel(2, 2)) // far away: the one backdrop
         val edge = out.getPixel(40, 15) // feathered edge: a mix of both
         assertTrue(edge != 0xFFE0A040.toInt() && edge != 0xFF2060A0.toInt())
+    }
+
+    @Test
+    fun laptopReadsTheStoryAndThePaintersUseWhatItUnderstood() = runBlocking {
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        val proj = project("Sky • background", "Dragon • subject")
+        val story = "A dragon lands on a castle roof at dawn."
+        val painted = StoryBackdropPainter.paint(context, story, proj)
+        assertTrue(lastDescribe, lastDescribe.contains("castle roof"))
+        assertTrue(painted.status, painted.status.contains("Story read by fake ollama"))
+        val backdropJob = org.json.JSONObject(lastJob)
+        assertTrue(backdropJob.getString("prompt"), backdropJob.getString("prompt").contains("setting of: a stone castle roof at dawn"))
+        assertTrue(backdropJob.getString("negative").contains("Dragon"))
+        val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
+        StoryBackdropPainter.framePainter(context, story, proj)!!(sketch)
+        val frameJob = org.json.JSONObject(lastJob).getString("prompt")
+        assertTrue(frameJob, frameJob.contains("stone castle roof at dawn") && frameJob.contains("Dragon: grey scales, red wings"))
+    }
+
+    @Test
+    fun ifTheLaptopCannotReadTheStoryItIsReportedAndRawWordsAreUsed() = runBlocking {
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        describeDown = true
+        val painted = StoryBackdropPainter.paint(context, "A fox sleeps under a pine tree.", project("Sky • background", "Fox • subject"))
+        assertTrue(painted.status, painted.status.contains("Laptop did not read the story") && painted.status.contains("Ollama is not answering"))
+        assertTrue(org.json.JSONObject(lastJob).getString("prompt").contains("sleeps under a pine tree"))
     }
 }

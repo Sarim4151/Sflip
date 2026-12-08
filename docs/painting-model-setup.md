@@ -43,3 +43,15 @@ frame becomes one editable cel on the "Painted frames" layer. Repeated frames ar
 Phone-only paints the background once; the phone runtime cannot repaint sketches yet.
 
 Laptop speed on the RTX 3050 Ti (4 GB) is UNVERIFIED; expect seconds per picture, not minutes.
+
+## Story reader on the laptop (any subject)
+
+The phone only knows a fixed list of bodies. To paint **any** subject, the laptop reads the story first
+and tells the painter what the place and each character look like.
+
+1. Install Ollama on the laptop and run `ollama pull gemma3:4b` (any local text model works).
+2. Start the painter as before. Add `--ollama-model <name>` to use another model.
+3. In Sflip, press Start. The phone asks the laptop to read the story, then paints with its answer.
+
+If Ollama is off, Sflip says so in the Start message and paints from the raw story words (not silent).
+UNVERIFIED on real hardware: only tested against a fake laptop and the dry-run server.

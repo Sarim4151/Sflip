@@ -17,6 +17,7 @@ import json
 import secrets
 import socket
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_SIDE = 1024
@@ -63,7 +64,33 @@ class DiffusersPainter:
                          width=width, height=height, generator=gen).images[0]
 
 
-def make_handler(painter, code):
+BRIEF_PROMPT = (
+    "You prepare prompts for a storybook painter. Read the story and answer with JSON only: "
+    '{"scene": "<place, time of day, weather, mood; at most 20 words; no characters>", '
+    '"characters": [{"name": "<name as in the story>", "look": "<species or age, colours, clothes; at most 15 words>"}]}. '
+    "Keep every character the story mentions, at most 6. Story: "
+)
+
+
+def describe_story(script, dry_run, model, ollama_url):
+    """Reads the story with a local Ollama model and returns {scene, characters}. Raises with a reason if it can't."""
+    if dry_run:
+        return {"scene": script[:120], "characters": [], "reader": "dry-run (no model)"}
+    body = json.dumps({"model": model, "prompt": BRIEF_PROMPT + script[:1500], "stream": False, "format": "json"}).encode()
+    req = urllib.request.Request(ollama_url.rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            reply = json.loads(json.loads(resp.read())["response"])
+    except OSError as e:
+        raise RuntimeError(f"Ollama is not answering at {ollama_url} (is it running, with model {model} pulled?): {e}")
+    scene = str(reply["scene"]).strip()
+    people = [{"name": str(c["name"]).strip()[:40], "look": str(c["look"]).strip()[:120]} for c in reply.get("characters", [])[:6]]
+    if not scene:
+        raise RuntimeError(f"Ollama model {model} returned an empty scene.")
+    return {"scene": scene[:200], "characters": people, "reader": f"ollama {model}"}
+
+
+def make_handler(painter, code, reader):
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -88,10 +115,21 @@ def make_handler(painter, code):
                 self._send(200, "application/json", json.dumps({"painter": painter.name}).encode())
 
         def do_POST(self):
-            if self.path != "/paint":
+            if self.path not in ("/paint", "/describe"):
                 return self._send(404, "text/plain", b"not found")
             if not self._authorized():
                 return
+            if self.path == "/describe":
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length > 100_000:
+                        raise ValueError("request too large")
+                    script = str(json.loads(self.rfile.read(length))["script"])
+                    return self._send(200, "application/json", json.dumps(reader(script)).encode())
+                except (KeyError, ValueError, TypeError, json.JSONDecodeError) as e:
+                    return self._send(400, "application/json", json.dumps({"error": str(e)}).encode())
+                except Exception as e:  # Ollama down, bad reply: say so, keep serving
+                    return self._send(503, "application/json", json.dumps({"error": str(e)}).encode())
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if length > 8_000_000:
@@ -144,12 +182,14 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--code", help="pairing code (default: random)")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--ollama-model", default="gemma3:4b", help="local Ollama model that reads the story")
+    ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = ap.parse_args()
     if not args.dry_run and not args.weights:
         ap.error("--weights is required (or use --dry-run)")
     painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights)
     code = args.code or f"{secrets.randbelow(10**6):06d}"
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(painter, code))
+    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(painter, code, lambda script: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url)))
     print(f"Sflip painter ready: {painter.name}", flush=True)
     print(f"In Sflip enter laptop address {lan_ip()}:{args.port} and pairing code {code}", flush=True)
     server.serve_forever()

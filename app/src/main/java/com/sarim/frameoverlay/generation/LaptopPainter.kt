@@ -56,6 +56,27 @@ object LaptopPainter {
         return bytes
     }
 
+    /** What the laptop's story reader understood: the place, and what each character looks like. */
+    class Brief(val scene: String, val cast: List<Pair<String, String>>, val reader: String)
+
+    /** Asks the laptop (Ollama) to read the story; throws with the reason when it can't. */
+    fun describe(config: Config, script: String): Brief {
+        val conn = open(config, "/describe", 3_000, 120_000)
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(JSONObject().put("script", script.take(1500)).toString().toByteArray()) }
+        return conn.useResponse { bytes ->
+            val json = JSONObject(String(bytes))
+            val people = json.optJSONArray("characters")
+            Brief(
+                scene = json.getString("scene"),
+                cast = (0 until (people?.length() ?: 0)).map { people!!.getJSONObject(it).let { c -> c.getString("name") to c.getString("look") } },
+                reader = json.optString("reader", "laptop"),
+            )
+        }
+    }
+
     private fun open(config: Config, path: String, connectMs: Int, readMs: Int): HttpURLConnection =
         (URL(config.baseUrl + path).openConnection() as HttpURLConnection).apply {
             connectTimeout = connectMs
