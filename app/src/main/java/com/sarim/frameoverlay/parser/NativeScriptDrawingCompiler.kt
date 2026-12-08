@@ -313,7 +313,7 @@ object NativeScriptDrawingCompiler {
         )
     }
 
-    private fun transformLocalPoint(
+    internal fun transformLocalPoint(
         point: AnimationDrawingPoint,
         part: AnimationDrawingPartPlan,
         joints: Map<String, AnimationDrawingJointPlan>,
@@ -330,7 +330,12 @@ object NativeScriptDrawingCompiler {
             chain += joint
             jointId = joint.parentId
         }
-        chain.asReversed().forEach { joint ->
+        // Forward kinematics: apply the deepest joint first, then each parent, then the root.
+        // Every rotation pivots on its bind point in the *bind-space* frame, so a child limb rides
+        // along with its parent and the root's translation moves the whole rig rigidly.
+        // (Root-first ordering pivoted children around unmoved bind points, tearing limbs off
+        // travelling bodies.)
+        chain.forEach { joint ->
             val transform = pose[joint.id] ?: IDENTITY
             val dx = (x - joint.bindX) * transform.scaleX
             val dy = (y - joint.bindY) * transform.scaleY
