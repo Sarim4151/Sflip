@@ -22,6 +22,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Compact semantic description emitted by the local model.
@@ -1856,6 +1857,71 @@ object AnimationSceneCardPlanAssembler {
         }
         return subjects.map { byId.getValue(it.id) }
     }
+    private val indoorWords = Regex("""\b(room|kitchen|bedroom|classroom|indoors?|inside|hall(?:way)?|office|living\s+room|library)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Rich, deterministic depth for the scene backdrop: outdoors gets far hills (atmospheric),
+     * a near hedge line, clouds and grass tufts; indoors gets a wall panel, window, picture and
+     * floorboards. Static parts only, so held background cels stay identical across frames.
+     */
+    internal fun environmentDepthParts(scene: AnimationSceneCardScene, groundY: Float, startDepth: Int): List<AnimationDrawingPartPlan> {
+        val parts = mutableListOf<AnimationDrawingPartPlan>()
+        var depth = startDepth
+        fun add(id: String, points: List<AnimationDrawingPoint>, fill: ColorRole?, stroke: ColorRole, closed: Boolean = true, smooth: Boolean = false) {
+            parts += AnimationDrawingPartPlan(
+                id = id,
+                jointId = "root",
+                points = points,
+                closed = closed,
+                strokeRole = stroke,
+                fillRole = fill,
+                fillSeed = if (fill != null) AnimationDrawingPoint(points.map { it.x }.average().toFloat(), points.map { it.y }.average().toFloat()) else null,
+                depthOrder = depth++,
+                smooth = smooth,
+            )
+        }
+        fun ridge(id: String, base: Float, amp: Float, freq: Float, phase: Float, fill: ColorRole) {
+            val top = (0..32).map { i ->
+                val x = i / 32f
+                val wave = sin(x * 6.2832f * freq + phase) * 0.6f + sin(x * 6.2832f * freq * 2.3f + phase * 1.7f) * 0.4f
+                AnimationDrawingPoint(x, (groundY - base - amp * wave).coerceIn(0.02f, groundY))
+            }
+            add(id, top + AnimationDrawingPoint(1f, groundY) + AnimationDrawingPoint(0f, groundY) + top.first(), fill, fill)
+        }
+        val text = "${scene.title} ${scene.description}"
+        if (indoorWords.containsMatchIn(text)) {
+            val panelTop = (groundY - 0.15f).coerceAtLeast(0.1f)
+            add("wall_panel", SubjectConstructorRegistry.rectanglePoints(0f, panelTop, 1f, groundY), ColorRole.WOOD, ColorRole.OUTLINE)
+            add("window_frame", SubjectConstructorRegistry.rectanglePoints(0.64f, 0.14f, 0.86f, 0.44f), ColorRole.WOOD, ColorRole.OUTLINE)
+            add("window_glass", SubjectConstructorRegistry.rectanglePoints(0.655f, 0.155f, 0.845f, 0.425f), ColorRole.SKY_BG, ColorRole.OUTLINE)
+            add("window_mullion", listOf(AnimationDrawingPoint(0.75f, 0.155f), AnimationDrawingPoint(0.75f, 0.425f)), null, ColorRole.WOOD, closed = false)
+            add("picture_frame", SubjectConstructorRegistry.rectanglePoints(0.14f, 0.18f, 0.29f, 0.36f), ColorRole.WOOD, ColorRole.OUTLINE)
+            add("picture_canvas", SubjectConstructorRegistry.rectanglePoints(0.155f, 0.195f, 0.275f, 0.345f), ColorRole.FOLIAGE, ColorRole.OUTLINE)
+            (1..3).forEach { k ->
+                val y = groundY + (1f - groundY) * k / 4f
+                add("floorboard_$k", listOf(AnimationDrawingPoint(0f, y), AnimationDrawingPoint(1f, y)), null, ColorRole.WOOD, closed = false)
+            }
+        } else {
+            ridge("far_hills", base = 0.10f, amp = 0.045f, freq = 1.3f, phase = 0.6f, fill = ColorRole.DISTANT_HILL)
+            ridge("near_hedge", base = 0.035f, amp = 0.018f, freq = 3.2f, phase = 1.9f, fill = ColorRole.FOLIAGE)
+            listOf(Triple(0.20f, 0.13f, 1f), Triple(0.76f, 0.09f, 0.8f)).forEachIndexed { c, (cx, cy, k) ->
+                listOf(Triple(-0.045f, 0.012f, 0.05f), Triple(0f, -0.006f, 0.06f), Triple(0.05f, 0.012f, 0.045f)).forEachIndexed { i, (dx, dy, r) ->
+                    add("cloud_${c}_$i", SubjectConstructorRegistry.ellipsePoints(cx + dx * k, (cy + dy * k).coerceAtLeast(0.03f), r * k, r * k * 0.55f, 18), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
+                }
+            }
+            (0 until 9).forEach { i ->
+                val x = 0.06f + i * 0.11f + (if (i % 2 == 0) 0.02f else -0.015f)
+                val y = groundY + (1f - groundY) * (0.45f + 0.35f * ((i * 37) % 10) / 10f)
+                add("grass_tuft_$i", listOf(
+                    AnimationDrawingPoint(x - 0.012f, y - 0.03f), AnimationDrawingPoint(x, y),
+                    AnimationDrawingPoint(x + 0.004f, y - 0.04f), AnimationDrawingPoint(x + 0.008f, y),
+                    AnimationDrawingPoint(x + 0.02f, y - 0.028f),
+                ), null, ColorRole.FOLIAGE, closed = false)
+            }
+        }
+        return parts
+    }
+
     private fun createBackgroundSubject(
         id: String,
         scene: AnimationSceneCardScene,
@@ -1891,6 +1957,7 @@ object AnimationSceneCardPlanAssembler {
                 smooth = false,
             )
         }
+        if (groundColor != null) parts += environmentDepthParts(scene, groundY, startDepth = parts.size)
         return AnimationSubjectPlan(
             id = id,
             name = "${scene.title} background",

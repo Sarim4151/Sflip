@@ -145,9 +145,9 @@ class RedBallBouncePlanFactoryTest {
         val ballBitmap = KinetiFrameProjectImporter.renderLayer(frame, ballLayer, 640, 360)
         val floorBitmap = KinetiFrameProjectImporter.renderLayer(frame, floorLayer, 640, 360)
         try {
-            assertEquals(Color.rgb(220, 38, 38), ballBitmap.getPixel(320, 65))
+            assertPaintedColor(Color.rgb(220, 38, 38), ballBitmap.getPixel(320, 65))
             assertEquals(Color.TRANSPARENT, ballBitmap.getPixel(320, 295))
-            assertEquals(Color.rgb(130, 132, 137), floorBitmap.getPixel(320, 295))
+            assertPaintedColor(Color.rgb(130, 132, 137), floorBitmap.getPixel(320, 295))
             assertEquals(Color.TRANSPARENT, floorBitmap.getPixel(320, 65))
         } finally {
             ballBitmap.recycle()

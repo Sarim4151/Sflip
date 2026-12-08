@@ -150,8 +150,8 @@ class AnimationSceneCardTest {
         }.key
         val bitmap = KinetiFrameProjectImporter.renderLayer(project.frames.first(), backgroundLayer, 640, 360)
         try {
-            assertEquals(android.graphics.Color.rgb(151, 207, 239), bitmap.getPixel(320, 65))
-            assertEquals(android.graphics.Color.rgb(130, 132, 137), bitmap.getPixel(320, 320))
+            assertPaintedColor(android.graphics.Color.rgb(151, 207, 239), bitmap.getPixel(320, 65))
+            assertPaintedColor(android.graphics.Color.rgb(130, 132, 137), bitmap.getPixel(320, 320))
         } finally {
             bitmap.recycle()
         }

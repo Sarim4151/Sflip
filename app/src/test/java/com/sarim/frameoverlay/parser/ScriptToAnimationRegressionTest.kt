@@ -134,21 +134,20 @@ class ScriptToAnimationRegressionTest {
 
         val bgBitmap = KinetiFrameProjectImporter.renderLayer(project.frames.first(), bgLayer, renderW, renderH)
         try {
-            assertEquals("Upper canvas must be sky blue, not grey.", skyColor, bgBitmap.getPixel(renderW / 2, 40))
-            assertEquals("Lower canvas must be flat grey floor.", floorColor, bgBitmap.getPixel(renderW / 2, 240))
+            assertPaintedColor("Upper canvas must be sky blue, not grey.", skyColor, bgBitmap.getPixel(renderW / 2, 40))
+            assertPaintedColor("Lower canvas must be flat grey floor.", floorColor, bgBitmap.getPixel(renderW / 2, 240))
             assertNotEquals(bgBitmap.getPixel(renderW / 2, 40), bgBitmap.getPixel(renderW / 2, 240))
 
             var skyPixels = 0
             var greyPixels = 0
             for (y in 0 until renderH) {
                 for (x in 0 until renderW) {
-                    when (bgBitmap.getPixel(x, y)) {
-                        skyColor -> skyPixels++
-                        floorColor -> greyPixels++
-                    }
+                    val px = bgBitmap.getPixel(x, y)
+                    if (isPaintedShade(skyColor, px)) skyPixels++ else if (isPaintedShade(floorColor, px)) greyPixels++
                 }
             }
-            assertTrue("Sky must cover upper majority ($skyPixels px).", skyPixels > renderW * renderH * 0.65)
+            // Painted far hills and clouds now cover part of the sky; a grey-sky regression would score ~0.
+            assertTrue("Sky must cover upper majority ($skyPixels px).", skyPixels > renderW * renderH * 0.55)
             assertTrue("Grey floor must stay confined to bottom strip ($greyPixels px).", greyPixels in (renderW * renderH * 0.15).toInt()..(renderW * renderH * 0.30).toInt())
         } finally {
             bgBitmap.recycle()
@@ -164,7 +163,7 @@ class ScriptToAnimationRegressionTest {
                 var count = 0
                 for (y in 0 until renderH) {
                     for (x in 0 until renderW) {
-                        if (bmp.getPixel(x, y) == blueColor) {
+                        if (isPaintedShade(blueColor, bmp.getPixel(x, y))) {
                             count++
                             if (x < minX) minX = x
                             if (x > maxX) maxX = x
@@ -525,8 +524,8 @@ class ScriptToAnimationRegressionTest {
         )
         val bmp = KinetiFrameProjectImporter.renderLayer(frame, 1, 200, 100)
         try {
-            assertEquals(Color.rgb(151, 207, 239), bmp.getPixel(100, 25))
-            assertEquals(Color.rgb(130, 132, 137), bmp.getPixel(30, 90))
+            assertPaintedColor(Color.rgb(151, 207, 239), bmp.getPixel(100, 25))
+            assertPaintedColor(Color.rgb(130, 132, 137), bmp.getPixel(30, 90))
         } finally {
             bmp.recycle()
         }
@@ -732,7 +731,7 @@ class ScriptToAnimationRegressionTest {
         val ballLayer = project.layerNames.entries.single { it.value.startsWith("Red ball") }.key
         val frame0 = KinetiFrameProjectImporter.renderLayer(project.frames.first(), ballLayer, 320, 180)
         try {
-            assertEquals(Color.rgb(220, 38, 38), frame0.getPixel(160, 32))
+            assertPaintedColor(Color.rgb(220, 38, 38), frame0.getPixel(160, 32))
         } finally {
             frame0.recycle()
         }

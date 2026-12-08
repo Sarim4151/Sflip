@@ -686,6 +686,14 @@ object KinetiFrameProjectImporter {
     ) {
         val minY = floor(points.minOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
         val maxY = ceil(points.maxOf { it.y }.coerceIn(0f, 1f) * height).toInt().coerceIn(0, height - 1)
+        val paint = GouachePaint.span(
+            minX = floor(points.minOf { it.x }.coerceIn(0f, 1f) * width).toInt(),
+            maxX = ceil(points.maxOf { it.x }.coerceIn(0f, 1f) * width).toInt(),
+            minY = minY,
+            maxY = maxY,
+            color = color,
+            skyLike = color == colorFor(ColorRole.SKY_BG),
+        )
         for (y in minY..maxY) {
             val scanY = (y + 0.5f) / height
             intersections.clear()
@@ -707,9 +715,7 @@ object KinetiFrameProjectImporter {
             while (i + 1 < intersections.size) {
                 val left = ceil(intersections[i] - 0.5f).toInt().coerceIn(0, width - 1)
                 val right = floor(intersections[i + 1] - 0.5f).toInt().coerceIn(0, width - 1)
-                if (right >= left) {
-                    for (x in left..right) row[x] = color
-                }
+                if (right >= left) GouachePaint.paintRow(row, left, right, y, color, paint)
                 i += 2
             }
             bitmap.setPixels(row, 0, width, 0, y, width, 1)
@@ -911,5 +917,7 @@ object KinetiFrameProjectImporter {
         ColorRole.WATER -> android.graphics.Color.rgb(70, 144, 194)
         ColorRole.FOLIAGE -> android.graphics.Color.rgb(84, 145, 78)
         ColorRole.STONE -> android.graphics.Color.rgb(130, 132, 137)
+        ColorRole.DISTANT_HILL -> android.graphics.Color.rgb(146, 176, 172)
+        ColorRole.CLOUD -> android.graphics.Color.rgb(247, 244, 236)
     }
 }

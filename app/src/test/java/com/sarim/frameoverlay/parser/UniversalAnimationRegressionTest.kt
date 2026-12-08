@@ -455,7 +455,7 @@ class UniversalAnimationRegressionTest {
         val pondLayer = project.layerNames.entries.single { it.value.startsWith("Pond") }.key
         val bmp = KinetiFrameProjectImporter.renderLayer(project.frames.first(), pondLayer, 160, 90)
         try {
-            assertEquals(Color.rgb(70, 144, 194), bmp.getPixel(40, 76))
+            assertPaintedColor(Color.rgb(70, 144, 194), bmp.getPixel(40, 76))
         } finally {
             bmp.recycle()
         }
