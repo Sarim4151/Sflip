@@ -99,7 +99,6 @@ object KinetiFrameProjectImporter {
         }
         // Validate the entire project and prepare its layer stack before creating any native
         // project. Invalid explicit layer indices must never be silently omitted on import.
-        require(paintFrame == null || paintedBackdrop == null) { "Use either painted frames or a painted backdrop, not both." }
         require(paintFrame == null || project.frames.size <= MAX_HOLD_EXPOSURE_FRAMES) { "Frame-by-frame painting supports at most $MAX_HOLD_EXPOSURE_FRAMES frames." }
         // Frame-by-frame painting: every drawn frame becomes one painted cel on a single layer, like hand-drawn animation.
         val layers = if (paintFrame != null) {
@@ -108,7 +107,7 @@ object KinetiFrameProjectImporter {
         } else {
             buildImportLayerStack(project)
         }
-        val backdropLayerId = paintedBackdrop?.let { backdropLayerId(layers, project.frames.size) }
+        val backdropLayerId = paintedBackdrop?.takeIf { paintFrame == null }?.let { backdropLayerId(layers, project.frames.size) }
 
         val app = context.applicationContext as? KinetiFrameApplication
             ?: error("The Animation Studio application container is unavailable.")
@@ -152,11 +151,35 @@ object KinetiFrameProjectImporter {
                 if (paintFrame != null) {
                     val guideW = 768
                     val guideH = (guideW * height / width) / 8 * 8
+                    // With a painted backdrop, the background is painted once and only the characters are repainted per frame.
+                    val bgIndex = project.layerNames.entries.singleOrNull { it.value.endsWith("• background") }?.key
+                    val backdrop = paintedBackdrop?.takeIf { bgIndex != null }?.let { coverCrop(it, guideW, guideH) }
+                    val layerCount = AnimationLayerRouting.requiredLayerCount(project.frames)
                     computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] }.forEach { run ->
-                        val guide = withContext(Dispatchers.Default) { renderFrame(project.frames[run.startFrame], guideW, guideH) }
+                        val frame = project.frames[run.startFrame]
+                        val overlay = backdrop?.let {
+                            withContext(Dispatchers.Default) { characterOverlay(frame, bgIndex!!, layerCount, guideW, guideH) }
+                        }
+                        val guide = withContext(Dispatchers.Default) {
+                            if (backdrop != null && overlay != null) {
+                                backdrop.copy(Bitmap.Config.ARGB_8888, true).also { Canvas(it).drawBitmap(overlay, 0f, 0f, null) }
+                            } else {
+                                renderFrame(frame, guideW, guideH)
+                            }
+                        }
                         val painted = paintFrame(guide)
                         guide.recycle()
-                        frameCache.putFrame("main", run.startFrame, coverCrop(painted, width, height))
+                        val finished = if (backdrop != null && overlay != null) {
+                            withContext(Dispatchers.Default) {
+                                val fitted = coverCrop(painted, guideW, guideH)
+                                keepPaintNearCharacters(backdrop, fitted, overlay).also { fitted.recycle() }
+                            }
+                        } else {
+                            painted
+                        }
+                        overlay?.recycle()
+                        frameCache.putFrame("main", run.startFrame, coverCrop(finished, width, height))
+                        if (finished !== painted) finished.recycle()
                         painted.recycle()
                         renderedCelCount++
                         if (run.endFrameInclusive > run.startFrame) {
@@ -922,6 +945,64 @@ object KinetiFrameProjectImporter {
                 (ch(cg, (d shr 8) and 0xFF) shl 8) or ch(cb, d and 0xFF)
         }
         bitmap.setPixels(buf, 0, boxW, minX, minY, boxW, boxH)
+    }
+
+    /** Every non-background layer of [frame] drawn onto one transparent bitmap. */
+    internal fun characterOverlay(frame: AnimationFrame, bgIndex: Int, layerCount: Int, w: Int, h: Int): Bitmap {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        (1..layerCount).filter { it != bgIndex }.forEach { i ->
+            renderLayer(frame, i, w, h).also { canvas.drawBitmap(it, 0f, 0f, null); it.recycle() }
+        }
+        return out
+    }
+
+    /**
+     * Steady background, painted characters: takes [painted] pixels only where [overlay] has art,
+     * grown and feathered by a few pixels, and [backdrop] everywhere else.
+     */
+    internal fun keepPaintNearCharacters(backdrop: Bitmap, painted: Bitmap, overlay: Bitmap, radius: Int = 6): Bitmap {
+        val w = backdrop.width
+        val h = backdrop.height
+        val alpha = IntArray(w * h).also { overlay.getPixels(it, 0, w, 0, 0, w, h) }
+        var m = FloatArray(w * h) { if ((alpha[it] ushr 24) > 0) 1f else 0f }
+        m = boxBlur(m, w, h, radius).let { grown -> FloatArray(grown.size) { if (grown[it] > 0f) 1f else 0f } }
+        m = boxBlur(m, w, h, radius)
+        val bg = IntArray(w * h).also { backdrop.getPixels(it, 0, w, 0, 0, w, h) }
+        val pt = IntArray(w * h).also { painted.getPixels(it, 0, w, 0, 0, w, h) }
+        for (i in bg.indices) {
+            val k = m[i]
+            if (k <= 0f) continue
+            val a = bg[i]
+            val b = pt[i]
+            fun mix(shift: Int) = (((a shr shift) and 0xFF) * (1f - k) + ((b shr shift) and 0xFF) * k).toInt()
+            bg[i] = (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(bg, 0, w, 0, 0, w, h) }
+    }
+
+    /** Separable box blur (running sums), edges clamped. */
+    private fun boxBlur(src: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val tmp = FloatArray(src.size)
+        val out = FloatArray(src.size)
+        val n = 2f * r + 1f
+        for (y in 0 until h) {
+            var sum = 0f
+            for (x in -r..r) sum += src[y * w + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[y * w + x] = sum / n
+                sum += src[y * w + (x + r + 1).coerceAtMost(w - 1)] - src[y * w + (x - r).coerceAtLeast(0)]
+            }
+        }
+        for (x in 0 until w) {
+            var sum = 0f
+            for (y in -r..r) sum += tmp[y.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = sum / n
+                sum += tmp[(y + r + 1).coerceAtMost(h - 1) * w + x] - tmp[(y - r).coerceAtLeast(0) * w + x]
+            }
+        }
+        return out
     }
 
     /** The single contiguous background layer a painted backdrop replaces; fails loudly otherwise. */

@@ -114,4 +114,18 @@ class LaptopPainterTest {
         assertEquals(64, painted.width)
         assertTrue(lastJob.contains("guide_png") && lastJob.contains("\"strength\"") && lastJob.contains("\"width\":128"))
     }
+
+    @Test
+    fun onlyPixelsNearTheCharacterTakeThePaintSoTheBackgroundStaysSteady() {
+        val w = 64; val h = 32
+        val backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF2060A0.toInt()) }
+        val painted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFE0A040.toInt()) }
+        val overlay = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        for (x in 28..35) for (y in 12..19) overlay.setPixel(x, y, 0xFF000000.toInt())
+        val out = KinetiFrameProjectImporter.keepPaintNearCharacters(backdrop, painted, overlay, radius = 3)
+        assertEquals(0xFFE0A040.toInt(), out.getPixel(31, 15)) // on the character: painted
+        assertEquals(0xFF2060A0.toInt(), out.getPixel(2, 2)) // far away: the one backdrop
+        val edge = out.getPixel(40, 15) // feathered edge: a mix of both
+        assertTrue(edge != 0xFFE0A040.toInt() && edge != 0xFF2060A0.toInt())
+    }
 }

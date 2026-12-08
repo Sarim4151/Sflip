@@ -1075,15 +1075,12 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     }
 
                                     val framePainter = StoryBackdropPainter.framePainter(context, sourceScript)
-                                    val painted = if (framePainter != null) {
-                                        StoryBackdropPainter.Outcome(null, "Painting every frame on the laptop.")
-                                    } else {
-                                        diagnosticStage = "painting_background"
-                                        activePipelineStepLabel = "Painting background..."
-                                        StoryBackdropPainter.paint(context, sourceScript, generated)
-                                    }
-                                    SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrop" to (painted.backdrop != null), "status" to painted.status))
-                                    Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
+                                    diagnosticStage = "painting_background"
+                                    activePipelineStepLabel = "Painting background..."
+                                    val painted = StoryBackdropPainter.paint(context, sourceScript, generated)
+                                    val paintingNote = painted.status + if (framePainter != null) " Now painting every frame on the laptop." else " Frame-by-frame painting needs the laptop painter."
+                                    SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrop" to (painted.backdrop != null), "status" to paintingNote))
+                                    Toast.makeText(context, paintingNote, Toast.LENGTH_LONG).show()
                                     diagnosticStage = "native_studio_import"
                                     activePipelineStepLabel = "Importing 0/${generated.frames.size} frames..."
                                     localScriptBrainStatus = "Importing frames into the native animation studio..."
@@ -1290,9 +1287,8 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                 localTaskJob = scope.launch {
                                                     try {
                                                         val framePainter = StoryBackdropPainter.framePainter(context, scriptText)
-                                                        activePipelineStepLabel = if (framePainter != null) "Painting frames..." else "Painting background..."
-                                                        val painted = if (framePainter != null) StoryBackdropPainter.Outcome(null, "Painting every frame on the laptop.")
-                                                            else StoryBackdropPainter.paint(context, scriptText, projToImport)
+                                                        activePipelineStepLabel = "Painting background..."
+                                                        val painted = StoryBackdropPainter.paint(context, scriptText, projToImport)
                                                         Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
                                                         val importedId = KinetiFrameProjectImporter.importProject(
                                                             context = context,

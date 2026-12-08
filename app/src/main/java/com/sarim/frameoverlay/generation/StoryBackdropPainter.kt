@@ -38,7 +38,7 @@ object StoryBackdropPainter {
         }
         val bitmap = BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size)
             ?: error("Background painting returned an unreadable image.")
-        val note = (listOf("Frame-by-frame painting needs the laptop painter, so only the background is painted. Background painted by ${result.modelId}${if (result.cached) " (cached)" else ""} in ${result.elapsedMs / 1000}s.") + result.warnings).joinToString(" ")
+        val note = (listOf("Background painted by ${result.modelId}${if (result.cached) " (cached)" else ""} in ${result.elapsedMs / 1000}s.") + result.warnings).joinToString(" ")
         return Outcome(bitmap, note)
     }
 
