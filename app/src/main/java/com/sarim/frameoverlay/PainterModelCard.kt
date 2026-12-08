@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.sarim.frameoverlay.generation.LaptopPainter
 import com.sarim.frameoverlay.generation.LocalPainterModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,15 @@ fun PainterModelCard() {
         mutableStateOf(
             LocalPainterModel.inspect(LocalPainterModel.modelDir(context)).problem
                 ?: "Painting model installed. Run the test to check it on this phone.",
+        )
+    }
+    val savedLaptop = remember { LaptopPainter.load(context) }
+    var laptopAddress by remember { mutableStateOf(savedLaptop?.address.orEmpty()) }
+    var laptopCode by remember { mutableStateOf(savedLaptop?.code.orEmpty()) }
+    var laptopStatus by remember {
+        mutableStateOf(
+            if (savedLaptop == null) "Phone-only: no laptop paired. Optional: run tools/sflip_painter_server.py on your laptop."
+            else "Laptop paired at ${savedLaptop.address}. Sflip uses it when it is on, else the phone model.",
         )
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -85,6 +96,42 @@ fun PainterModelCard() {
                     }
                 },
             ) { Text("Test painting model") }
+
+            Text("Laptop painter (optional, faster)", style = MaterialTheme.typography.titleSmall)
+            Text(laptopStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(
+                value = laptopAddress, onValueChange = { laptopAddress = it }, singleLine = true,
+                label = { Text("Laptop address, e.g. 192.168.1.20:8765") }, modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = laptopCode, onValueChange = { laptopCode = it }, singleLine = true,
+                label = { Text("Pairing code") }, modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val config = laptopAddress.takeIf { it.isNotBlank() }?.let { LaptopPainter.Config(it, laptopCode) }
+                    LaptopPainter.save(context, config)
+                    if (config == null) {
+                        laptopStatus = "Laptop unpaired. Phone-only mode."
+                        return@OutlinedButton
+                    }
+                    busy = true
+                    laptopStatus = "Checking the laptop..."
+                    scope.launch {
+                        laptopStatus = try {
+                            "Laptop OK: ${withContext(Dispatchers.IO) { LaptopPainter.health(config) }}. Saved."
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (t: Throwable) {
+                            "Saved, but ${t.message}. Sflip will use the phone model until the laptop answers."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (laptopAddress.isBlank()) "Use phone only" else "Save and test laptop") }
         }
     }
 }

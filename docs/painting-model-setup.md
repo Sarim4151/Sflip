@@ -19,3 +19,22 @@ The weights must be converted once on a PC. They are never committed to git or s
 Status (2026-12-08):
 - Google marked the Image Generator samples "no longer supported" (Feb 2026). Runtime 0.10.26.1 is the last release.
 - Speed and memory on the CMF Phone 1 (Dimensity 7300, 6 GB RAM) are UNVERIFIED until the test runs on the phone.
+
+# Laptop painter (optional, faster)
+
+The laptop paints; the phone still builds, animates, edits and plays. Same home Wi-Fi, no cloud.
+With no laptop paired, or the laptop off, Sflip paints on the phone and says so.
+
+1. On the laptop (Windows, NVIDIA GPU), install Python 3.10+ and run:
+   ```
+   pip install torch --index-url https://download.pytorch.org/whl/cu121
+   pip install diffusers transformers accelerate safetensors pillow
+   python tools/sflip_painter_server.py --weights v1-5-pruned-emaonly.safetensors
+   ```
+   It prints the laptop address and a 6-digit pairing code. Allow Python through Windows Firewall
+   on **private** networks when asked.
+2. In Sflip: **Laptop painter → enter address and code → Save and test laptop**.
+3. To check the Wi-Fi link before installing the model: `python tools/sflip_painter_server.py --dry-run`
+   (needs only `pip install pillow`; paints a plain gradient).
+
+Laptop speed on the RTX 3050 Ti (4 GB) is UNVERIFIED; expect seconds per picture, not minutes.

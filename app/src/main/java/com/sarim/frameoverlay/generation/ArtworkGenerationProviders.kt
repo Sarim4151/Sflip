@@ -477,7 +477,7 @@ class CloudOpenRouterImageProvider(
  */
 class LocalOnDeviceGenerationProvider(private val context: Context? = null) : ArtworkGenerationProvider {
     override val kind: ArtworkGenerationProviderKind = ArtworkGenerationProviderKind.LOCAL_ON_DEVICE
-    override val id: String = "local-painter-sd15-mediapipe"
+    override val id: String = "local-painter-sd15"
     override val defaultModel: String = "stable-diffusion-1.5 (MediaPipe converted)"
     override val capabilities = ArtworkGenerationProviderCapabilities(
         supportsReferenceConditioning = false,
@@ -486,46 +486,63 @@ class LocalOnDeviceGenerationProvider(private val context: Context? = null) : Ar
         requiresApiKey = false,
         estimatedRamMb = 2500,
         mediaTekDimensity7300Compatible = false,
-        notes = "Paints 512x512 images on the phone GPU. Runtime 0.10.26.1 is no longer supported by Google; phone speed is unverified.",
+        notes = "Paints with the owner's laptop GPU over Wi-Fi when paired, else on the phone GPU (MediaPipe 0.10.26.1, no longer supported by Google). Phone speed is unverified.",
     )
 
-    override fun isConfigured(): Boolean = context?.let { LocalPainterModel.isInstalled(it) } == true
+    override fun isConfigured(): Boolean =
+        context?.let { LaptopPainter.load(it) != null || LocalPainterModel.isInstalled(it) } == true
 
+    /**
+     * Laptop painter first (fast GPU over home Wi-Fi), then the phone's own model. The result says
+     * which one painted; a skipped laptop is reported in warnings, never hidden.
+     */
     override suspend fun generate(request: ArtworkGenerationRequest): Result<ArtworkGenerationResult> {
-        val ctx = context
-        if (ctx == null || !LocalPainterModel.isInstalled(ctx)) {
-            return Result.failure(
-                ArtworkGenerationException(
-                    ArtworkGenerationErrorCode.LOCAL_RUNTIME_UNAVAILABLE,
-                    ctx?.let { LocalPainterModel.inspect(LocalPainterModel.modelDir(it)).problem } ?: "Local painting model is not installed.",
-                ),
-            )
-        }
-        return runCatching {
-            withContext(Dispatchers.Default) {
-                val started = System.currentTimeMillis()
-                val seed = (request.seed ?: request.prompt.hashCode().toLong()).toInt()
-                val painted = LocalPainterModel.paint(ctx, "${request.prompt}, ${LocalPainterModel.STYLE}", seed)
-                val sized = Bitmap.createScaledBitmap(painted, request.widthPx, request.heightPx, true)
-                val bytes = java.io.ByteArrayOutputStream().use { out ->
-                    sized.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    out.toByteArray()
+        val ctx = context ?: return Result.failure(
+            ArtworkGenerationException(ArtworkGenerationErrorCode.LOCAL_RUNTIME_UNAVAILABLE, "Local painting model is not installed."),
+        )
+        return withContext(Dispatchers.IO) {
+            val started = System.currentTimeMillis()
+            val seed = (request.seed ?: request.prompt.hashCode().toLong()).toInt()
+            val prompt = "${request.prompt}, ${LocalPainterModel.STYLE}"
+            val negative = listOfNotNull(request.negativePrompt, LocalPainterModel.NEGATIVE).joinToString(", ")
+            val warnings = mutableListOf<String>()
+            LaptopPainter.load(ctx)?.let { laptop ->
+                try {
+                    val name = LaptopPainter.health(laptop)
+                    val png = LaptopPainter.paint(laptop, prompt, negative, seed, request.widthPx, request.heightPx)
+                    return@withContext Result.success(result(request, png, "laptop: $name", "Painted on the owner's laptop over home Wi-Fi ($name).", started, warnings))
+                } catch (e: ArtworkGenerationException) {
+                    warnings += "Laptop painter skipped: ${e.message}"
                 }
-                ArtworkGenerationResult(
-                    imageBytes = bytes,
-                    mimeType = "image/png",
-                    widthPx = request.widthPx,
-                    heightPx = request.heightPx,
-                    providerKind = kind,
-                    providerId = id,
-                    modelId = defaultModel,
-                    sha256 = sha256Hex(bytes),
-                    aiDisclosure = "Painted on this phone by a local Stable Diffusion 1.5 model.",
-                    elapsedMs = System.currentTimeMillis() - started,
+            }
+            LocalPainterModel.inspect(LocalPainterModel.modelDir(ctx)).problem?.let { problem ->
+                return@withContext Result.failure(
+                    ArtworkGenerationException(ArtworkGenerationErrorCode.LOCAL_RUNTIME_UNAVAILABLE, (warnings + problem).joinToString(" ")),
                 )
+            }
+            runCatching {
+                val painted = withContext(Dispatchers.Default) { LocalPainterModel.paint(ctx, prompt, seed) }
+                val sized = Bitmap.createScaledBitmap(painted, request.widthPx, request.heightPx, true)
+                val png = ByteArrayOutputStream().use { out -> sized.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
+                result(request, png, "phone: $defaultModel", "Painted on this phone by a local Stable Diffusion 1.5 model.", started, warnings)
             }
         }
     }
+
+    private fun result(request: ArtworkGenerationRequest, png: ByteArray, model: String, disclosure: String, started: Long, warnings: List<String>) =
+        ArtworkGenerationResult(
+            imageBytes = png,
+            mimeType = "image/png",
+            widthPx = request.widthPx,
+            heightPx = request.heightPx,
+            providerKind = kind,
+            providerId = id,
+            modelId = model,
+            sha256 = sha256Hex(png),
+            aiDisclosure = disclosure,
+            elapsedMs = System.currentTimeMillis() - started,
+            warnings = warnings.toList(),
+        )
 }
 
 /**
