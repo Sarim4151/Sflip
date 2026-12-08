@@ -219,7 +219,18 @@ data class MotionSpec(
     val holdSecondaryRotations: Map<String, Float> = emptyMap(),
     val holdSecondaryScaleX: Map<String, Float> = emptyMap(),
     val intent: String = "Follow the described motion.",
-)
+    /** Mirrored subjects face screen-left; articulated poses flip their forward direction. */
+    val facingLeft: Boolean = false,
+) {
+    val facingSign: Float get() = if (facingLeft) -1f else 1f
+
+    /** Travel direction when the subject moves horizontally, otherwise the facing direction. */
+    val forwardSign: Float get() = when {
+        endX - startX > 0.01f -> 1f
+        endX - startX < -0.01f -> -1f
+        else -> facingSign
+    }
+}
 
 /** Extensible motion generator contract producing frame-indexed stage poses. */
 fun interface MotionGenerator {
@@ -438,6 +449,7 @@ object MotionGeneratorRegistry {
                     bounceCount = subject.bounceCount ?: 1,
                     secondaryJointIds = secondaryJointIds,
                     intent = subject.motionIntent,
+                    facingLeft = subject.facingLeft,
                 ),
             )
             return toKeyPosePlans(samples, blueprint)
@@ -510,7 +522,38 @@ object MotionGeneratorRegistry {
             }
             cumulativeRollDegrees = endRot
         }
+        if ((kind == MotionKind.PICK_UP || kind == MotionKind.PLACE) && ArticulatedPoseLibrary.hasKnees(secondaryJointIds)) {
+            val travel = keys.last().x - keys.first().x
+            val facing = if (abs(travel) > 0.01f) (if (travel < 0f) -1f else 1f) else if (subject.facingLeft) -1f else 1f
+            overlayArticulatedPickUp(samples, secondaryJointIds, facing, kind == MotionKind.PLACE, blueprint.scaleY)
+        }
         return toKeyPosePlans(samples, blueprint)
+    }
+
+    /**
+     * Multi-keyframe pick-up/place plans usually encode the approach walk only. Overlay the knee-bend
+     * grasp onto the closing window (last 40% of the action) so the interaction is actually visible.
+     */
+    private fun overlayArticulatedPickUp(
+        samples: MutableList<SampledStagePose>,
+        ids: List<String>,
+        facing: Float,
+        placing: Boolean,
+        subjectScaleY: Float,
+    ) {
+        if (samples.size < 4) return
+        val windowStart = (samples.size * 0.6f).roundToInt().coerceIn(1, samples.size - 2)
+        val span = (samples.size - 1 - windowStart).coerceAtLeast(1)
+        for (i in windowStart until samples.size) {
+            val t = (i - windowStart).toFloat() / span.toFloat()
+            val pose = articulatedPickUpPose(ids, t, facing, placing)
+            val base = samples[i]
+            samples[i] = base.copy(
+                y = (base.y + pose.drop * subjectScaleY).coerceIn(0.05f, 0.95f),
+                description = if (placing) "Crouching to place the object" else "Bending knees to grasp and lift",
+                secondaryJointRotations = base.secondaryJointRotations.filterKeys { it !in pose.rotations } + pose.rotations,
+            )
+        }
     }
 
     private fun composeSequentialActions(
@@ -598,6 +641,7 @@ object MotionGeneratorRegistry {
                     holdSecondaryRotations = currentSecRot,
                     holdSecondaryScaleX = currentSecScaleX,
                     intent = action.action,
+                    facingLeft = subject.facingLeft,
                 ),
             )
             result += samples
@@ -646,19 +690,20 @@ object MotionGeneratorRegistry {
         }
 
         register(MotionKind.WALK) { spec ->
-            sampleGaitMotion(spec, cycles = 2.5f, legSwingDeg = 22f, armSwingDeg = 18f, bobAmp = 0.012f, leanDeg = 0f, label = "Walking cycle")
+            sampleGaitMotion(spec, cycles = 2.5f, legSwingDeg = 22f, armSwingDeg = 18f, bobAmp = 0.012f, leanDeg = 0f, label = "Walking cycle", kneeFlexDeg = 38f, elbowBaseDeg = 12f)
         }
 
         register(MotionKind.RUN) { spec ->
-            sampleGaitMotion(spec, cycles = 4.0f, legSwingDeg = 36f, armSwingDeg = 30f, bobAmp = 0.022f, leanDeg = 6f, label = "Running cycle")
+            sampleGaitMotion(spec, cycles = 4.0f, legSwingDeg = 36f, armSwingDeg = 30f, bobAmp = 0.022f, leanDeg = 6f, label = "Running cycle", kneeFlexDeg = 72f, elbowBaseDeg = 70f)
         }
 
         register(MotionKind.CHASE) { spec ->
-            sampleGaitMotion(spec, cycles = 4.5f, legSwingDeg = 40f, armSwingDeg = 32f, bobAmp = 0.026f, leanDeg = 9f, label = "Energetic pursuit cycle")
+            sampleGaitMotion(spec, cycles = 4.5f, legSwingDeg = 40f, armSwingDeg = 32f, bobAmp = 0.026f, leanDeg = 9f, label = "Energetic pursuit cycle", kneeFlexDeg = 78f, elbowBaseDeg = 75f)
         }
 
         register(MotionKind.PICK_UP) { spec ->
             val count = spec.endFrameExclusive - spec.startFrame
+            if (ArticulatedPoseLibrary.hasKnees(spec.secondaryJointIds)) return@register sampleArticulatedPickUp(spec, placing = false)
             (0 until count).map { i ->
                 val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
                 val bend = sin(t * PI.toFloat())
@@ -684,6 +729,7 @@ object MotionGeneratorRegistry {
 
         register(MotionKind.PLACE) { spec ->
             val count = spec.endFrameExclusive - spec.startFrame
+            if (ArticulatedPoseLibrary.hasKnees(spec.secondaryJointIds)) return@register sampleArticulatedPickUp(spec, placing = true)
             (0 until count).map { i ->
                 val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
                 val bend = sin(t * PI.toFloat())
@@ -804,12 +850,16 @@ object MotionGeneratorRegistry {
                 val rawT = if (i >= activeEnd) 1f else i.toFloat() / activeEnd.toFloat()
                 val eased = MotionEasing.EASE_IN_OUT.evaluate(rawT)
                 val arc = 4f * rawT * (1f - rawT)
-                val flap = if (landed) 0f else sin(rawT * 10f * PI.toFloat()) * 34f
-                val sec = if (landed) emptyMap() else mapOf("left_wing" to -flap, "right_wing" to flap)
+                val flapPhase = rawT * 10f * PI.toFloat()
+                // Wings always articulate (legacy behaviour); wingtips lag each stroke when the rig has them.
+                val wingIds = spec.secondaryJointIds + listOf(ArticulatedPoseLibrary.LEFT_WING, ArticulatedPoseLibrary.RIGHT_WING)
+                val sec = if (landed) emptyMap() else ArticulatedPoseLibrary.wingFlap(wingIds, flapPhase, 34f)
+                // Each downstroke lifts the body slightly.
+                val strokeLift = if (landed) 0f else sin(flapPhase) * 0.006f
                 SampledStagePose(
                     frameIndex = frame,
                     x = lerp(spec.startX, spec.endX, eased),
-                    y = (lerp(spec.startY, spec.endY, eased) - arcLift * arc).coerceIn(0.06f, 0.94f),
+                    y = (lerp(spec.startY, spec.endY, eased) - arcLift * arc - strokeLift).coerceIn(0.06f, 0.94f),
                     rotationDegrees = if (landed) 0f else (spec.endY - spec.startY) * 18f,
                     description = if (landed) "Landed and perched" else "Flapping flight arc",
                     secondaryJointRotations = sec,
@@ -839,13 +889,19 @@ object MotionGeneratorRegistry {
                 val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
                 val raise = sin(min(1f, t * 4f) * PI.toFloat() * 0.5f)
                 val osc = sin(t * 6f * PI.toFloat()) * 22f
-                val armAngle = -125f * raise + osc * raise
+                val hasElbow = ArticulatedPoseLibrary.RIGHT_FOREARM in spec.secondaryJointIds
+                // With an elbow the forearm does the waving and the upper arm only settles slightly.
+                val armAngle = if (hasElbow) -125f * raise + osc * 0.35f * raise else -125f * raise + osc * raise
+                val sec = buildMap {
+                    put("right_arm", armAngle)
+                    if (hasElbow) put(ArticulatedPoseLibrary.RIGHT_FOREARM, (-25f + osc * 1.4f) * raise)
+                }
                 SampledStagePose(
                     frameIndex = spec.startFrame + i,
                     x = spec.startX,
                     y = spec.startY,
                     description = "Waving arm gesture",
-                    secondaryJointRotations = mapOf("right_arm" to armAngle),
+                    secondaryJointRotations = sec,
                 )
             }
         }
@@ -862,7 +918,12 @@ object MotionGeneratorRegistry {
                     y = spec.startY,
                     rotationDegrees = if (hasCanopy) angle * 0.25f else angle,
                     description = "Gentle wind sway",
-                    secondaryJointRotations = if (hasCanopy) mapOf("canopy" to angle) else emptyMap(),
+                    // Lower canopy keeps the legacy angle; an upper crown (if rigged) lags behind it.
+                    secondaryJointRotations = if (hasCanopy) {
+                        ArticulatedPoseLibrary.canopySway(spec.secondaryJointIds, t, spec.speed.coerceIn(0.5f, 4f), 7.5f)
+                    } else {
+                        emptyMap()
+                    },
                 )
             }
         }
@@ -1103,21 +1164,33 @@ object MotionGeneratorRegistry {
             val apexHeight = spec.jumpHeight.coerceIn(0.08f, 0.55f)
             val baseStartY = spec.startY
             val baseEndY = spec.endY
+            val articulated = ArticulatedPoseLibrary.hasKnees(spec.secondaryJointIds)
+            val ids = spec.secondaryJointIds
+            val fwd = spec.forwardSign
+            // Articulated rigs crouch with real knee bends, so the whole-body squash is gentler.
+            val crouchSquash = if (articulated) 0.92f else 0.80f
+            val landSquash = if (articulated) 0.92f else 0.78f
+            fun crouchY(baseY: Float, sy: Float, amount: Float): Float {
+                val drop = if (articulated) ArticulatedPoseLibrary.crouchDrop(amount, ArticulatedPoseLibrary.QUADRUPED_LEG_LENGTH) * spec.subjectScaleY else 0f
+                return (pinBottomY(baseY, sy, spec) + drop).coerceIn(0.05f, 0.95f)
+            }
 
             (0 until count).map { i ->
                 val frame = spec.startFrame + i
                 when {
                     i < crouchEnd -> {
                         val t = i.toFloat() / crouchEnd.toFloat()
-                        val sy = lerp(1f, 0.80f, sin(t * PI.toFloat() * 0.5f))
+                        val amount = sin(t * PI.toFloat() * 0.5f)
+                        val sy = lerp(1f, crouchSquash, amount)
                         val sx = 1f / sy
                         SampledStagePose(
                             frameIndex = frame,
                             x = spec.startX,
-                            y = pinBottomY(baseStartY, sy, spec),
+                            y = crouchY(baseStartY, sy, amount * 0.8f),
                             scaleX = sx,
                             scaleY = sy,
                             description = "Jump anticipation crouch",
+                            secondaryJointRotations = if (articulated) ArticulatedPoseLibrary.crouch(ids, amount * 0.8f, fwd, leanDeg = 12f) else emptyMap(),
                         )
                     }
                     i < landStart -> {
@@ -1132,20 +1205,22 @@ object MotionGeneratorRegistry {
                             scaleX = (1f / stretch).coerceIn(0.84f, 1.0f),
                             scaleY = stretch.coerceIn(1.0f, 1.16f),
                             description = "Airborne parabolic jump arc",
+                            secondaryJointRotations = if (articulated) ArticulatedPoseLibrary.jumpAir(ids, arc, fwd) else emptyMap(),
                         )
                     }
                     i < active -> {
                         val t = (i - landStart).toFloat() / max(1, active - landStart).toFloat()
                         val squash = sin((1f - t) * PI.toFloat() * 0.5f)
-                        val sy = lerp(1f, 0.78f, squash)
+                        val sy = lerp(1f, landSquash, squash)
                         val sx = 1f / sy
                         SampledStagePose(
                             frameIndex = frame,
                             x = spec.endX,
-                            y = pinBottomY(baseEndY, sy, spec),
+                            y = crouchY(baseEndY, sy, squash * 0.7f),
                             scaleX = sx,
                             scaleY = sy,
                             description = "Jump landing recovery",
+                            secondaryJointRotations = if (articulated) ArticulatedPoseLibrary.crouch(ids, squash * 0.7f, fwd, leanDeg = 8f) else emptyMap(),
                         )
                     }
                     else -> SampledStagePose(
@@ -1347,6 +1422,8 @@ object MotionGeneratorRegistry {
         bobAmp: Float,
         leanDeg: Float,
         label: String,
+        kneeFlexDeg: Float = 0f,
+        elbowBaseDeg: Float = 0f,
     ): List<SampledStagePose> {
         val count = spec.endFrameExclusive - spec.startFrame
         val activeEnd = max(1, ((count - 1) * (1f - spec.holdFraction.coerceIn(0f, 0.5f))).roundToInt())
@@ -1361,15 +1438,16 @@ object MotionGeneratorRegistry {
             val sec = if (holding) {
                 emptyMap()
             } else {
-                buildMap {
-                    if ("left_leg" in spec.secondaryJointIds) put("left_leg", sin(phase) * legSwingDeg)
-                    if ("right_leg" in spec.secondaryJointIds) put("right_leg", -sin(phase) * legSwingDeg)
-                    if ("front_leg" in spec.secondaryJointIds) put("front_leg", sin(phase) * legSwingDeg)
-                    if ("back_leg" in spec.secondaryJointIds) put("back_leg", -sin(phase) * legSwingDeg)
-                    if ("left_arm" in spec.secondaryJointIds) put("left_arm", -sin(phase) * armSwingDeg)
-                    if ("right_arm" in spec.secondaryJointIds) put("right_arm", sin(phase) * armSwingDeg)
-                    if ("tail" in spec.secondaryJointIds) put("tail", sin(phase * 1.4f) * 16f)
-                }
+                // Two-joint stride: thighs/arms swing, knees flex on the swing leg, elbows bend forward.
+                ArticulatedPoseLibrary.gait(
+                    ids = spec.secondaryJointIds,
+                    phase = phase,
+                    travelSign = dirSign,
+                    legSwingDeg = legSwingDeg,
+                    armSwingDeg = armSwingDeg,
+                    kneeFlexDeg = kneeFlexDeg,
+                    elbowBaseDeg = elbowBaseDeg,
+                )
             }
             SampledStagePose(
                 frameIndex = frame,
@@ -1380,6 +1458,63 @@ object MotionGeneratorRegistry {
                 secondaryJointRotations = sec,
             )
         }
+    }
+
+    /**
+     * Knee-bend pick-up (or place, when [placing]) for rigs with shins: crouch with a forward torso
+     * lean, reach both arms down, then stand while the elbows fold to carry the object at the chest.
+     * Feet stay planted because the hip drops by [ArticulatedPoseLibrary.crouchDrop].
+     */
+    private fun sampleArticulatedPickUp(spec: MotionSpec, placing: Boolean): List<SampledStagePose> {
+        val count = spec.endFrameExclusive - spec.startFrame
+        val split = if (placing) 0.55f else 0.5f
+        return (0 until count).map { i ->
+            val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+            val pose = articulatedPickUpPose(spec.secondaryJointIds, t, spec.facingSign, placing)
+            val sy = lerp(1f, 0.97f, pose.bend)
+            val drop = pose.drop * spec.subjectScaleY
+            SampledStagePose(
+                frameIndex = spec.startFrame + i,
+                x = lerp(spec.startX, spec.endX, MotionEasing.EASE_IN_OUT.evaluate(t)),
+                y = (pinBottomY(lerp(spec.startY, spec.endY, t), sy, spec) + drop).coerceIn(0.05f, 0.95f),
+                scaleX = (1f / sy).coerceIn(1f, 1.04f),
+                scaleY = sy,
+                description = when {
+                    placing && t < split -> "Crouching to set the object down"
+                    placing -> "Standing back up after placing"
+                    t < split -> "Bending knees and reaching down to grasp"
+                    else -> "Standing up and lifting the object to the chest"
+                },
+                secondaryJointRotations = pose.rotations,
+            )
+        }
+    }
+
+    private class ArticulatedPickUpPose(val rotations: Map<String, Float>, val bend: Float, val drop: Float)
+
+    /**
+     * Knee-bend pick-up/place pose at progress [t] (0..1): crouch with forward lean, arm reach to the
+     * floor, then carry folded at the chest (reversed for placing). [drop] is in subject-local units.
+     */
+    private fun articulatedPickUpPose(ids: List<String>, t: Float, facing: Float, placing: Boolean): ArticulatedPickUpPose {
+        val f = if (facing < 0f) -1f else 1f
+        val split = if (placing) 0.55f else 0.5f
+        val bend = sin(t.coerceIn(0f, 1f) * PI.toFloat())
+        // reach: 0 = arms relaxed, 1 = arms extended to the floor; carry: 0 = open, 1 = folded at chest.
+        val (reach, carry) = if (!placing) {
+            if (t < split) Pair(t / split, 0f) else Pair(1f - (t - split) / (1f - split), (t - split) / (1f - split))
+        } else {
+            if (t < split) Pair(t / split, 1f - t / split) else Pair(1f - (t - split) / (1f - split), 0f)
+        }
+        val sec = LinkedHashMap(ArticulatedPoseLibrary.crouch(ids, bend * 0.9f, f, leanDeg = 38f))
+        val armRel = -f * (55f * reach + 45f * carry)
+        val elbow = -f * (10f * reach + 85f * carry)
+        if (ArticulatedPoseLibrary.RIGHT_ARM in ids) sec[ArticulatedPoseLibrary.RIGHT_ARM] = armRel
+        if (ArticulatedPoseLibrary.LEFT_ARM in ids) sec[ArticulatedPoseLibrary.LEFT_ARM] = armRel * 0.85f
+        if (ArticulatedPoseLibrary.RIGHT_FOREARM in ids) sec[ArticulatedPoseLibrary.RIGHT_FOREARM] = elbow
+        if (ArticulatedPoseLibrary.LEFT_FOREARM in ids) sec[ArticulatedPoseLibrary.LEFT_FOREARM] = elbow
+        val drop = ArticulatedPoseLibrary.crouchDrop(bend * 0.9f, ArticulatedPoseLibrary.HUMAN_LEG_LENGTH)
+        return ArticulatedPickUpPose(sec, bend, drop)
     }
 
     /** Physically couples rotation degrees to horizontal travel distance: deltaTheta = dx / r. */
@@ -1400,8 +1535,23 @@ object MotionGeneratorRegistry {
         val result = LinkedHashMap<String, Float>()
         val stridePhase = progress * 4f * PI.toFloat() * if (travelDeltaX >= 0f) 1f else -1f
         val wheelAngle = computeRollDegrees(travelDeltaX * progress, subjectScaleX * 0.28f, stage)
+        val articulated = ArticulatedPoseLibrary.gait(
+            ids = secondaryJointIds,
+            phase = stridePhase,
+            travelSign = if (travelDeltaX >= 0f) 1f else -1f,
+            legSwingDeg = 20f,
+            armSwingDeg = 16f,
+            kneeFlexDeg = 34f,
+            elbowBaseDeg = 10f,
+        )
         secondaryJointIds.forEach { jointId ->
             when (jointId) {
+                ArticulatedPoseLibrary.LEFT_SHIN, ArticulatedPoseLibrary.RIGHT_SHIN,
+                ArticulatedPoseLibrary.LEFT_FOREARM, ArticulatedPoseLibrary.RIGHT_FOREARM,
+                ArticulatedPoseLibrary.FRONT_LEG_FAR, ArticulatedPoseLibrary.BACK_LEG_FAR,
+                ArticulatedPoseLibrary.FRONT_LOWER, ArticulatedPoseLibrary.BACK_LOWER,
+                ArticulatedPoseLibrary.FRONT_LOWER_FAR, ArticulatedPoseLibrary.BACK_LOWER_FAR,
+                -> articulated[jointId]?.let { result[jointId] = it }
                 "front_wheel", "rear_wheel" -> result[jointId] = wheelAngle
                 "left_leg", "front_leg" -> result[jointId] = sin(stridePhase) * 20f
                 "right_leg", "back_leg" -> result[jointId] = -sin(stridePhase) * 20f

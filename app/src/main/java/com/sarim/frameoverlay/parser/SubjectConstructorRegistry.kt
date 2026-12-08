@@ -667,20 +667,29 @@ object SubjectConstructorRegistry {
             AnimationDrawingJointPlan("root", null, 0.50f, 0.55f),
             AnimationDrawingJointPlan("torso", "root", 0.50f, 0.55f),
             AnimationDrawingJointPlan("head", "torso", 0.50f, 0.28f),
+            // Two-joint limbs: shoulder -> elbow, hip -> knee. Upper bones keep legacy IDs.
             AnimationDrawingJointPlan("left_arm", "torso", 0.36f, 0.36f),
+            AnimationDrawingJointPlan("left_forearm", "left_arm", 0.31f, 0.465f),
             AnimationDrawingJointPlan("right_arm", "torso", 0.64f, 0.36f),
+            AnimationDrawingJointPlan("right_forearm", "right_arm", 0.69f, 0.465f),
             AnimationDrawingJointPlan("left_leg", "root", 0.43f, 0.64f),
+            AnimationDrawingJointPlan("left_shin", "left_leg", 0.43f, 0.775f),
             AnimationDrawingJointPlan("right_leg", "root", 0.57f, 0.64f),
+            AnimationDrawingJointPlan("right_shin", "right_leg", 0.57f, 0.775f),
         )
         val outfitRole = if (subject.color == ColorRole.SKIN) ColorRole.FABRIC else subject.color
         val pantsRole = if (outfitRole == ColorRole.SHADOW) ColorRole.STONE else ColorRole.SHADOW
         val parts = listOf(
-            AnimationDrawingPartPlan("left_arm", "left_arm", rectanglePoints(0.26f, 0.35f, 0.36f, 0.58f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.46f), 0, false),
-            AnimationDrawingPartPlan("left_hand", "left_arm", ellipsePoints(0.31f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.31f, 0.61f), 1, true),
-            AnimationDrawingPartPlan("left_leg", "left_leg", rectanglePoints(0.38f, 0.63f, 0.48f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.77f), 2, false),
-            AnimationDrawingPartPlan("left_foot", "left_leg", rectanglePoints(0.37f, 0.90f, 0.50f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.43f, 0.93f), 3, false),
-            AnimationDrawingPartPlan("right_leg", "right_leg", rectanglePoints(0.52f, 0.63f, 0.62f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.77f), 4, false),
-            AnimationDrawingPartPlan("right_foot", "right_leg", rectanglePoints(0.51f, 0.90f, 0.64f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.57f, 0.93f), 5, false),
+            // Far (left) limbs sit behind the torso; each segment is its own editable contour.
+            AnimationDrawingPartPlan("left_arm", "left_arm", rectanglePoints(0.265f, 0.35f, 0.355f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.41f), 0, false),
+            AnimationDrawingPartPlan("left_forearm", "left_forearm", rectanglePoints(0.27f, 0.455f, 0.35f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.52f), 1, false),
+            AnimationDrawingPartPlan("left_hand", "left_forearm", ellipsePoints(0.31f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.31f, 0.61f), 2, true),
+            AnimationDrawingPartPlan("left_leg", "left_leg", rectanglePoints(0.38f, 0.63f, 0.48f, 0.785f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.71f), 3, false),
+            AnimationDrawingPartPlan("left_shin", "left_shin", rectanglePoints(0.385f, 0.765f, 0.475f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.84f), 4, false),
+            AnimationDrawingPartPlan("left_foot", "left_shin", rectanglePoints(0.37f, 0.90f, 0.50f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.43f, 0.93f), 5, false),
+            AnimationDrawingPartPlan("right_leg", "right_leg", rectanglePoints(0.52f, 0.63f, 0.62f, 0.785f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.71f), 6, false),
+            AnimationDrawingPartPlan("right_shin", "right_shin", rectanglePoints(0.525f, 0.765f, 0.615f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.84f), 7, false),
+            AnimationDrawingPartPlan("right_foot", "right_shin", rectanglePoints(0.51f, 0.90f, 0.64f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.57f, 0.93f), 8, false),
             AnimationDrawingPartPlan(
                 "torso", "torso",
                 listOf(
@@ -689,9 +698,9 @@ object SubjectConstructorRegistry {
                     AnimationDrawingPoint(0.62f, 0.65f),
                     AnimationDrawingPoint(0.38f, 0.65f),
                 ),
-                true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.50f, 0.49f), 6, false,
+                true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.50f, 0.49f), 9, false,
             ),
-            AnimationDrawingPartPlan("head", "head", ellipsePoints(0.50f, 0.19f, 0.14f, 0.12f, 18), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.50f, 0.20f), 7, true),
+            AnimationDrawingPartPlan("head", "head", ellipsePoints(0.50f, 0.19f, 0.14f, 0.12f, 18), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.50f, 0.20f), 10, true),
             AnimationDrawingPartPlan(
                 "hair_cap", "head",
                 listOf(
@@ -704,13 +713,14 @@ object SubjectConstructorRegistry {
                     AnimationDrawingPoint(0.45f, 0.13f),
                     AnimationDrawingPoint(0.36f, 0.16f),
                 ),
-                true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.095f), 8, true,
+                true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.095f), 11, true,
             ),
-            AnimationDrawingPartPlan("left_eye", "head", listOf(AnimationDrawingPoint(0.45f, 0.185f), AnimationDrawingPoint(0.45f, 0.205f)), false, ColorRole.OUTLINE, null, null, 9, false),
-            AnimationDrawingPartPlan("right_eye", "head", listOf(AnimationDrawingPoint(0.55f, 0.185f), AnimationDrawingPoint(0.55f, 0.205f)), false, ColorRole.OUTLINE, null, null, 10, false),
+            AnimationDrawingPartPlan("left_eye", "head", listOf(AnimationDrawingPoint(0.45f, 0.185f), AnimationDrawingPoint(0.45f, 0.205f)), false, ColorRole.OUTLINE, null, null, 12, false),
+            AnimationDrawingPartPlan("right_eye", "head", listOf(AnimationDrawingPoint(0.55f, 0.185f), AnimationDrawingPoint(0.55f, 0.205f)), false, ColorRole.OUTLINE, null, null, 13, false),
             buildHumanMouthPart(subject),
-            AnimationDrawingPartPlan("right_arm", "right_arm", rectanglePoints(0.64f, 0.35f, 0.74f, 0.58f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.46f), 12, false),
-            AnimationDrawingPartPlan("right_hand", "right_arm", ellipsePoints(0.69f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.61f), 13, true),
+            AnimationDrawingPartPlan("right_arm", "right_arm", rectanglePoints(0.645f, 0.35f, 0.735f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.41f), 15, false),
+            AnimationDrawingPartPlan("right_forearm", "right_forearm", rectanglePoints(0.65f, 0.455f, 0.73f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.52f), 16, false),
+            AnimationDrawingPartPlan("right_hand", "right_forearm", ellipsePoints(0.69f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.61f), 17, true),
         )
         return ConstructedSubjectGeometry(
             scaleX = subject.width,
@@ -719,7 +729,10 @@ object SubjectConstructorRegistry {
             parts = parts,
             kind = "human",
             bottomLocalY = 0.96f,
-            secondaryJointIds = listOf("left_leg", "right_leg", "left_arm", "right_arm", "head"),
+            secondaryJointIds = listOf(
+                "left_leg", "right_leg", "left_arm", "right_arm", "head",
+                "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
+            ),
         )
     }
 
@@ -775,14 +788,22 @@ object SubjectConstructorRegistry {
             Regex("""\b(bird|sparrow|robin|crow|eagle|owl|pigeon|dove|duck|parrot)\b""").containsMatchIn(desc) -> {
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.56f),
+                    // Two-bone wings: shoulder -> wrist, so the outer feathers lag each stroke.
                     AnimationDrawingJointPlan("left_wing", "root", 0.46f, 0.48f),
+                    AnimationDrawingJointPlan("left_wingtip", "left_wing", 0.35f, 0.34f),
                     AnimationDrawingJointPlan("right_wing", "root", 0.54f, 0.48f),
+                    AnimationDrawingJointPlan("right_wingtip", "right_wing", 0.56f, 0.33f),
                 )
                 val parts = listOf(
                     AnimationDrawingPartPlan(
                         "left_wing", "left_wing",
-                        listOf(AnimationDrawingPoint(0.46f, 0.48f), AnimationDrawingPoint(0.24f, 0.20f), AnimationDrawingPoint(0.36f, 0.52f), AnimationDrawingPoint(0.46f, 0.48f)),
-                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.34f, 0.40f), 0, false,
+                        listOf(AnimationDrawingPoint(0.46f, 0.48f), AnimationDrawingPoint(0.33f, 0.31f), AnimationDrawingPoint(0.37f, 0.40f), AnimationDrawingPoint(0.38f, 0.51f), AnimationDrawingPoint(0.46f, 0.48f)),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.39f, 0.44f), 0, false,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "left_wingtip", "left_wingtip",
+                        listOf(AnimationDrawingPoint(0.37f, 0.35f), AnimationDrawingPoint(0.22f, 0.18f), AnimationDrawingPoint(0.29f, 0.36f), AnimationDrawingPoint(0.36f, 0.42f), AnimationDrawingPoint(0.37f, 0.35f)),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.31f, 0.33f), 0, false,
                     ),
                     AnimationDrawingPartPlan(
                         "tail_feather", "root",
@@ -799,13 +820,18 @@ object SubjectConstructorRegistry {
                     AnimationDrawingPartPlan("eye", "root", listOf(AnimationDrawingPoint(0.76f, 0.41f), AnimationDrawingPoint(0.76f, 0.43f)), false, ColorRole.OUTLINE, null, null, 5, false),
                     AnimationDrawingPartPlan(
                         "right_wing", "right_wing",
-                        listOf(AnimationDrawingPoint(0.44f, 0.50f), AnimationDrawingPoint(0.58f, 0.18f), AnimationDrawingPoint(0.62f, 0.52f), AnimationDrawingPoint(0.44f, 0.50f)),
-                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.55f, 0.40f), 6, false,
+                        listOf(AnimationDrawingPoint(0.44f, 0.50f), AnimationDrawingPoint(0.54f, 0.31f), AnimationDrawingPoint(0.60f, 0.34f), AnimationDrawingPoint(0.62f, 0.52f), AnimationDrawingPoint(0.44f, 0.50f)),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.56f, 0.44f), 6, false,
+                    ),
+                    AnimationDrawingPartPlan(
+                        "right_wingtip", "right_wingtip",
+                        listOf(AnimationDrawingPoint(0.53f, 0.35f), AnimationDrawingPoint(0.58f, 0.14f), AnimationDrawingPoint(0.63f, 0.30f), AnimationDrawingPoint(0.60f, 0.38f), AnimationDrawingPoint(0.53f, 0.35f)),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.59f, 0.29f), 6, false,
                     ),
                     AnimationDrawingPartPlan("leg_l", "root", listOf(AnimationDrawingPoint(0.44f, 0.74f), AnimationDrawingPoint(0.44f, 0.90f)), false, ColorRole.OUTLINE, null, null, 7, false),
                     AnimationDrawingPartPlan("leg_r", "root", listOf(AnimationDrawingPoint(0.54f, 0.74f), AnimationDrawingPoint(0.54f, 0.90f)), false, ColorRole.OUTLINE, null, null, 8, false),
                 )
-                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "bird", 0.90f, listOf("left_wing", "right_wing"))
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "bird", 0.90f, listOf("left_wing", "right_wing", "left_wingtip", "right_wingtip"))
             }
             Regex("""\b(fish|goldfish|shark|whale|salmon)\b""").containsMatchIn(desc) -> {
                 val joints = listOf(
@@ -869,31 +895,50 @@ object SubjectConstructorRegistry {
             else -> {
                 // Cat / dog / fox stylized quadruped (floppy ears + snout for dog, pointed ears for cat/fox).
                 val isDog = Regex("""\b(dog|puppy|hound)\b""").containsMatchIn(desc)
+                // Four legs, each a two-bone chain (hip/shoulder -> knee/hock). Near legs keep legacy IDs.
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.60f),
                     AnimationDrawingJointPlan("head", "root", 0.72f, 0.44f),
                     AnimationDrawingJointPlan("tail", "root", 0.22f, 0.52f),
                     AnimationDrawingJointPlan("back_leg", "root", 0.31f, 0.68f),
+                    AnimationDrawingJointPlan("back_lower", "back_leg", 0.31f, 0.80f),
                     AnimationDrawingJointPlan("front_leg", "root", 0.65f, 0.68f),
+                    AnimationDrawingJointPlan("front_lower", "front_leg", 0.65f, 0.80f),
+                    AnimationDrawingJointPlan("back_leg_far", "root", 0.35f, 0.68f),
+                    AnimationDrawingJointPlan("back_lower_far", "back_leg_far", 0.35f, 0.80f),
+                    AnimationDrawingJointPlan("front_leg_far", "root", 0.69f, 0.68f),
+                    AnimationDrawingJointPlan("front_lower_far", "front_leg_far", 0.69f, 0.80f),
                 )
                 val parts = mutableListOf(
-                    AnimationDrawingPartPlan("tail", "tail", listOf(AnimationDrawingPoint(0.22f, 0.54f), AnimationDrawingPoint(0.11f, 0.40f), AnimationDrawingPoint(0.08f, 0.28f)), false, ColorRole.OUTLINE, null, null, 0, true),
-                    AnimationDrawingPartPlan("back_leg", "back_leg", rectanglePoints(0.26f, 0.64f, 0.36f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.31f, 0.80f), 1, false),
-                    AnimationDrawingPartPlan("front_leg", "front_leg", rectanglePoints(0.60f, 0.64f, 0.70f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.65f, 0.80f), 2, false),
-                    AnimationDrawingPartPlan("body", "root", ellipsePoints(0.48f, 0.58f, 0.28f, 0.16f, 18), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.48f, 0.58f), 3, true),
+                    AnimationDrawingPartPlan("back_leg_far", "back_leg_far", rectanglePoints(0.305f, 0.64f, 0.395f, 0.815f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.35f, 0.72f), 0, false),
+                    AnimationDrawingPartPlan("back_lower_far", "back_lower_far", rectanglePoints(0.31f, 0.79f, 0.39f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.35f, 0.87f), 1, false),
+                    AnimationDrawingPartPlan("front_leg_far", "front_leg_far", rectanglePoints(0.645f, 0.64f, 0.735f, 0.815f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.69f, 0.72f), 2, false),
+                    AnimationDrawingPartPlan("front_lower_far", "front_lower_far", rectanglePoints(0.65f, 0.79f, 0.73f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.69f, 0.87f), 3, false),
+                    AnimationDrawingPartPlan("tail", "tail", listOf(AnimationDrawingPoint(0.22f, 0.54f), AnimationDrawingPoint(0.11f, 0.40f), AnimationDrawingPoint(0.08f, 0.28f)), false, ColorRole.OUTLINE, null, null, 4, true),
+                    AnimationDrawingPartPlan("back_leg", "back_leg", rectanglePoints(0.26f, 0.64f, 0.36f, 0.815f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.31f, 0.72f), 5, false),
+                    AnimationDrawingPartPlan("back_lower", "back_lower", rectanglePoints(0.265f, 0.79f, 0.355f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.31f, 0.87f), 6, false),
+                    AnimationDrawingPartPlan("front_leg", "front_leg", rectanglePoints(0.60f, 0.64f, 0.70f, 0.815f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.65f, 0.72f), 7, false),
+                    AnimationDrawingPartPlan("front_lower", "front_lower", rectanglePoints(0.605f, 0.79f, 0.695f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.65f, 0.87f), 8, false),
+                    AnimationDrawingPartPlan("body", "root", ellipsePoints(0.48f, 0.58f, 0.28f, 0.16f, 18), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.48f, 0.58f), 9, true),
                 )
                 if (isDog) {
-                    parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.76f, 0.38f, 0.13f, 0.12f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.76f, 0.38f), 4, true)
-                    parts += AnimationDrawingPartPlan("snout", "head", rectanglePoints(0.84f, 0.36f, 0.94f, 0.45f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.89f, 0.40f), 5, false)
-                    parts += AnimationDrawingPartPlan("ear_flop", "head", ellipsePoints(0.68f, 0.41f, 0.055f, 0.11f, 12), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.68f, 0.41f), 6, true)
+                    parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.76f, 0.38f, 0.13f, 0.12f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.76f, 0.38f), 10, true)
+                    parts += AnimationDrawingPartPlan("snout", "head", rectanglePoints(0.84f, 0.36f, 0.94f, 0.45f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.89f, 0.40f), 11, false)
+                    parts += AnimationDrawingPartPlan("ear_flop", "head", ellipsePoints(0.68f, 0.41f, 0.055f, 0.11f, 12), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.68f, 0.41f), 12, true)
                 } else {
-                    parts += AnimationDrawingPartPlan("ear_back", "head", listOf(AnimationDrawingPoint(0.68f, 0.30f), AnimationDrawingPoint(0.71f, 0.14f), AnimationDrawingPoint(0.77f, 0.28f), AnimationDrawingPoint(0.68f, 0.30f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.72f, 0.25f), 4, false)
-                    parts += AnimationDrawingPartPlan("ear_front", "head", listOf(AnimationDrawingPoint(0.76f, 0.29f), AnimationDrawingPoint(0.81f, 0.15f), AnimationDrawingPoint(0.85f, 0.30f), AnimationDrawingPoint(0.76f, 0.29f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.805f, 0.255f), 5, false)
-                    parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.77f, 0.38f, 0.13f, 0.13f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.77f, 0.38f), 6, true)
+                    parts += AnimationDrawingPartPlan("ear_back", "head", listOf(AnimationDrawingPoint(0.68f, 0.30f), AnimationDrawingPoint(0.71f, 0.14f), AnimationDrawingPoint(0.77f, 0.28f), AnimationDrawingPoint(0.68f, 0.30f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.72f, 0.25f), 10, false)
+                    parts += AnimationDrawingPartPlan("ear_front", "head", listOf(AnimationDrawingPoint(0.76f, 0.29f), AnimationDrawingPoint(0.81f, 0.15f), AnimationDrawingPoint(0.85f, 0.30f), AnimationDrawingPoint(0.76f, 0.29f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.805f, 0.255f), 11, false)
+                    parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.77f, 0.38f, 0.13f, 0.13f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.77f, 0.38f), 12, true)
                 }
-                parts += AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.81f, 0.35f), AnimationDrawingPoint(0.81f, 0.37f)), false, ColorRole.OUTLINE, null, null, 7, false)
-                parts += AnimationDrawingPartPlan("nose", "head", listOf(AnimationDrawingPoint(if (isDog) 0.92f else 0.89f, 0.39f), AnimationDrawingPoint(if (isDog) 0.94f else 0.91f, 0.39f)), false, ColorRole.OUTLINE, null, null, 8, false)
-                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, if (isDog) "dog" else "animal", 0.95f, listOf("front_leg", "back_leg", "tail"))
+                parts += AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.81f, 0.35f), AnimationDrawingPoint(0.81f, 0.37f)), false, ColorRole.OUTLINE, null, null, 13, false)
+                parts += AnimationDrawingPartPlan("nose", "head", listOf(AnimationDrawingPoint(if (isDog) 0.92f else 0.89f, 0.39f), AnimationDrawingPoint(if (isDog) 0.94f else 0.91f, 0.39f)), false, ColorRole.OUTLINE, null, null, 14, false)
+                ConstructedSubjectGeometry(
+                    subject.width, subject.height, joints, parts, if (isDog) "dog" else "animal", 0.95f,
+                    listOf(
+                        "front_leg", "back_leg", "tail", "head",
+                        "front_lower", "back_lower", "front_leg_far", "back_leg_far", "front_lower_far", "back_lower_far",
+                    ),
+                )
             }
         }
     }
@@ -902,6 +947,8 @@ object SubjectConstructorRegistry {
         val joints = listOf(
             AnimationDrawingJointPlan("root", null, 0.50f, 0.94f),
             AnimationDrawingJointPlan("canopy", "root", 0.50f, 0.50f),
+            // Upper crown pivots on the lower canopy so wind sway carries follow-through.
+            AnimationDrawingJointPlan("canopy_top", "canopy", 0.50f, 0.36f),
         )
         val descriptor = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
         val isPine = Regex("""\b(pine|evergreen|fir|spruce|conifer)\b""").containsMatchIn(descriptor)
@@ -909,17 +956,17 @@ object SubjectConstructorRegistry {
         val canopyParts = if (isPine) {
             listOf(
                 AnimationDrawingPartPlan("canopy_lower", "canopy", listOf(AnimationDrawingPoint(0.50f, 0.24f), AnimationDrawingPoint(0.90f, 0.66f), AnimationDrawingPoint(0.10f, 0.66f), AnimationDrawingPoint(0.50f, 0.24f)), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.50f, 0.54f), 1, false),
-                AnimationDrawingPartPlan("canopy_upper", "canopy", listOf(AnimationDrawingPoint(0.50f, 0.06f), AnimationDrawingPoint(0.78f, 0.42f), AnimationDrawingPoint(0.22f, 0.42f), AnimationDrawingPoint(0.50f, 0.06f)), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.50f, 0.30f), 2, false),
+                AnimationDrawingPartPlan("canopy_upper", "canopy_top", listOf(AnimationDrawingPoint(0.50f, 0.06f), AnimationDrawingPoint(0.78f, 0.42f), AnimationDrawingPoint(0.22f, 0.42f), AnimationDrawingPoint(0.50f, 0.06f)), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.50f, 0.30f), 2, false),
             )
         } else {
             listOf(
                 AnimationDrawingPartPlan("canopy_left", "canopy", ellipsePoints(0.32f, 0.38f, 0.22f, 0.20f, 16), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.32f, 0.38f), 1, true),
                 AnimationDrawingPartPlan("canopy_right", "canopy", ellipsePoints(0.68f, 0.38f, 0.22f, 0.20f, 16), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.68f, 0.38f), 2, true),
-                AnimationDrawingPartPlan("canopy_top", "canopy", ellipsePoints(0.50f, 0.28f, 0.27f, 0.23f, 18), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.50f, 0.28f), 3, true),
+                AnimationDrawingPartPlan("canopy_top", "canopy_top", ellipsePoints(0.50f, 0.28f, 0.27f, 0.23f, 18), true, ColorRole.OUTLINE, canopyColor, AnimationDrawingPoint(0.50f, 0.28f), 3, true),
             )
         }
         val trunk = AnimationDrawingPartPlan("trunk", "root", listOf(AnimationDrawingPoint(0.42f, 0.48f), AnimationDrawingPoint(0.58f, 0.48f), AnimationDrawingPoint(0.61f, 0.96f), AnimationDrawingPoint(0.39f, 0.96f)), true, ColorRole.OUTLINE, ColorRole.WOOD, AnimationDrawingPoint(0.50f, 0.74f), 0, false)
-        return ConstructedSubjectGeometry(subject.width, subject.height, joints, listOf(trunk) + canopyParts, "tree", 0.96f, listOf("canopy"))
+        return ConstructedSubjectGeometry(subject.width, subject.height, joints, listOf(trunk) + canopyParts, "tree", 0.96f, listOf("canopy", "canopy_top"))
     }
 
     private fun buildVehicle(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {
@@ -1274,13 +1321,13 @@ object SubjectConstructorRegistry {
         val expr = (subject.expression ?: "${subject.description} ${subject.styleHint.orEmpty()}").lowercase()
         return when {
             Regex("""\b(surprised|shocked|startled|gasp|amazed)\b""").containsMatchIn(expr) ->
-                AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.032f, 0.028f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 11, true)
+                AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.032f, 0.028f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 14, true)
             Regex("""\b(talking|speaking|chatting|shouting)\b""").containsMatchIn(expr) ->
-                AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.042f, 0.020f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 11, true)
+                AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.042f, 0.020f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 14, true)
             Regex("""\b(sad|frown|worried|angry)\b""").containsMatchIn(expr) ->
-                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.26f), AnimationDrawingPoint(0.50f, 0.242f), AnimationDrawingPoint(0.54f, 0.26f)), false, ColorRole.OUTLINE, null, null, 11, true)
+                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.26f), AnimationDrawingPoint(0.50f, 0.242f), AnimationDrawingPoint(0.54f, 0.26f)), false, ColorRole.OUTLINE, null, null, 14, true)
             else ->
-                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.245f), AnimationDrawingPoint(0.50f, 0.26f), AnimationDrawingPoint(0.54f, 0.245f)), false, ColorRole.OUTLINE, null, null, 11, true)
+                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.245f), AnimationDrawingPoint(0.50f, 0.26f), AnimationDrawingPoint(0.54f, 0.245f)), false, ColorRole.OUTLINE, null, null, 14, true)
         }
     }
 

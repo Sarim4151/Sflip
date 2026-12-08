@@ -497,6 +497,7 @@ object DeterministicSceneCardFallback {
             )
         }
 
+        applyPickUpInteraction(text, builtSubjects)
         if (builtSubjects.isEmpty()) return null
         val card = AnimationSceneCard(
             schemaVersion = 1,
@@ -512,6 +513,66 @@ object DeterministicSceneCardFallback {
             ),
         )
         return card
+    }
+
+    private val pickUpVerb = Regex("""\b(?:picks?|picked|picking)\s+(?:(it|him|her|them)\s+)?up\b|\b(?:lifts?|lifted|lifting|grabs?|grabbed|grabbing)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "A boy picks up a red ball" / "...sees a cat, and picks it up": the human walks to the object,
+     * bends to grasp it, and stands up carrying it at the chest; the object stays put until grasped and
+     * then rises with the hands. Rewrites only the two subjects involved; everything else is untouched.
+     */
+    private fun applyPickUpInteraction(text: String, subjects: MutableList<AnimationSceneCardSubject>) {
+        val match = pickUpVerb.find(text) ?: return
+        val lower = text.lowercase()
+        val humanIdx = subjects.indexOfFirst { it.shape == AnimationSceneCardShape.HUMAN && it.actions.isNotEmpty() }
+        if (humanIdx < 0) return
+        fun mentionIndex(subject: AnimationSceneCardSubject, from: Int, before: Boolean): Int {
+            val words = listOfNotNull(subject.id, subject.styleHint, subject.name).map { it.lowercase() }.distinct()
+            return words.mapNotNull { w ->
+                val hits = Regex("""\b${Regex.escape(w)}\b""").findAll(lower).map { it.range.first }
+                (if (before) hits.filter { it < from }.lastOrNull() else hits.firstOrNull { it > from })
+            }.let { if (before) it.maxOrNull() else it.minOrNull() } ?: -1
+        }
+        val candidates = subjects.withIndex().filter { (i, s) ->
+            i != humanIdx && s.shape != AnimationSceneCardShape.HUMAN && s.actions.isNotEmpty()
+        }
+        val pronoun = match.groupValues.getOrNull(1).orEmpty().isNotEmpty()
+        val objectIdx = if (pronoun) {
+            candidates.maxByOrNull { mentionIndex(it.value, match.range.first, before = true) }
+                ?.takeIf { mentionIndex(it.value, match.range.first, before = true) >= 0 }?.index
+        } else {
+            candidates.filter { mentionIndex(it.value, match.range.last, before = false) >= 0 }
+                .minByOrNull { mentionIndex(it.value, match.range.last, before = false) }?.index
+        } ?: return
+        val human = subjects[humanIdx]
+        val obj = subjects[objectIdx]
+        val objX = obj.actions.first().fromX ?: obj.x
+        val objY = obj.actions.first().fromY ?: obj.y
+        val humanStartX = human.actions.first().fromX ?: human.x
+        val restY = human.actions.first().fromY ?: human.y
+        val facing = if (objX >= humanStartX) 1f else -1f
+        val gap = human.width * 0.32f + obj.width * 0.30f
+        val stopX = (objX - facing * gap).coerceIn(0.08f, 0.92f)
+        val grasp = 0.52f + 0.48f * 0.5f
+        val carryX = stopX + facing * human.width * 0.26f
+        val carryY = restY - human.height * 0.04f
+        subjects[humanIdx] = human.copy(
+            motionName = "pick_up",
+            facingLeft = facing < 0f,
+            actions = listOf(
+                AnimationSceneCardAction("walk", 0.0f, 0.46f, fromX = humanStartX, fromY = restY, toX = stopX, toY = restY),
+                AnimationSceneCardAction("stop_and_hold", 0.46f, 0.52f),
+                AnimationSceneCardAction("pick up", 0.52f, 1.0f, fromX = stopX, fromY = restY, toX = stopX, toY = restY),
+            ),
+        )
+        subjects[objectIdx] = obj.copy(
+            motionName = "move",
+            actions = listOf(
+                AnimationSceneCardAction("stop_and_hold", 0.0f, grasp, fromX = objX, fromY = objY, toX = objX, toY = objY),
+                AnimationSceneCardAction("move", grasp, 1.0f, fromX = objX, fromY = objY, toX = carryX, toY = carryY, easing = "EASE_OUT"),
+            ),
+        )
     }
 
     private fun buildSingleSubjectActions(

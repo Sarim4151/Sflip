@@ -1,0 +1,180 @@
+package com.sarim.frameoverlay.parser
+
+import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
+import com.sarim.frameoverlay.model.AnimationDrawingPartPlan
+import com.sarim.frameoverlay.model.AnimationDrawingPoint
+import com.sarim.frameoverlay.model.AnimationProductionPlan
+import com.sarim.frameoverlay.model.AnimationStage
+import com.sarim.frameoverlay.model.AnimationTransform2D
+import com.sarim.frameoverlay.model.ColorRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
+import kotlin.math.sin
+
+/** Two-joint rig library: limb hierarchy, forward kinematics, and secondary motion. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ArticulatedRigLibraryTest {
+    private val stage = AnimationStage(1920, 1080)
+
+    private fun plan(script: String): AnimationProductionPlan {
+        val plan = DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f)
+        assertNotNull("deterministic plan for: $script", plan)
+        return plan!!
+    }
+
+    private fun blueprintWith(plan: AnimationProductionPlan, jointId: String): Pair<String, AnimationDrawingBlueprint> {
+        val subject = plan.subjects.first { s -> s.drawingBlueprint?.joints?.any { it.id == jointId } == true }
+        return subject.id to subject.drawingBlueprint!!
+    }
+
+    /** Range (max - min) of a joint's rotation over every key pose of a subject. */
+    private fun rotationRange(plan: AnimationProductionPlan, subjectId: String, jointId: String): Float {
+        val values = plan.actions.filter { it.subjectId == subjectId }
+            .flatMap { a -> a.keyPoses.mapNotNull { it.jointTransforms[jointId]?.rotationDegrees } }
+        return if (values.isEmpty()) 0f else values.max() - values.min()
+    }
+
+    private fun pointOn(jointId: String, p: AnimationDrawingPoint) =
+        AnimationDrawingPartPlan("probe_$jointId", jointId, listOf(p), false, ColorRole.OUTLINE)
+
+    private fun fk(bp: AnimationDrawingBlueprint, jointId: String, p: AnimationDrawingPoint, pose: Map<String, AnimationTransform2D>) =
+        NativeScriptDrawingCompiler.transformLocalPoint(p, pointOn(jointId, p), bp.joints.associateBy { it.id }, pose, 1f, 1f)
+
+    @Test
+    fun humanRigDeclaresTwoJointArmsAndLegs() {
+        val (_, bp) = blueprintWith(plan("A boy walks from the left to the right across a grey floor."), "left_shin")
+        val parents = bp.joints.associate { it.id to it.parentId }
+        assertEquals("left_leg", parents["left_shin"])
+        assertEquals("right_leg", parents["right_shin"])
+        assertEquals("left_arm", parents["left_forearm"])
+        assertEquals("right_arm", parents["right_forearm"])
+        assertTrue(bp.parts.any { it.id == "left_foot" && it.jointId == "left_shin" })
+        assertTrue(bp.parts.any { it.id == "right_hand" && it.jointId == "right_forearm" })
+    }
+
+    @Test
+    fun forwardKinematicsKeepsChildLimbsAttachedWhileTravelling() {
+        val (_, bp) = blueprintWith(plan("A boy walks from the left to the right across a grey floor."), "left_shin")
+        val joints = bp.joints.associateBy { it.id }
+        val pose = buildMap {
+            bp.joints.filter { it.parentId == null }.forEach { put(it.id, AnimationTransform2D(x = 0.4f, y = 0.05f, rotationDegrees = 6f)) }
+            put("left_leg", AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = -30f))
+            put("left_shin", AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = 45f))
+            put("right_arm", AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = 25f))
+            put("right_forearm", AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = -60f))
+        }
+        // The knee/elbow pivot must land in the same place whether it rides the upper or the lower bone.
+        listOf("left_shin" to "left_leg", "right_forearm" to "right_arm").forEach { (child, parent) ->
+            val pivot = AnimationDrawingPoint(joints.getValue(child).bindX, joints.getValue(child).bindY)
+            val viaParent = fk(bp, parent, pivot, pose)
+            val viaChild = fk(bp, child, pivot, pose)
+            assertEquals("$child pivot x detached", viaParent.x, viaChild.x, 1e-4f)
+            assertEquals("$child pivot y detached", viaParent.y, viaChild.y, 1e-4f)
+        }
+        // Root translation moves the whole rig rigidly, including the deepest joints.
+        val rootOnly = bp.joints.filter { it.parentId == null }.associate { it.id to AnimationTransform2D(x = 0.4f, y = 0f) }
+        val foot = fk(bp, "left_shin", AnimationDrawingPoint(0.43f, 0.93f), rootOnly)
+        assertEquals(0.83f, foot.x, 1e-4f)
+        assertEquals(0.93f, foot.y, 1e-4f)
+    }
+
+    @Test
+    fun crouchKeepsFeetPlanted() {
+        val (_, bp) = blueprintWith(plan("A boy walks from the left to the right across a grey floor."), "left_shin")
+        val ids = bp.joints.map { it.id }
+        val ankle = AnimationDrawingPoint(0.43f, 0.91f)
+        val drop = ArticulatedPoseLibrary.crouchDrop(1f, ArticulatedPoseLibrary.HUMAN_LEG_LENGTH)
+        val pose = ArticulatedPoseLibrary.crouch(ids, 1f, facing = 1f)
+            .mapValues { AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = it.value) }
+            .toMutableMap()
+        bp.joints.filter { it.parentId == null }.forEach { pose[it.id] = AnimationTransform2D(x = 0f, y = drop) }
+        val posed = fk(bp, "left_shin", ankle, pose)
+        assertEquals(ankle.x, posed.x, 0.005f)
+        assertEquals(ankle.y, posed.y, 0.005f)
+        val hip = bp.joints.first { it.id == "left_leg" }
+        val posedHip = fk(bp, "left_leg", AnimationDrawingPoint(hip.bindX, hip.bindY), pose)
+        assertTrue("hip must drop during crouch", posedHip.y - hip.bindY > 0.05f)
+    }
+
+    @Test
+    fun walkAndRunFlexKneesAndElbows() {
+        val walk = plan("A boy walks from the left to the right across a grey floor.")
+        val (walker, _) = blueprintWith(walk, "left_shin")
+        assertTrue(rotationRange(walk, walker, "left_shin") > 20f)
+        assertTrue(rotationRange(walk, walker, "right_shin") > 20f)
+        assertTrue(rotationRange(walk, walker, "left_forearm") > 3f)
+        val run = plan("A girl runs from the left to the right across a grey floor.")
+        val (runner, _) = blueprintWith(run, "left_shin")
+        assertTrue(rotationRange(run, runner, "left_shin") > rotationRange(walk, walker, "left_shin"))
+    }
+
+    @Test
+    fun quadrupedHasFourTwoJointLegs() {
+        val cat = plan("A small orange cat walks across the grass, then jumps onto a rock.")
+        val (catId, bp) = blueprintWith(cat, "front_lower")
+        val parents = bp.joints.associate { it.id to it.parentId }
+        assertEquals("front_leg", parents["front_lower"])
+        assertEquals("back_leg", parents["back_lower"])
+        assertEquals("front_leg_far", parents["front_lower_far"])
+        assertEquals("back_leg_far", parents["back_lower_far"])
+        assertTrue(rotationRange(cat, catId, "front_lower") > 15f)
+        assertTrue(rotationRange(cat, catId, "back_leg_far") > 10f)
+    }
+
+    @Test
+    fun birdWingtipsLagTheWing() {
+        val bird = plan("A bird flies from a tree to a rooftop.")
+        val (birdId, _) = blueprintWith(bird, "left_wingtip")
+        assertTrue(rotationRange(bird, birdId, "left_wingtip") > 10f)
+        val ids = listOf("left_wing", "left_wingtip")
+        // Overlapping action: the wing peaks at phase pi/2, the tip later.
+        val atWingPeak = ArticulatedPoseLibrary.wingFlap(ids, (Math.PI / 2).toFloat(), 40f)
+        val later = ArticulatedPoseLibrary.wingFlap(ids, (Math.PI / 2 + 0.9).toFloat(), 40f)
+        assertTrue(abs(later.getValue("left_wingtip")) > abs(atWingPeak.getValue("left_wingtip")))
+        assertEquals(-40f, atWingPeak.getValue("left_wing"), 1e-3f)
+    }
+
+    @Test
+    fun treeCanopyTopFollowsThrough() {
+        val tree = plan("A tree sways in the wind while leaves fall.")
+        val (treeId, bp) = blueprintWith(tree, "canopy_top")
+        assertEquals("canopy", bp.joints.first { it.id == "canopy_top" }.parentId)
+        assertTrue(rotationRange(tree, treeId, "canopy") > 5f)
+        assertTrue(rotationRange(tree, treeId, "canopy_top") > 3f)
+        val sway = ArticulatedPoseLibrary.canopySway(listOf("canopy", "canopy_top"), 0.25f, 1f, 7.5f)
+        assertEquals(7.5f, sway.getValue("canopy"), 1e-3f)
+        assertEquals(sin(Math.PI / 2 - 0.7).toFloat() * 4.5f, sway.getValue("canopy_top"), 1e-3f)
+    }
+
+    @Test
+    fun pickUpBendsKneesInsteadOfSquashingTheBody() {
+        val pick = plan("A boy picks up a red ball.")
+        val (boy, _) = blueprintWith(pick, "left_shin")
+        assertTrue("pick-up must bend the knees", rotationRange(pick, boy, "left_shin") > 40f)
+        assertTrue("pick-up must reach with the arm", rotationRange(pick, boy, "right_arm") > 30f)
+    }
+
+    @Test
+    fun articulatedScriptsCompileAndPassQa() {
+        listOf(
+            "A boy walks from the left to the right across a grey floor.",
+            "A small orange cat walks across the grass, then jumps onto a rock.",
+            "A bird flies from a tree to a rooftop.",
+            "A tree sways in the wind while leaves fall.",
+            "A girl waves at a dog.",
+            "A boy picks up a red ball.",
+        ).forEach { script ->
+            val p = plan(script)
+            val project = NativeScriptDrawingCompiler.compile(p, includeContactShadows = true)
+            val qa = GeneratedAnimationVerifier.verify(p, project, script)
+            assertTrue("QA failed for '$script': ${qa.failures}", qa.passed)
+        }
+    }
+}
