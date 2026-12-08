@@ -190,4 +190,18 @@ class ArticulatedRigLibraryTest {
         assertTrue("girl hair reaches the shoulders ($girlHairBottom vs $boyHairBottom)", girlHairBottom > boyHairBottom + 0.05f)
         assertEquals("depth orders are unique", girl.size, girl.map { it.depthOrder }.distinct().size)
     }
+
+    @Test
+    fun storyWordsDressTheCharacterAndColoursStayOnTheirNoun() {
+        val clothes = setOf("cape", "beard", "hat", "skirt")
+        fun outfit(script: String) = blueprintWith(plan(script), "left_shin").second.parts.map { it.id }.filter { it in clothes }.toSet()
+        assertEquals(setOf("cape", "beard", "hat"), outfit("An old wizard walks across the grass."))
+        assertEquals(setOf("skirt"), outfit("A woman in a blue dress waves at a dog."))
+        assertEquals(setOf("cape"), outfit("A girl in a red cape walks to a tree."))
+        assertEquals(emptySet<String>(), outfit("A boy walks from the left to the right across a grey floor."))
+        // "red" belongs to the cape, not to the tree the girl walks to.
+        val treeParts = plan("A girl in a red cape walks to a tree.").subjects
+            .first { s -> s.drawingBlueprint?.joints?.any { it.id == "canopy" } == true }.drawingBlueprint!!.parts
+        assertTrue(treeParts.none { it.fillRole == ColorRole.RED })
+    }
 }

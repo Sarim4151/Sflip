@@ -679,27 +679,29 @@ object SubjectConstructorRegistry {
         )
         val outfitRole = if (subject.color == ColorRole.SKIN) ColorRole.FABRIC else subject.color
         val pantsRole = if (outfitRole == ColorRole.SHADOW) ColorRole.STONE else ColorRole.SHADOW
-        val parts = listOf(
+        val outfit = HumanOutfit.from(subject)
+        val parts = outfit.cape() + listOf(
             // Far (left) limbs sit behind the torso; each segment is its own editable contour.
-            AnimationDrawingPartPlan("left_arm", "left_arm", rectanglePoints(0.265f, 0.35f, 0.355f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.41f), 0, false),
-            AnimationDrawingPartPlan("left_forearm", "left_forearm", rectanglePoints(0.27f, 0.455f, 0.35f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.52f), 1, false),
+            AnimationDrawingPartPlan("left_arm", "left_arm", capsule(0.265f, 0.35f, 0.355f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.41f), 0, true),
+            AnimationDrawingPartPlan("left_forearm", "left_forearm", capsule(0.27f, 0.455f, 0.35f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.31f, 0.52f), 1, true),
             AnimationDrawingPartPlan("left_hand", "left_forearm", ellipsePoints(0.31f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.31f, 0.61f), 2, true),
-            AnimationDrawingPartPlan("left_leg", "left_leg", rectanglePoints(0.38f, 0.63f, 0.48f, 0.785f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.71f), 3, false),
-            AnimationDrawingPartPlan("left_shin", "left_shin", rectanglePoints(0.385f, 0.765f, 0.475f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.84f), 4, false),
-            AnimationDrawingPartPlan("left_foot", "left_shin", rectanglePoints(0.37f, 0.90f, 0.50f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.43f, 0.93f), 5, false),
-            AnimationDrawingPartPlan("right_leg", "right_leg", rectanglePoints(0.52f, 0.63f, 0.62f, 0.785f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.71f), 6, false),
-            AnimationDrawingPartPlan("right_shin", "right_shin", rectanglePoints(0.525f, 0.765f, 0.615f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.84f), 7, false),
-            AnimationDrawingPartPlan("right_foot", "right_shin", rectanglePoints(0.51f, 0.90f, 0.64f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.57f, 0.93f), 8, false),
+            AnimationDrawingPartPlan("left_leg", "left_leg", capsule(0.38f, 0.63f, 0.48f, 0.785f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.71f), 3, true),
+            AnimationDrawingPartPlan("left_shin", "left_shin", capsule(0.385f, 0.765f, 0.475f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.43f, 0.84f), 4, true),
+            AnimationDrawingPartPlan("left_foot", "left_shin", capsule(0.37f, 0.90f, 0.50f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.43f, 0.93f), 5, true),
+            AnimationDrawingPartPlan("right_leg", "right_leg", capsule(0.52f, 0.63f, 0.62f, 0.785f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.71f), 6, true),
+            AnimationDrawingPartPlan("right_shin", "right_shin", capsule(0.525f, 0.765f, 0.615f, 0.91f), true, ColorRole.OUTLINE, pantsRole, AnimationDrawingPoint(0.57f, 0.84f), 7, true),
+            AnimationDrawingPartPlan("right_foot", "right_shin", capsule(0.51f, 0.90f, 0.64f, 0.96f), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.57f, 0.93f), 8, true),
             AnimationDrawingPartPlan(
                 "torso", "torso",
                 listOf(
-                    AnimationDrawingPoint(0.35f, 0.33f),
-                    AnimationDrawingPoint(0.65f, 0.33f),
-                    AnimationDrawingPoint(0.62f, 0.65f),
-                    AnimationDrawingPoint(0.38f, 0.65f),
+                    AnimationDrawingPoint(0.38f, 0.335f), AnimationDrawingPoint(0.50f, 0.325f), AnimationDrawingPoint(0.62f, 0.335f),
+                    AnimationDrawingPoint(0.655f, 0.37f), AnimationDrawingPoint(0.63f, 0.50f), AnimationDrawingPoint(0.615f, 0.65f),
+                    AnimationDrawingPoint(0.385f, 0.65f), AnimationDrawingPoint(0.37f, 0.50f), AnimationDrawingPoint(0.345f, 0.37f),
+                    AnimationDrawingPoint(0.38f, 0.335f),
                 ),
-                true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.50f, 0.49f), 9, false,
+                true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.50f, 0.49f), 9, true,
             ),
+        ) + outfit.skirt(outfitRole) + listOf(
             backHairPart(subject),
             AnimationDrawingPartPlan("head", "head", ellipsePoints(0.50f, 0.19f, 0.14f, 0.12f, 18), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.50f, 0.20f), 10, true),
             AnimationDrawingPartPlan(
@@ -727,17 +729,17 @@ object SubjectConstructorRegistry {
                 AnimationDrawingPartPlan("${side}_brow", "head", listOf(AnimationDrawingPoint(ex - 0.025f, 0.155f), AnimationDrawingPoint(ex, 0.148f), AnimationDrawingPoint(ex + 0.025f, 0.153f)), false, ColorRole.HAIR, null, null, 12, true),
                 AnimationDrawingPartPlan("${side}_cheek", "head", ellipsePoints(ex + (if (side == "left") -0.03f else 0.03f), 0.235f, 0.02f, 0.011f, 10), true, ColorRole.ACCENT, ColorRole.ACCENT, AnimationDrawingPoint(ex + (if (side == "left") -0.03f else 0.03f), 0.235f), 12, true),
             )
-        } + listOf(
+        } + outfit.beard() + listOf(
             buildHumanMouthPart(subject),
-            AnimationDrawingPartPlan("right_arm", "right_arm", rectanglePoints(0.645f, 0.35f, 0.735f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.41f), 15, false),
-            AnimationDrawingPartPlan("right_forearm", "right_forearm", rectanglePoints(0.65f, 0.455f, 0.73f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.52f), 16, false),
+            AnimationDrawingPartPlan("right_arm", "right_arm", capsule(0.645f, 0.35f, 0.735f, 0.475f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.41f), 15, true),
+            AnimationDrawingPartPlan("right_forearm", "right_forearm", capsule(0.65f, 0.455f, 0.73f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.52f), 16, true),
             AnimationDrawingPartPlan("right_hand", "right_forearm", ellipsePoints(0.69f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.61f), 17, true),
         )
         return ConstructedSubjectGeometry(
             scaleX = subject.width,
             scaleY = subject.height,
             joints = joints,
-            parts = parts.mapIndexed { i, part -> part.copy(depthOrder = i) },
+            parts = (parts + outfit.hat(outfitRole)).mapIndexed { i, part -> part.copy(depthOrder = i) },
             kind = "human",
             bottomLocalY = 0.96f,
             secondaryJointIds = listOf(
@@ -745,6 +747,53 @@ object SubjectConstructorRegistry {
                 "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
             ),
         )
+    }
+
+    private fun capsule(left: Float, top: Float, right: Float, bottom: Float) = roundedRectanglePoints(left, top, right, bottom, 0.45f, 4)
+
+    /** Story-driven clothing for the human rig; each item is its own editable contour. */
+    private class HumanOutfit(val dress: Boolean, val cape: Boolean, val beard: Boolean, val hat: Boolean) {
+        fun skirt(role: ColorRole) = if (!dress) emptyList() else listOf(
+            AnimationDrawingPartPlan("skirt", "torso", listOf(
+                AnimationDrawingPoint(0.375f, 0.57f), AnimationDrawingPoint(0.625f, 0.57f), AnimationDrawingPoint(0.70f, 0.80f),
+                AnimationDrawingPoint(0.50f, 0.815f), AnimationDrawingPoint(0.30f, 0.80f), AnimationDrawingPoint(0.375f, 0.57f),
+            ), true, ColorRole.OUTLINE, role, AnimationDrawingPoint(0.50f, 0.70f), 0, true),
+        )
+        // shortcut: the cape rides the torso joint; give it its own sway joint for secondary motion later.
+        fun cape() = if (!cape) emptyList() else listOf(
+            AnimationDrawingPartPlan("cape", "torso", listOf(
+                AnimationDrawingPoint(0.37f, 0.34f), AnimationDrawingPoint(0.63f, 0.34f), AnimationDrawingPoint(0.70f, 0.60f),
+                AnimationDrawingPoint(0.74f, 0.78f), AnimationDrawingPoint(0.50f, 0.74f), AnimationDrawingPoint(0.26f, 0.78f),
+                AnimationDrawingPoint(0.30f, 0.60f), AnimationDrawingPoint(0.37f, 0.34f),
+            ), true, ColorRole.OUTLINE, ColorRole.RED, AnimationDrawingPoint(0.50f, 0.60f), 0, true),
+        )
+        fun beard() = if (!beard) emptyList() else listOf(
+            AnimationDrawingPartPlan("beard", "head", listOf(
+                AnimationDrawingPoint(0.40f, 0.22f), AnimationDrawingPoint(0.60f, 0.22f), AnimationDrawingPoint(0.58f, 0.32f),
+                AnimationDrawingPoint(0.50f, 0.40f), AnimationDrawingPoint(0.42f, 0.32f), AnimationDrawingPoint(0.40f, 0.22f),
+            ), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(0.50f, 0.29f), 0, true),
+        )
+        fun hat(role: ColorRole) = if (!hat) emptyList() else listOf(
+            AnimationDrawingPartPlan("hat", "head", listOf(
+                AnimationDrawingPoint(0.30f, 0.11f), AnimationDrawingPoint(0.70f, 0.11f), AnimationDrawingPoint(0.58f, 0.07f),
+                AnimationDrawingPoint(0.56f, -0.06f), AnimationDrawingPoint(0.66f, -0.10f), AnimationDrawingPoint(0.46f, 0.07f),
+                AnimationDrawingPoint(0.30f, 0.11f),
+            ).map { AnimationDrawingPoint(it.x, it.y.coerceAtLeast(0f)) }, true, ColorRole.OUTLINE, role, AnimationDrawingPoint(0.50f, 0.08f), 0, false),
+        )
+
+        companion object {
+            private fun has(text: String, words: String) = Regex("""\b($words)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            fun from(subject: AnimationSceneCardSubject): HumanOutfit {
+                val t = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}"
+                val wizard = has(t, "wizard|sorcerer|witch|mage")
+                return HumanOutfit(
+                    dress = has(t, "dress|skirt|gown|princess|queen"),
+                    cape = has(t, "cape|cloak|hero|superhero|knight|prince|princess|king|queen") || wizard,
+                    beard = has(t, "beard|bearded|grandpa|grandfather|old\\s+man|elder") || (wizard && !has(t, "witch")),
+                    hat = wizard,
+                )
+            }
+        }
     }
 
     private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|grandma|sister|daughter|she|her)\b""", RegexOption.IGNORE_CASE)

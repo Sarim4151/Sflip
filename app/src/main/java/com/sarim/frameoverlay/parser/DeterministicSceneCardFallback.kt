@@ -85,7 +85,7 @@ object DeterministicSceneCardFallback {
         EntityTemplate("horse", Regex("""\b(?:horse|pony|deer)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "horse", "horse", 0.26f, 0.28f, ColorRole.WOOD),
         EntityTemplate("dog", Regex("""\b(?:dog|puppy|hound)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "dog", "dog", 0.20f, 0.18f, ColorRole.WOOD),
         EntityTemplate("cat", Regex("""\b(?:cat|kitten|fox)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "cat", "cat", 0.16f, 0.15f, ColorRole.ACCENT),
-        EntityTemplate("human", Regex("""\b(?:boy|girl|person|human|man|woman|child|character|figure)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "character", "human", 0.14f, 0.34f, ColorRole.FABRIC),
+        EntityTemplate("human", Regex("""\b(?:boy|girl|person|human|man|woman|child|character|figure|wizard|witch|knight|prince|princess|king|queen|grandpa|grandma|grandfather|grandmother|kid|lady)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "character", "human", 0.14f, 0.34f, ColorRole.FABRIC),
         EntityTemplate("table", Regex("""\b(?:table|desk|bench)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "table", "table", 0.24f, 0.24f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("sofa", Regex("""\b(?:sofa|couch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "sofa", "sofa", 0.30f, 0.22f, ColorRole.FABRIC, isSupportProp = true),
         EntityTemplate("chair", Regex("""\b(?:chair|stool|seat)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "chair", "chair", 0.16f, 0.22f, ColorRole.WOOD, isSupportProp = true),
@@ -104,6 +104,19 @@ object DeterministicSceneCardFallback {
         EntityTemplate("rock", Regex("""\b(?:rock|boulder|stone)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rock", "rock", 0.14f, 0.11f, ColorRole.STONE, isSupportProp = true),
         EntityTemplate("hill", Regex("""\b(?:mountain|hill)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "hill", "hill", 0.42f, 0.30f, ColorRole.GROUND_PROP, isSupportProp = true),
     )
+
+    /**
+     * The words describing one mention ("old wizard", "girl in a red cape"), bounded by "and",
+     * commas and sentence ends so a neighbouring entity's words never leak into this one.
+     */
+    private fun mentionPhrase(text: String, ent: MentionedEntity): String {
+        // Animal constructors pick species from description words; keep them to the noun itself.
+        if (ent.template.shape != AnimationSceneCardShape.HUMAN) return ent.matchedWord.lowercase()
+        val stop = Regex("""[.,;!?]|\band\b|\bwith\s+(?:a|an|the)\s+(?:dog|cat|bird|fox)""", RegexOption.IGNORE_CASE)
+        val before = text.substring(0, ent.startIndex).let { b -> b.substring((stop.findAll(b).lastOrNull()?.range?.last ?: -1) + 1) }.takeLast(40)
+        val after = text.substring((ent.startIndex + ent.matchedWord.length).coerceAtMost(text.length)).let { a -> a.substring(0, stop.find(a)?.range?.first ?: a.length) }.take(40)
+        return "${before.trim()} ${ent.matchedWord} ${after.trim()}".trim().lowercase()
+    }
 
     private data class MentionedEntity(
         val template: EntityTemplate,
@@ -173,7 +186,10 @@ object DeterministicSceneCardFallback {
             val pos = origMatch?.range?.first ?: match.range.first
             val prefixStart = max(0, pos - 32)
             val prefix = text.substring(prefixStart, pos)
-            val color = matchColorNearEnd(prefix) ?: tmpl.defaultColor
+            // Colour words bind only inside this noun's own phrase: "a red cape walks to a tree" keeps the tree's colour.
+            val phrase = Regex("""\b(?:a|an|the|his|her|its|their)\s""", RegexOption.IGNORE_CASE).findAll(prefix).lastOrNull()
+                ?.let { prefix.substring(it.range.first) } ?: prefix
+            val color = matchColorNearEnd(phrase) ?: tmpl.defaultColor
             foundEntities += MentionedEntity(
                 template = tmpl,
                 matchedWord = word,
@@ -242,7 +258,7 @@ object DeterministicSceneCardFallback {
                             AnimationSceneCardSubject(
                                 id = subjectId,
                                 name = tmpl.label.replaceFirstChar { it.uppercase() },
-                                description = "A deterministically constructed ${tmpl.label} with a dark outline.",
+                                description = "A deterministically constructed ${tmpl.label} (${mentionPhrase(text, ent)}) with a dark outline.",
                                 shape = tmpl.shape,
                                 color = ent.color,
                                 x = 0.50f,
@@ -330,7 +346,7 @@ object DeterministicSceneCardFallback {
             val sub = AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = tmpl.label.replaceFirstChar { it.uppercase() },
-                description = "A stylized 2D ${tmpl.label} (${ent.matchedWord.lowercase()}).",
+                description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
                 shape = tmpl.shape,
                 color = ent.color,
                 x = propX,
@@ -426,7 +442,7 @@ object DeterministicSceneCardFallback {
                 builtSubjects += AnimationSceneCardSubject(
                     id = tmpl.key,
                     name = tmpl.label.replaceFirstChar { it.uppercase() },
-                    description = "A stylized 2D ${tmpl.label} (${ent.matchedWord.lowercase()}) watching quietly from the ground.",
+                    description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}) watching quietly from the ground.",
                     shape = tmpl.shape,
                     color = ent.color,
                     x = wx,
@@ -480,7 +496,7 @@ object DeterministicSceneCardFallback {
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = tmpl.label.replaceFirstChar { it.uppercase() },
-                description = "A stylized 2D ${tmpl.label} (${ent.matchedWord.lowercase()}).",
+                description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
                 shape = tmpl.shape,
                 color = ent.color,
                 x = startPos.x,
