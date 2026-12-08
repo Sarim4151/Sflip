@@ -1064,3 +1064,285 @@ The user should only need to write a story and press Start.
 Write → Start → Automatically create → Verify → Edit → Play → Save.
 
 Do not stop at planning. Audit, implement, test, fix and prove the complete working pipeline while respecting all repository and authorization constraints.
+
+---
+
+CRITICAL ARCHITECTURE — TWO CONNECTED SYSTEMS: SFLIP IMPROVEMENT + ANIMATION GENERATION
+
+Sflip must contain two connected but distinct systems.
+
+They must work together to continuously improve the quality of automatic storybook animation.
+
+SYSTEM 1 — SFLIP INTELLIGENCE, KNOWLEDGE AND IMPROVEMENT ENGINE
+
+Purpose:
+
+Improve Sflip's reusable capabilities using scripts, animation requirements, verified production results, animation knowledge and approved corrections.
+
+This is not simply the system that generates an individual animation.
+
+It improves the knowledge and reusable capabilities that the animation generator depends on.
+
+Responsibilities
+
+1. Analyse incoming scripts to identify new or insufficiently supported story situations.
+2. Identify missing character construction capabilities.
+3. Identify missing environmental construction capabilities.
+4. Identify missing actions and movement patterns.
+5. Identify missing animation principles and timing rules.
+6. Identify visual consistency problems.
+7. Learn reusable patterns from verified successful results.
+8. Incorporate approved corrections into reusable knowledge.
+9. Improve procedural constructors and animation-generation parameters through validated updates.
+10. Maintain a versioned Animation Knowledge Base.
+11. Maintain reusable character, environment, object, action and motion definitions.
+12. Maintain the official Cinematic Gouache style rules.
+13. Create regression tests for newly supported capabilities.
+14. Track which capabilities are verified, experimental or unsupported.
+
+Knowledge that must improve
+
+- Character construction.
+- Facial expressions.
+- Body proportions.
+- Animal anatomy.
+- Object construction.
+- Environment construction.
+- Perspective.
+- Gouache painting.
+- Lighting and shading.
+- Character poses.
+- Walking and running.
+- Jumping and flying.
+- Object interactions.
+- Secondary motion.
+- Timing and spacing.
+- Anticipation and follow-through.
+- Camera composition.
+- Scene transitions.
+- Character continuity.
+- Background continuity.
+
+Important learning rule
+
+Do not assume that every incoming script automatically improves Sflip.
+
+An improvement must be extracted, validated, tested and accepted before it becomes reusable shared knowledge.
+
+Do not automatically modify application source code or model weights during ordinary story generation.
+
+Use versioned, structured knowledge updates and tested improvements.
+
+Preserve previous working knowledge and support rollback of an unsuccessful knowledge update.
+
+SYSTEM 2 — AUTOMATIC STORYBOOK ANIMATION GENERATION ENGINE
+
+Purpose:
+
+Use the current validated Sflip knowledge, available local models and native KinetiFrame engine to transform a user's script into a complete animated storybook.
+
+Responsibilities
+
+1. Receive the user's script.
+2. Understand the story.
+3. Identify characters, objects and environments.
+4. Resolve references and relationships.
+5. Construct the semantic scene graph.
+6. Create the validated AnimationProductionPlan.
+7. Retrieve relevant knowledge from System 1.
+8. Apply the official Cinematic Gouache art direction.
+9. Construct characters and environments.
+10. Generate painted artwork.
+11. Create editable layers and raster cels.
+12. Generate character poses and movements.
+13. Generate keyframes and in-between frames.
+14. Animate environmental elements.
+15. Apply cinematic camera composition.
+16. Compile the timeline.
+17. Render the animation.
+18. Verify semantic correctness, visual consistency and actual motion.
+19. Import the result into the native Sflip editor.
+20. Save the editable project.
+
+The generation engine must use the latest validated knowledge available from System 1.
+
+It must not repeatedly create everything from scratch when reusable knowledge and assets already exist.
+
+CONNECTION BETWEEN BOTH SYSTEMS
+
+Implement a controlled feedback loop:
+
+User Script
+→ System 1 identifies relevant knowledge and capability requirements
+→ System 2 generates the animation using validated knowledge
+→ Automated verification
+→ Identify failures and improvement opportunities
+→ System 1 evaluates and validates reusable improvements
+→ Updated knowledge becomes available to future generations.
+
+A failed generation must not automatically become a learning example.
+
+Only verified successful results or explicitly approved corrections may become trusted reusable knowledge.
+
+SHARED KNOWLEDGE ARCHITECTURE
+
+Create a structured, versioned knowledge system containing:
+
+- Character construction knowledge.
+- Character appearance rules.
+- Environment construction knowledge.
+- Object construction knowledge.
+- Motion patterns.
+- Animation principles.
+- Timing and spacing profiles.
+- Camera and composition rules.
+- Gouache painting parameters.
+- Material and texture rules.
+- Continuity constraints.
+- Verified generation examples.
+- Regression tests.
+- Knowledge provenance and version information.
+
+System 1 maintains and improves this knowledge.
+
+System 2 retrieves and applies it.
+
+Both systems must use the same canonical semantic scene graph and AnimationProductionPlan.
+
+AUTOMATIC OPERATION
+
+The user should not need to operate these two systems manually.
+
+Sflip should automatically decide:
+
+- Which knowledge is relevant to the current script.
+- Which existing capabilities can be reused.
+- Which capabilities need improvement.
+- Which validated improvements should be applied.
+- Which generation operations are necessary.
+- Which results require verification.
+
+Keep knowledge improvement and individual story generation separate so an unsuccessful story cannot corrupt the entire application.
+
+DEFINITION OF SUCCESS
+
+The more verified knowledge and capabilities Sflip gains, the better its future generations should become.
+
+A new story should benefit from improvements made while processing earlier stories.
+
+Sflip must become a progressively more capable storybook animation studio while preserving reliability, editability and its official Cinematic Gouache visual identity.
+
+---
+
+SFLIP — OFFICIAL ANIMATION VISUAL DIRECTION
+
+Visual reference board: `docs/art/sflip-visual-reference-board.png` (user-supplied target image; a style reference only, never pasted into generated stories as production artwork).
+
+Treat the supplied Sflip visual reference board as the visual target for the entire application.
+
+I want Sflip to create beautiful, richly illustrated, cinematic 2D storybook animations — not generic AI images, flat vector cartoons, or static slideshows.
+
+1. Painting and rendering
+
+- Gouache painting technique.
+- Opaque, layered pigment and organic brushwork.
+- Rich, natural color variation.
+- Beautiful painted edges and subtle paper/pigment texture.
+- Soft highlights and carefully painted shadows.
+- Detailed, expressive characters.
+- Every character and environment must feel hand-painted.
+
+2. Environments
+
+Backgrounds must be rich and detailed.
+
+Include:
+
+- Foreground, midground and background.
+- Trees, plants, flowers, rocks, buildings and environmental props.
+- Detailed skies, clouds, mountains, rivers and landscapes.
+- Atmospheric perspective and depth.
+- Beautiful environmental lighting.
+- Scene-specific details that support the story.
+
+Backgrounds must not look like simple flat-color layers.
+
+3. Character design
+
+Characters must have:
+
+- Consistent faces and body proportions.
+- Recognizable clothing and accessories.
+- Expressive eyes and facial expressions.
+- Natural poses and anatomy.
+- Consistent colors and appearance across every frame and scene.
+
+Characters must remain recognizable throughout the animation.
+
+4. Animation quality
+
+I want cinematic movement, not slideshow animation.
+
+Use:
+
+- Natural walking and running cycles.
+- Believable jumping and falling.
+- Expressive gestures and body movement.
+- Facial animation and emotional reactions.
+- Anticipation and follow-through.
+- Secondary motion in hair, clothes, ears, tails and other appropriate elements.
+- Object interactions.
+- Environmental animation such as flowing water, moving leaves, clouds and wind.
+- Smooth transitions and carefully controlled timing.
+
+Camera movement should support the storytelling, not replace character animation.
+
+5. Cinematic storytelling
+
+Each scene should feel like a moment from a beautifully illustrated animated film.
+
+Use:
+
+- Strong composition.
+- Appropriate shot sizes and camera angles.
+- Establishing shots.
+- Character close-ups when emotions matter.
+- Dynamic action compositions.
+- Beautiful lighting and atmosphere.
+- Meaningful scene transitions.
+
+6. Visual consistency
+
+Maintain the same:
+
+- Character identity.
+- Character proportions.
+- Clothing.
+- Color palette.
+- Painting technique.
+- Environment design.
+- Lighting continuity.
+
+Do not allow characters or backgrounds to randomly change appearance between frames.
+
+7. Native animation requirement
+
+All generated artwork must become actual editable Sflip animation.
+
+I expect:
+
+- Separate editable layers.
+- Actual animation frames and keyframes.
+- Character movement across frames.
+- Editable raster artwork.
+- A functional timeline.
+- Real playback.
+- Saved, reopenable native projects.
+
+Do not fake animation using a single image with pan, zoom or camera movement.
+
+FINAL QUALITY TARGET
+
+Every generated story should feel like a carefully art-directed, hand-painted, cinematic gouache storybook brought to life through genuine 2D animation.
+
+This is Sflip's permanent visual identity, not an optional theme or preset.
