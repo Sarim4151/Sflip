@@ -25,6 +25,7 @@ Story text
 |---|---|
 | Start button, whole pipeline | `app/src/main/java/com/sarim/frameoverlay/MainActivity.kt` |
 | Built-in story parser (words -> characters, actions, timing) | `parser/DeterministicSceneCardFallback.kt` |
+| Several scenes in one story | `parser/MultiSceneStoryPlanner.kt` |
 | Bodies (human, animal, robot, dragon, atom, cell...) | `parser/SubjectConstructorRegistry.kt` |
 | Motions (walk, run, jump, fly, wave, talk...) | `parser/MotionGeneratorRegistry.kt`, `parser/ArticulatedPoseLibrary.kt` |
 | Style rules (eyes, palette, line) | `generation/SflipStyle.kt`, `parser/StyleProfiles.kt` |
@@ -39,7 +40,10 @@ All paths above are under `app/src/main/java/com/sarim/frameoverlay/` unless the
 
 ## 2. How to write a story (script format)
 
-Plain English. One scene per Start works best today.
+Plain English. Several scenes are fine: start each with "Scene 1:", "Scene 2:", "Cut to:", "Meanwhile",
+"Later", "Next scene" or "Fade to", or leave a blank line between scenes. Each scene is built on its own and
+the scenes play back to back. A scene that starts with he/she/it/they means the first being of the scene
+before it. A character that comes back keeps the colours it had when first seen.
 
 ```
 [Who] [does what] [where / to what] [for how long].
@@ -57,6 +61,10 @@ A virus moves to the right.
 Saturn moves to the right.
 A rocket and a spaceship fly up.
 A bear picks up a ball.
+
+Scene 1: A red fox walks to a tree.
+Scene 2: It jumps over a rock.
+Cut to: A girl says "Hello fox!" to a fox.
 ```
 
 Rules the parser follows:
@@ -65,9 +73,11 @@ Rules the parser follows:
 - **Time**: "for 3 seconds" or "for 48 frames" sets the length. Without it, quoted speech sets it
   (2.5 words per second + 0.5 s); otherwise the default length is used.
 - **Talking**: says / asks / shouts / replies / whispers / tells / talks / speaks. The speaker is the nearest
-  person named before the verb; only that person's mouth moves; the listener stands still.
-- **Goes to the Qwen model instead** (built-in parser steps aside): more than 800 characters, camera words
-  ("camera pans", "zoom in"), scene breaks ("Scene 2", "cut to", "meanwhile", "fade to").
+  person or animal named before the verb; only that person's mouth moves; the listener stands still.
+- **Every being** (people, animals, creatures, robots) has round eyes, blinks about every 3 s, and is named by
+  your word ("Fox", "Girl"). Animals can speak too (they gesture and nod; only people have a moving mouth).
+- **Goes to the Qwen model instead** (built-in parser steps aside): a scene over 800 characters, camera words
+  ("camera pans", "zoom in"), or any scene the built-in parser cannot build.
 - **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, explosion, fire,
   lightning, waterfall, bicycle, motorcycle, train, boat, ship, sword, guitar, violin, book, phone, computer.
 
@@ -171,5 +181,6 @@ Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing
 
 - Painted characters and multi-scene painting: partial; laptop key-pose painting not started.
 - Camera moves, shot choice from the script: only on the model path, not verified.
-- Lip-sync is a syllable-rate flap, not phonemes. Animals do not talk yet.
+- Lip-sync is a syllable-rate flap, not phonemes. Animals speak with gestures but have no moving mouth yet.
+- Multi-scene: the painter still paints one backdrop for the whole story.
 - Phone run of the whole Start -> canvas -> playback: **UNVERIFIED**.

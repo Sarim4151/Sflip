@@ -312,4 +312,63 @@ class ArticulatedRigLibraryTest {
         assertTrue("blinks happen in 5 s: $closed", closed.size in 3..9)
         assertTrue("eyes are open most of the time", poses.count { it.jointTransforms["eyes"] == null } > poses.size * 0.8)
     }
+
+    @Test
+    fun everyCreatureHasRoundEyesAndBlinks() {
+        val scripts = listOf(
+            "A dog walks to a tree for 5 seconds.", "A cat walks to a rock for 5 seconds.", "A bird flies to a tree for 5 seconds.",
+            "A fish swims to the right for 5 seconds.", "A horse runs to the right for 5 seconds.", "A green dragon walks to a rock for 5 seconds.",
+            "A bear walks to a tree for 5 seconds.", "A robot walks to the right for 5 seconds.", "A superhero runs to the right for 5 seconds.",
+        )
+        for (script in scripts) {
+            val p = plan(script)
+            val actor = p.subjects.first { s -> s.drawingBlueprint?.parts?.any { it.id == "eye" || it.id == "left_eye" } == true }
+            val bp = actor.drawingBlueprint!!
+            assertTrue("$script: has an eyes joint", bp.joints.any { it.id == "eyes" })
+            assertTrue("$script: no line eyes left", bp.parts.none { it.id == "eye" && !it.closed })
+            val closed = p.actions.filter { it.subjectId == actor.id }.flatMap { it.keyPoses }
+                .filter { (it.jointTransforms["eyes"]?.scaleY ?: 1f) < 0.5f }
+            assertTrue("$script: blinks", closed.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun animalsCanBeTheSpeaker() {
+        val p = plan("A fox says \"Where is the river?\" to a girl.")
+        val fox = p.subjects.first { it.name.equals("Fox", true) }
+        assertTrue("fox talks", p.actions.any { it.subjectId == fox.id && it.actionName.contains("converse") })
+        val girl = p.subjects.first { s -> s.drawingBlueprint?.parts?.any { it.id == "mouth_gape" } == true }
+        assertTrue("girl listens, mouth still", rotationRange(p, girl.id, "jaw") < 1f)
+    }
+
+    @Test
+    fun storiesWithSeveralScenesPlayInOrderAndKeepEachCharactersLook() {
+        val story = """
+            Scene 1: A red fox walks to a tree.
+            Scene 2: It jumps over a rock.
+            Cut to: A girl says "Hello fox!" to a fox.
+        """.trimIndent()
+        val p = MultiSceneStoryPlanner.tryBuildPlan(story, 24, stage, 2f)
+        assertNotNull("three scenes build", p)
+        p!!
+        assertEquals(3, p.scenes.size)
+        val sorted = p.scenes.sortedBy { it.startFrame }
+        assertEquals(0, sorted.first().startFrame)
+        sorted.zipWithNext().forEach { (a, b) -> assertEquals("scenes are back to back", a.endFrameExclusive, b.startFrame) }
+        assertEquals(p.totalFrames, sorted.last().endFrameExclusive)
+        // Scene 2's "It" is the fox from scene 1, so scene 2 has a fox that jumps.
+        val scene2 = sorted[1]
+        val fox2 = p.subjects.first { it.id in scene2.subjectIds && it.name.equals("Fox", true) }
+        assertTrue("fox moves in scene 2", p.actions.filter { it.subjectId == fox2.id && it.sceneId == scene2.id }.flatMap { it.keyPoses }.map { it.jointTransforms["root"]?.y ?: 0f }.let { ys -> ys.max() - ys.min() > 0.05f })
+        // The fox keeps scene 1's red body even where the text does not repeat "red".
+        val fox1 = p.subjects.first { it.id in sorted[0].subjectIds && it.name.equals("Fox", true) }
+        val fox3 = p.subjects.first { it.id in sorted[2].subjectIds && it.name.equals("Fox", true) }
+        fun fills(s: com.sarim.frameoverlay.model.AnimationSubjectPlan) = s.drawingBlueprint!!.parts.associate { it.id to it.fillRole }
+        fills(fox1).forEach { (part, role) -> if (part in fills(fox3)) assertEquals("fox $part colour", role, fills(fox3)[part]) }
+        // Each scene's actions stay inside that scene.
+        p.actions.forEach { a -> val sc = p.scenes.first { it.id == a.sceneId }; assertTrue(a.startFrame >= sc.startFrame && a.endFrameExclusive <= sc.endFrameExclusive) }
+        // It compiles into real frames.
+        val project = NativeScriptDrawingCompiler.compile(p)
+        assertEquals(p.totalFrames, project.frames.size)
+    }
 }

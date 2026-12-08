@@ -886,7 +886,12 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     } else null
                                     com.sarim.frameoverlay.parser.WordLessons.load(context)
                                     val deterministicPlan = if (useDeterministic) {
-                                        redBallPlan ?: DeterministicSceneCardFallback.tryBuildPlan(
+                                        redBallPlan ?: com.sarim.frameoverlay.parser.MultiSceneStoryPlanner.tryBuildPlan(
+                                            script = sourceScript,
+                                            fps = fps,
+                                            stage = stageSpec,
+                                            defaultDurationSec = defaultDurationSec,
+                                        ) ?: DeterministicSceneCardFallback.tryBuildPlan(
                                             script = sourceScript,
                                             fps = fps,
                                             stage = stageSpec,

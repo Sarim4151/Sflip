@@ -75,7 +75,7 @@ object SubjectConstructorRegistry {
         stage: AnimationStage,
         stylePreset: ArtStylePreset = ArtStylePreset.FLAT_CARTOON,
     ): AnimationSubjectPlan {
-        val constructed = constructorFor(subject.shape).construct(subject, stage)
+        val constructed = roundEyes(constructorFor(subject.shape).construct(subject, stage))
         val orientedJoints = if (subject.facingLeft) {
             constructed.joints.map { it.copy(bindX = (1f - it.bindX).coerceIn(0f, 1f)) }
         } else {
@@ -770,6 +770,28 @@ object SubjectConstructorRegistry {
                 "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
             ),
         )
+    }
+
+    /**
+     * Every creature drawn with a line eye ("eye", two points) gets a round dark eye with a catch-light on its own
+     * `eyes` joint, so animals read better and blink like people (see MotionGeneratorRegistry.isBlinkFrame).
+     */
+    private fun roundEyes(c: ConstructedSubjectGeometry): ConstructedSubjectGeometry {
+        val eye = c.parts.firstOrNull { it.id == "eye" && !it.closed } ?: return c
+        if (c.joints.any { it.id == "eyes" }) return c
+        val cx = eye.points.map { it.x }.average().toFloat()
+        val cy = eye.points.map { it.y }.average().toFloat()
+        val round = eye.copy(
+            jointId = "eyes", points = ellipsePoints(cx, cy, 0.022f, 0.026f, 12), closed = true,
+            fillRole = ColorRole.OUTLINE, fillSeed = AnimationDrawingPoint(cx, cy), smooth = true,
+        )
+        val shine = AnimationDrawingPartPlan(
+            "eye_shine", "eyes", ellipsePoints(cx - 0.007f, cy - 0.009f, 0.007f, 0.007f, 8), true,
+            ColorRole.CLOUD, ColorRole.CLOUD, AnimationDrawingPoint(cx - 0.007f, cy - 0.009f), eye.depthOrder, true,
+        )
+        val parts = c.parts.flatMap { if (it === eye) listOf(round, shine) else listOf(it) }
+        val joints = c.joints + AnimationDrawingJointPlan("eyes", eye.jointId ?: "root", cx, cy)
+        return c.copy(joints = joints, parts = parts)
     }
 
     /** Ellipse turned by [deg] around its centre (orbits, rings). */

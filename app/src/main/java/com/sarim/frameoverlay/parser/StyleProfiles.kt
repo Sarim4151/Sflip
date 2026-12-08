@@ -46,15 +46,9 @@ object StyleProfiles {
         part.id.endsWith("_eye") && part.closed -> listOf(scaled(part, 1.5f))
         part.id.endsWith("_pupil") -> scaled(part, 1.7f).let { listOf(it, shine(it, part.id.removeSuffix("_pupil") + "_shine")) }
         part.id.endsWith("_cheek") -> listOf(scaled(part, 1.4f))
-        // Animals draw the eye as a short line: make it a round dark eye with a highlight.
-        part.id == "eye" && !part.closed -> {
-            val c = centre(part.points)
-            val eye = part.copy(
-                points = SubjectConstructorRegistry.ellipsePoints(c.x, c.y, 0.026f, 0.03f, 12), closed = true,
-                fillRole = ColorRole.OUTLINE, fillSeed = c, smooth = true,
-            )
-            listOf(eye, shine(eye, "eye_shine"))
-        }
+        // Animals: round eye on the eyes joint (see SubjectConstructorRegistry.roundEyes); cartoon makes it bigger.
+        part.id == "eye" && part.closed -> listOf(scaled(part, 1.5f))
+        part.id == "eye_shine" -> listOf(scaled(part, 1.6f))
         else -> listOf(part)
     }
 }

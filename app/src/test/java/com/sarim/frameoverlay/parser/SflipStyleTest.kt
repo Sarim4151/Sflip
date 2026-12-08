@@ -47,8 +47,10 @@ class SflipStyleTest {
             assertEquals(script, gouache.subjects.map { it.name }, cartoon.subjects.map { it.name })
             assertEquals(script, gouache.actions, cartoon.actions)
             assertEquals(script, base.subjects, gouache.subjects)
-            assertTrue("$script: cartoon eyes get a highlight", parts(cartoon).any { it.id.endsWith("_shine") || it.id == "eye_shine" })
-            assertTrue(script, parts(gouache).none { it.id.endsWith("shine") })
+            fun eyeWidth(ps: List<com.sarim.frameoverlay.model.AnimationDrawingPartPlan>) =
+                ps.filter { it.id == "eye" || it.id.endsWith("_eye") }.maxOf { p -> p.points.maxOf { it.x } - p.points.minOf { it.x } }
+            assertTrue("$script: cartoon eyes are bigger", eyeWidth(parts(cartoon)) > eyeWidth(parts(gouache)) * 1.3f)
+            assertTrue("$script: cartoon eyes have a highlight", parts(cartoon).any { it.id.endsWith("shine") })
         }
     }
 

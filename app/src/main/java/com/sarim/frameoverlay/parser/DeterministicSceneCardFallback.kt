@@ -67,6 +67,12 @@ object DeterministicSceneCardFallback {
         val nameFromWord: Boolean = false,
     )
 
+    /** Beings are always named by the story's own word ("Fox", "Girl"), never by the body they borrow ("Cat"). */
+    private fun displayName(tmpl: EntityTemplate, word: String): String {
+        val beings = tmpl.shape == AnimationSceneCardShape.HUMAN || tmpl.shape == AnimationSceneCardShape.ANIMAL
+        return (if (tmpl.nameFromWord || beings) word else tmpl.label).replaceFirstChar { it.uppercase() }
+    }
+
     /** Approved lessons act as extra templates: the new word is drawn with the body of the word it looks like. */
     private fun templatesWithLessons(): List<EntityTemplate> {
         val lessons = WordLessons.aliases
@@ -301,7 +307,7 @@ object DeterministicSceneCardFallback {
                         subjects = listOf(
                             AnimationSceneCardSubject(
                                 id = subjectId,
-                                name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
+                                name = displayName(tmpl, ent.matchedWord),
                                 description = "A deterministically constructed ${tmpl.label} (${mentionPhrase(text, ent)}) with a dark outline.",
                                 shape = tmpl.shape,
                                 color = ent.color,
@@ -389,7 +395,7 @@ object DeterministicSceneCardFallback {
 
             val sub = AnimationSceneCardSubject(
                 id = tmpl.key,
-                name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
+                name = displayName(tmpl, ent.matchedWord),
                 description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
                 shape = tmpl.shape,
                 color = ent.color,
@@ -455,7 +461,7 @@ object DeterministicSceneCardFallback {
                     val ex = if (moves) 0.72f else sx
                     builtSubjects += AnimationSceneCardSubject(
                         id = tmpl.key,
-                        name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
+                        name = displayName(tmpl, ent.matchedWord),
                         description = "A stylized ${tmpl.label} in the sky.",
                         shape = tmpl.shape,
                         color = ent.color,
@@ -485,7 +491,7 @@ object DeterministicSceneCardFallback {
                 val wx = if (propsByKey.values.any { it.x < 0.35f }) 0.48f else 0.30f
                 builtSubjects += AnimationSceneCardSubject(
                     id = tmpl.key,
-                    name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
+                    name = displayName(tmpl, ent.matchedWord),
                     description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}) watching quietly from the ground.",
                     shape = tmpl.shape,
                     color = ent.color,
@@ -539,7 +545,7 @@ object DeterministicSceneCardFallback {
             val kind = MotionKind.infer(text)
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
-                name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
+                name = displayName(tmpl, ent.matchedWord),
                 description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
                 shape = tmpl.shape,
                 color = ent.color,
@@ -730,10 +736,11 @@ object DeterministicSceneCardFallback {
             )
         }
         // The speaker stands and talks (jaw flaps, hands gesture); the listener stands still.
-        if (tmpl.shape == AnimationSceneCardShape.HUMAN) {
+        val talkers = setOf(AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.ANIMAL)
+        if (tmpl.shape in talkers) {
             val verb = Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|talking|speaks?|speaking)\b""").find(lower)
             if (verb != null) {
-                val humans = templatesWithLessons().filter { it.shape == AnimationSceneCardShape.HUMAN }
+                val humans = templatesWithLessons().filter { it.shape in talkers }
                     .mapNotNull { t -> t.regex.find(text)?.range?.first?.let { t to it } }
                 val speaker = humans.filter { it.second < verb.range.first }.maxByOrNull { it.second }
                     ?: humans.minByOrNull { it.second }
