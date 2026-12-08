@@ -76,10 +76,14 @@ Rules the parser follows:
   person or animal named before the verb; only that person's mouth moves; the listener stands still.
 - **Every being** (people, animals, creatures, robots) has round eyes, blinks about every 3 s, and is named by
   your word ("Fox", "Girl"). Animals can speak too (they gesture and nod; only people have a moving mouth).
-- **Goes to the Qwen model instead** (built-in parser steps aside): a scene over 800 characters, camera words
-  ("camera pans", "zoom in"), or any scene the built-in parser cannot build.
-- **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, explosion,
-  lightning, waterfall, bicycle, motorcycle, train, boat, ship, sword, guitar, violin, book, phone, computer.
+- **Camera words** work on the built-in parser: one sentence per scene such as "The camera zooms in.",
+  "Pan left.", "Camera follows the fox.", "Close-up on the girl.", "Wide shot of the valley." becomes the
+  shot's camera move (zoom in/out, pan left/right, follow, close up, wide shot) and is not drawn. The
+  painted backdrop does not move with the camera; characters and props do. "Camera shakes" = steady (not built).
+- **Goes to the Qwen model instead** (built-in parser steps aside): a scene over 800 characters, or any
+  scene the built-in parser cannot build.
+- **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, 
+   waterfall, bicycle, motorcycle, train, boat, ship, sword, guitar, violin, book, phone, computer.
 
 Longer or multi-scene stories: see `docs/SCRIPT_WRITING_GUIDE.md` (scene template for the model path).
 
@@ -115,7 +119,10 @@ in `parser/DeterministicSceneCardFallback.kt`.
   hospital**, tree, flower, rock, cloud, sun, moon, hill/mountain, water (river, lake, sea), table, chair,
   sofa, door, window, ball, box.
 
-Not drawn yet: microscope, explosions, lightning, and the
+  - explosion, blast, supernova, fireworks -> two-layer starburst that flickers; lightning, thunderbolt ->
+    a sky bolt that flickers; microscope, telescope -> base, arm, stage, tube, eyepiece.
+
+Not drawn yet: the
 refused words above. With the laptop painter on, the painting can still show them in backdrops.
 
 ---
@@ -201,7 +208,7 @@ Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing
 ## 8. Known gaps (be honest)
 
 - Painted characters and multi-scene painting: partial; laptop key-pose painting not started.
-- Camera moves, shot choice from the script: only on the model path, not verified.
+- Camera moves come from camera words only; Sflip does not choose shots by itself yet. Camera shake not built.
 - Lip-sync is a syllable-rate flap, not phonemes. Every eyed being gets a mouth wedge on a `jaw` joint, so animals talk with a moving mouth too.
 - Pose lock without `--controlnet` relies on img2img strength 0.55: limbs can drift. ControlNet path is
   untested on real hardware (UNVERIFIED). Character look per scene comes from the reader; no per-character

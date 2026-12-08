@@ -374,6 +374,33 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun animalsSitWithBackLegsFolded() {
+        val p = plan("A dog sits near a tree.")
+        val dog = p.subjects.first { it.name == "Dog" }
+        val last = p.actions.filter { it.subjectId == dog.id }.flatMap { it.keyPoses }.last().jointTransforms
+        assertTrue("back leg folded", abs(last["back_lower"]?.rotationDegrees ?: 0f) > 90f)
+        assertTrue("body tipped", abs(last.getValue("root").rotationDegrees) > 15f)
+    }
+
+    @Test
+    fun cameraWordsBecomeTheShotsCameraMove() {
+        assertEquals("zoom in", DeterministicSceneCardFallback.cameraIntentFor("The camera zooms in on the fox."))
+        assertEquals("pan left", DeterministicSceneCardFallback.cameraIntentFor("Pan left"))
+        assertEquals("wide shot", DeterministicSceneCardFallback.cameraIntentFor("Wide shot of the valley."))
+        val p = plan("A fox walks to a tree. The camera zooms in.")
+        assertTrue(p.shots.joinToString { it.cameraIntent.orEmpty() }, p.shots.any { it.cameraIntent == "zoom in" })
+        assertTrue("camera words are not drawn as a character", p.subjects.none { it.name.contains("camera", true) })
+    }
+
+    @Test
+    fun explosionsLightningAndMicroscopesAreDrawn() {
+        fun parts(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.map { it.id }
+        assertTrue("burst_outer" in parts("An explosion lights up the city.", "Explosion"))
+        assertTrue("bolt" in parts("Lightning strikes a tree.", "Lightning"))
+        assertTrue("tube" in parts("A scientist walks to a microscope.", "Microscope"))
+    }
+
+    @Test
     fun atomsSpinFireFlickersDnaTurnsAndFlasksAreGlass() {
         fun transforms(script: String, name: String, joint: String): List<com.sarim.frameoverlay.model.AnimationTransform2D> {
             val p = plan(script)

@@ -19,15 +19,30 @@ import kotlin.math.max
  */
 object DeterministicSceneCardFallback {
     private val cameraMovePattern = Regex(
-        """\b(camera\s+(?:pans?|zooms?|tracks?|tilts?|follows?|dollies?|moves?|shakes?)|pan\s+(?:left|right)|zoom\s+(?:in|out)|tracking\s+shot)\b""",
+        """\b(camera\s+(?:pans?|zooms?|tracks?|tilts?|follows?|dollies?|moves?|shakes?|pushes|pulls)|pan\s+(?:left|right)|zoom\s+(?:in|out)|tracking\s+shot|close[\s-]?up|wide\s+shot|establishing\s+shot)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val cameraSentencePattern = Regex("""[^.!?\n]*${cameraMovePattern.pattern}[^.!?\n]*[.!?]?""", RegexOption.IGNORE_CASE)
+
+    /** The camera words in plain terms the compiler's [CameraIntentKind] understands. */
+    internal fun cameraIntentFor(sentence: String): String {
+        val l = sentence.lowercase()
+        return when {
+            Regex("""zoom\w*\s+out|pulls?\s+(?:out|back)|wide\s+shot|establishing""").containsMatchIn(l) -> if ("wide" in l || "establishing" in l) "wide shot" else "zoom out"
+            Regex("""zoom|push""").containsMatchIn(l) -> "zoom in"
+            Regex("""close[\s-]?up""").containsMatchIn(l) -> "close up"
+            Regex("""follow|track""").containsMatchIn(l) -> "follow"
+            "left" in l -> "pan left"
+            Regex("""pan|dolly|dollies|moves?|tilt""").containsMatchIn(l) -> "pan right"
+            else -> "fixed camera" // shakes: not built yet, the shot stays steady
+        }
+    }
     private val multiScenePattern = Regex(
         """\b(scene\s*2|cut\s+to|next\s+scene|meanwhile|later\s+that|fade\s+to)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val unsupportedNounPattern = Regex(
-        """\b(airplane|helicopter|explosion|lightning|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
+        """\b(airplane|helicopter|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val durationSecPattern = Regex("""\b(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b""", RegexOption.IGNORE_CASE)
@@ -121,6 +136,9 @@ object DeterministicSceneCardFallback {
         EntityTemplate("fire", Regex("""\b(?:fire|fires|flame|flames|campfire|bonfire|torch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "fire", "fire", 0.12f, 0.16f, ColorRole.RED, nameFromWord = true),
         EntityTemplate("flask", Regex("""\b(?:flask|flasks|beaker|beakers|test\s+tubes?|potion|potions|vial|vials|bottle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "flask", "flask", 0.09f, 0.14f, ColorRole.FOLIAGE, nameFromWord = true),
         EntityTemplate("dna", Regex("""\b(?:dna|gene|genes|chromosome|chromosomes|double\s+helix)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "dna", "dna", 0.1f, 0.3f, ColorRole.WATER, nameFromWord = true),
+        EntityTemplate("explosion", Regex("""\b(?:explosion|explosions|explodes|blast|big\s+bang|supernova|fireworks?)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "explosion", "explosion", 0.2f, 0.2f, ColorRole.RED, nameFromWord = true),
+        EntityTemplate("lightning", Regex("""\b(?:lightning|thunderbolt)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "lightning", "lightning", 0.08f, 0.3f, ColorRole.ACCENT, isSkyProp = true, nameFromWord = true),
+        EntityTemplate("microscope", Regex("""\b(?:microscope|microscopes|telescope)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "microscope", "microscope", 0.1f, 0.16f, ColorRole.METAL, nameFromWord = true),
         EntityTemplate("castle", Regex("""\b(?:castle|palace|tower|city|skyscraper|laboratory|lab|museum|temple|hospital)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "building", "house", 0.32f, 0.36f, ColorRole.STONE, isSupportProp = true, nameFromWord = true),
         EntityTemplate("dragon", Regex("""\b(?:dragon|dragons)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "dragon", "dragon", 0.3f, 0.26f, ColorRole.FOLIAGE, nameFromWord = true),
         EntityTemplate("big_cat", Regex("""\b(?:lion|lioness|tiger|leopard|cheetah|panther|jaguar|lynx)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "big cat", "cat", 0.24f, 0.2f, ColorRole.ACCENT, nameFromWord = true),
@@ -195,9 +213,13 @@ object DeterministicSceneCardFallback {
         fps: Int = 24,
         defaultDurationSec: Float = 2f,
     ): AnimationSceneCard? {
-        val text = script.trim()
-        if (text.isBlank() || text.length > 800 || fps !in 1..60) return null
-        if (cameraMovePattern.containsMatchIn(text)) return null
+        val raw = script.trim()
+        if (raw.isBlank() || raw.length > 800 || fps !in 1..60) return null
+        // A camera sentence becomes the shot's camera move and is taken out of the story text.
+        val cameraSentence = cameraSentencePattern.find(raw)?.value
+        val cameraIntent = cameraSentence?.let { cameraIntentFor(it) }
+        val text = (if (cameraSentence != null) raw.replace(cameraSentence, " ") else raw).replace(Regex("""\s+"""), " ").trim()
+        if (text.isBlank()) return null
         if (multiScenePattern.containsMatchIn(text)) return null
         val unsupported = unsupportedNounPattern.findAll(text).map { it.value.lowercase() }.filter { it !in WordLessons.aliases }.toList()
         if (unsupported.isNotEmpty()) {
@@ -306,6 +328,7 @@ object DeterministicSceneCardFallback {
                         title = "Scene 1",
                         description = text.take(400),
                         durationSeconds = durationSec,
+                        cameraIntent = cameraIntent,
                         background = AnimationSceneCardBackground(skyColor, groundColor, groundY),
                         subjects = listOf(
                             AnimationSceneCardSubject(
@@ -576,6 +599,7 @@ object DeterministicSceneCardFallback {
                     title = "Scene 1",
                     description = text.take(400),
                     durationSeconds = durationSec,
+                    cameraIntent = cameraIntent,
                     background = AnimationSceneCardBackground(skyColor, groundColor, groundY),
                     subjects = builtSubjects,
                 ),

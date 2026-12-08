@@ -568,8 +568,22 @@ object MotionGeneratorRegistry {
 
     /** Sitting on the ground: thighs forward, legs out, hips lowered to the ground, hands resting back. */
     private fun sitIfSitting(samples: List<SampledStagePose>, subject: AnimationSceneCardSubject, ids: List<String>, scaleY: Float): List<SampledStagePose> {
-        if (!SITS.containsMatchIn(subject.motionIntent) || ArticulatedPoseLibrary.LEFT_SHIN !in ids) return samples
+        if (!SITS.containsMatchIn(subject.motionIntent)) return samples
         val f = if (subject.facingLeft) -1f else 1f
+        if (ArticulatedPoseLibrary.BACK_LOWER in ids) {
+            // Four-legged sit: body tips rear-down, back legs fold under, front legs stay upright.
+            val P = ArticulatedPoseLibrary
+            val pose = buildMap {
+                put(P.BACK_LEG, f * 62f); put(P.BACK_LOWER, -f * 120f)
+                if (P.BACK_LEG_FAR in ids) put(P.BACK_LEG_FAR, f * 58f)
+                if (P.BACK_LOWER_FAR in ids) put(P.BACK_LOWER_FAR, -f * 116f)
+                if (P.FRONT_LEG in ids) put(P.FRONT_LEG, f * 24f)
+                if (P.FRONT_LEG_FAR in ids) put(P.FRONT_LEG_FAR, f * 24f)
+                if (P.TAIL in ids) put(P.TAIL, f * 30f)
+            }
+            return samples.map { it.copy(y = (it.y + 0.06f * scaleY).coerceIn(0.05f, 0.95f), rotationDegrees = it.rotationDegrees - f * 24f, secondaryJointRotations = it.secondaryJointRotations + pose) }
+        }
+        if (ArticulatedPoseLibrary.LEFT_SHIN !in ids) return samples
         val pose = buildMap {
             put(ArticulatedPoseLibrary.LEFT_LEG, -f * 84f); put(ArticulatedPoseLibrary.RIGHT_LEG, -f * 78f)
             put(ArticulatedPoseLibrary.LEFT_SHIN, f * 6f); put(ArticulatedPoseLibrary.RIGHT_SHIN, f * 10f)

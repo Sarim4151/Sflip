@@ -880,6 +880,28 @@ object SubjectConstructorRegistry {
                 part("flame_outer", "flame", pts(0.22f, 0.86f, 0.18f, 0.60f, 0.32f, 0.38f, 0.36f, 0.52f, 0.50f, 0.06f, 0.62f, 0.44f, 0.70f, 0.30f, 0.82f, 0.58f, 0.78f, 0.86f, 0.22f, 0.86f), ColorRole.RED, AnimationDrawingPoint(0.5f, 0.66f), 2),
                 part("flame_inner", "flame", pts(0.36f, 0.86f, 0.34f, 0.68f, 0.46f, 0.40f, 0.52f, 0.58f, 0.60f, 0.50f, 0.66f, 0.70f, 0.64f, 0.86f, 0.36f, 0.86f), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.74f), 3),
             )
+            "explosion" -> {
+                fun star(r1: Float, r2: Float) = (0 until 24).map { i ->
+                    val a = i * Math.PI.toFloat() / 12f
+                    val r = if (i % 2 == 0) r1 * (if (i % 4 == 0) 1f else 0.86f) else r2
+                    AnimationDrawingPoint(0.5f + r * kotlin.math.cos(a), 0.5f + r * kotlin.math.sin(a))
+                }.let { it + it.first() }
+                listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f), AnimationDrawingJointPlan("flame", "root", 0.5f, 0.5f)) to listOf(
+                    part("burst_outer", "flame", star(0.48f, 0.28f), ColorRole.RED, AnimationDrawingPoint(0.5f, 0.5f), 0),
+                    part("burst_inner", "flame", star(0.30f, 0.16f), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.5f), 1),
+                    part("smoke", "root", ellipsePoints(0.5f, 0.5f, 0.10f, 0.10f, 12), ColorRole.CLOUD, AnimationDrawingPoint(0.5f, 0.5f), 2),
+                )
+            }
+            "lightning" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f), AnimationDrawingJointPlan("flame", "root", 0.5f, 0.02f)) to listOf(
+                part("bolt", "flame", pts(0.56f, 0.02f, 0.30f, 0.50f, 0.48f, 0.50f, 0.36f, 0.98f, 0.74f, 0.40f, 0.55f, 0.40f, 0.72f, 0.02f, 0.56f, 0.02f), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.45f), 0).copy(smooth = false),
+            )
+            "microscope" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("base", "root", roundedRectanglePoints(0.18f, 0.86f, 0.82f, 0.96f, 0.3f, 3), ColorRole.STONE, AnimationDrawingPoint(0.5f, 0.91f), 0),
+                part("arm", "root", pts(0.62f, 0.86f, 0.74f, 0.86f, 0.74f, 0.30f, 0.62f, 0.22f, 0.56f, 0.30f, 0.62f, 0.40f, 0.62f, 0.86f), ColorRole.METAL, AnimationDrawingPoint(0.68f, 0.6f), 1).copy(smooth = false),
+                part("stage", "root", roundedRectanglePoints(0.22f, 0.60f, 0.70f, 0.66f, 0.2f, 3), ColorRole.STONE, AnimationDrawingPoint(0.46f, 0.63f), 2),
+                part("tube", "root", pts(0.30f, 0.10f, 0.44f, 0.06f, 0.56f, 0.44f, 0.46f, 0.50f, 0.30f, 0.10f), ColorRole.METAL, AnimationDrawingPoint(0.43f, 0.28f), 3).copy(smooth = false),
+                part("eyepiece", "root", roundedRectanglePoints(0.26f, 0.02f, 0.44f, 0.10f, 0.3f, 3), ColorRole.OUTLINE, AnimationDrawingPoint(0.35f, 0.06f), 4),
+            )
             "flask" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
                 part("glass", "root", pts(0.40f, 0.04f, 0.60f, 0.04f, 0.60f, 0.38f, 0.90f, 0.86f, 0.86f, 0.95f, 0.14f, 0.95f, 0.10f, 0.86f, 0.40f, 0.38f, 0.40f, 0.04f), ColorRole.CLOUD, AnimationDrawingPoint(0.5f, 0.3f), 0),
                 part("liquid", "root", pts(0.27f, 0.62f, 0.73f, 0.62f, 0.88f, 0.87f, 0.85f, 0.93f, 0.15f, 0.93f, 0.12f, 0.87f, 0.27f, 0.62f), color, AnimationDrawingPoint(0.5f, 0.8f), 1),
