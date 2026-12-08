@@ -12,6 +12,33 @@ Read this file and `docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md` before editi
 - Zero silent fallback: if a selected local model fails, report it; never substitute the deterministic parser without explicit user approval.
 - Label every verification claim VERIFIED / UNVERIFIED / DISCREPANT / NOT ASSESSABLE. CI and Robolectric tests are not phone validation.
 - Small reviewable commits. Run `./gradlew verify` after each source commit, push, wait for GitHub Actions, report exact test counts.
+- Reference boards (`docs/art/`) define **how things look**, never **what appears**: the script decides content. See "UNIVERSAL VISUAL STYLE RULE" at the end.
+- Reply style the owner asked for: caveman mode (short, small words, max 3 bullets) and ponytail (smallest complete change). Code and tool calls stay normal.
+
+## Progress so far (update after each milestone step)
+
+Branch `feature/in-app-diagnostics`. Last CI-verified state: see `git log`; every commit below passed local `verify` and CI unless marked.
+
+Done:
+- Step 0: Gemini ZIP imported via `tools/import_gemini_zip.py` + test fix (`e1de224`, `9171e5f`).
+- Task 1: legacy FlipaClip gate files and stale docs removed (`79b114f`). CI 1302/0.
+- Forward-kinematics fix: child limbs stayed detached on moving bodies (`54f518a`).
+- Two-joint rigs: human knees/elbows, quadruped 4 two-joint legs, bird wingtips, tree canopy_top; gait, wave, jump, crouch, pick-up poses in `ArticulatedPoseLibrary` (`30c0f39`). CI 1311/0.
+- Parser: "X picks up Y" / "picks it up" → walk, crouch, lift to chest (`30c0f39`).
+- Milestone 1, painted look: every raster fill painted as gouache (`GouachePaint`, wired in `KinetiFrameProjectImporter.scanlineFillPolygon`); texture anchored per shape, so held cels stay identical. Backdrops gain depth (`AnimationSceneCardPlanAssembler.environmentDepthParts`): outdoor far hills, hedge, clouds, grass; indoor wall panel, window, picture, floorboards. New roles `DISTANT_HILL`, `CLOUD` (`d823a5d`). CI 1314/0.
+- Milestone 1, faces: human eyes, pupils, brows, blush, back hair (long for girl/woman words) (`fe3ecc5`). Local verify 1315/0; CI pending at time of writing.
+- Pixel tests use `isPaintedShade` (same hue, brightness 0.7–1.3) instead of exact RGB.
+
+Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
+
+Not verified / open gaps toward milestone 1 and the boards:
+- Phone: import time with painted fills, Start → canvas → playback on CMF Phone 1 are UNVERIFIED (no device evidence).
+- Characters still simple block bodies; no clothing variety, capes, accessories, expressions beyond a smile, or non-human face design.
+- Backdrop props limited (tree, house, rock); no flowers, mountains, rivers, interiors beyond one template; no lighting/time-of-day.
+- Brush streaks horizontal only; outlines are uniform ink lines (not painted).
+- Falling leaves, sit/reach actions, Task 3 (two-pass cast planning), Task 4 (camera/parallax), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base, model inventory audit: not started.
+
+Local build notes (session-only, never commit): Maven Central 429s were worked around with an `--init-script` mirroring Central to Google's mirror; each build patches the KinetiFrame submodule (clean with `git -C KinetiFrame checkout -- . && git -C KinetiFrame clean -fdq`) and leaves `app/build`.
 
 ---
 
@@ -1236,7 +1263,7 @@ Sflip must become a progressively more capable storybook animation studio while 
 
 SFLIP — OFFICIAL ANIMATION VISUAL DIRECTION
 
-Visual reference board: `docs/art/sflip-visual-reference-board.png` (user-supplied target image; a style reference only, never pasted into generated stories as production artwork).
+Visual reference boards: `docs/art/sflip-visual-reference-board.png` and `docs/art/sflip-universal-style-reference.png` (user-supplied target images; style references only, never pasted into generated stories as production artwork).
 
 Treat the supplied Sflip visual reference board as the visual target for the entire application.
 
@@ -1346,3 +1373,71 @@ FINAL QUALITY TARGET
 Every generated story should feel like a carefully art-directed, hand-painted, cinematic gouache storybook brought to life through genuine 2D animation.
 
 This is Sflip's permanent visual identity, not an optional theme or preset.
+
+---
+
+UNIVERSAL VISUAL STYLE RULE — SFLIP
+
+IMPORTANT: The reference image defines the ART STYLE, not the characters, story, objects, or environments to reproduce.
+
+Sflip must be capable of animating ANY story and creating ANY characters while maintaining one consistent visual identity.
+
+1. Universal character generation
+
+Generate characters according to the user's actual story:
+
+- Children, adults, elderly people and crowds.
+- Humans of different appearances, proportions and clothing.
+- Animals, birds, insects and aquatic creatures.
+- Fantasy creatures, monsters, dragons and imaginary beings.
+- Robots, machines, vehicles and anthropomorphic objects.
+- Background characters and extras.
+
+Never default to the girl, fox, or any character shown in the reference board.
+
+2. Universal environment generation
+
+Support any setting required by the script:
+
+- Cities, villages, homes and interiors.
+- Forests, jungles, deserts and mountains.
+- Oceans, rivers, lakes and underwater worlds.
+- Historical, modern and futuristic environments.
+- Fantasy kingdoms and imaginary worlds.
+- Space, planets and otherworldly locations.
+
+3. One consistent art direction
+
+Regardless of the subject, maintain:
+
+- Cinematic gouache painting.
+- Rich, detailed environments.
+- Layered opaque painterly colors.
+- Organic brush textures and painted edges.
+- Beautiful lighting and atmospheric depth.
+- Expressive, readable character designs.
+- Cinematic composition and natural movement.
+
+4. Adapt the style to the subject
+
+Do not force every character to have the same body shape, face, anatomy or proportions.
+
+A dragon must look like a dragon. A realistic adult must look like an adult. A robot must look like a robot.
+
+The painting technique, visual finish, lighting philosophy and cinematic quality remain consistent, while the actual design adapts to the story.
+
+5. Preserve identity and continuity
+
+Create a character design record for every recurring entity. Maintain its appearance, proportions, colors, clothing, materials and distinguishing features across scenes and frames.
+
+6. Universal generation rule
+
+The reference board is a style guide, not a content template.
+
+The user's script determines WHAT appears.
+Sflip's universal art direction determines HOW it looks.
+Sflip's animation engine determines HOW IT MOVES.
+
+Never reuse reference-board characters or scenery unless the user's story explicitly requests them.
+
+The key principle: Any story, any character, any world — one recognizable Sflip cinematic gouache animation identity.
