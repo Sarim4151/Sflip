@@ -735,12 +735,29 @@ object SubjectConstructorRegistry {
             AnimationDrawingPartPlan("right_forearm", "right_forearm", capsule(0.65f, 0.455f, 0.73f, 0.585f), true, ColorRole.OUTLINE, outfitRole, AnimationDrawingPoint(0.69f, 0.52f), 16, true),
             AnimationDrawingPartPlan("right_hand", "right_forearm", ellipsePoints(0.69f, 0.61f, 0.045f, 0.035f, 10), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.61f), 17, true),
         )
+        val robot = Regex("""\b(robot|robots|android|droid|cyborg)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn("${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}")
+        val body = if (!robot) parts + outfit.hat(outfitRole) else {
+            // Robot: same rig and poses, metal instead of skin and hair, square head and an antenna.
+            val noHair = setOf("hair_cap", "back_hair", "left_brow", "right_brow", "left_cheek", "right_cheek", "beard", "cape", "skirt")
+            parts.filter { it.id !in noHair }.map { part ->
+                when {
+                    part.id == "head" -> part.copy(points = roundedRectanglePoints(0.37f, 0.07f, 0.63f, 0.31f, 0.18f, 3), fillRole = ColorRole.STONE)
+                    part.fillRole == ColorRole.SKIN || part.fillRole == ColorRole.HAIR -> part.copy(fillRole = ColorRole.STONE)
+                    else -> part
+                }
+            } + listOf(
+                AnimationDrawingPartPlan("antenna", "head", listOf(AnimationDrawingPoint(0.50f, 0.07f), AnimationDrawingPoint(0.50f, 0.01f)), false, ColorRole.OUTLINE, null, null, 0, false),
+                AnimationDrawingPartPlan("antenna_light", "head", ellipsePoints(0.50f, 0.012f, 0.018f, 0.012f, 10), true, ColorRole.OUTLINE, ColorRole.RED, AnimationDrawingPoint(0.50f, 0.012f), 0, true),
+                AnimationDrawingPartPlan("chest_panel", "torso", roundedRectanglePoints(0.44f, 0.40f, 0.56f, 0.50f, 0.2f, 3), true, ColorRole.OUTLINE, ColorRole.WATER, AnimationDrawingPoint(0.50f, 0.45f), 0, true),
+            )
+        }
         return ConstructedSubjectGeometry(
             scaleX = subject.width,
             scaleY = subject.height,
             joints = joints,
-            parts = (parts + outfit.hat(outfitRole)).mapIndexed { i, part -> part.copy(depthOrder = i) },
-            kind = "human",
+            parts = body.mapIndexed { i, part -> part.copy(depthOrder = i) },
+            kind = if (robot) "robot" else "human",
             bottomLocalY = 0.96f,
             secondaryJointIds = listOf(
                 "left_leg", "right_leg", "left_arm", "right_arm", "head",
@@ -796,7 +813,7 @@ object SubjectConstructorRegistry {
         }
     }
 
-    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|grandma|sister|daughter|she|her)\b""", RegexOption.IGNORE_CASE)
+    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|mum|grandma|sister|daughter|aunt|fairy|mermaid|nurse|heroine|cowgirl|she|her)\b""", RegexOption.IGNORE_CASE)
 
     /** Hair mass behind the head: shoulder-length for feminine descriptions, a short crown otherwise. */
     private fun backHairPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
@@ -1009,10 +1026,24 @@ object SubjectConstructorRegistry {
                     parts += AnimationDrawingPartPlan("ear_front", "head", listOf(AnimationDrawingPoint(0.76f, 0.29f), AnimationDrawingPoint(0.81f, 0.15f), AnimationDrawingPoint(0.85f, 0.30f), AnimationDrawingPoint(0.76f, 0.29f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.805f, 0.255f), 11, false)
                     parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.77f, 0.38f, 0.13f, 0.13f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.77f, 0.38f), 12, true)
                 }
+                if (Regex("""\bdragons?\b""").containsMatchIn(desc)) {
+                    // Dragon: the quadruped rig plus two bat wings on the back and a spiked tail tip; pointed ears read as horns.
+                    parts.add(0, AnimationDrawingPartPlan("wing_far", "root", listOf(
+                        AnimationDrawingPoint(0.40f, 0.50f), AnimationDrawingPoint(0.30f, 0.12f), AnimationDrawingPoint(0.40f, 0.20f),
+                        AnimationDrawingPoint(0.48f, 0.14f), AnimationDrawingPoint(0.52f, 0.30f), AnimationDrawingPoint(0.56f, 0.48f), AnimationDrawingPoint(0.40f, 0.50f),
+                    ), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.45f, 0.36f), 0, false))
+                    parts += AnimationDrawingPartPlan("wing", "root", listOf(
+                        AnimationDrawingPoint(0.36f, 0.52f), AnimationDrawingPoint(0.18f, 0.06f), AnimationDrawingPoint(0.32f, 0.16f),
+                        AnimationDrawingPoint(0.42f, 0.06f), AnimationDrawingPoint(0.48f, 0.26f), AnimationDrawingPoint(0.54f, 0.50f), AnimationDrawingPoint(0.36f, 0.52f),
+                    ), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.40f, 0.34f), 13, false)
+                    parts += AnimationDrawingPartPlan("tail_spike", "tail", listOf(
+                        AnimationDrawingPoint(0.05f, 0.30f), AnimationDrawingPoint(0.08f, 0.20f), AnimationDrawingPoint(0.12f, 0.29f), AnimationDrawingPoint(0.05f, 0.30f),
+                    ), true, ColorRole.OUTLINE, ColorRole.ACCENT, AnimationDrawingPoint(0.083f, 0.27f), 13, false)
+                }
                 parts += AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.81f, 0.35f), AnimationDrawingPoint(0.81f, 0.37f)), false, ColorRole.OUTLINE, null, null, 13, false)
                 parts += AnimationDrawingPartPlan("nose", "head", listOf(AnimationDrawingPoint(if (isDog) 0.92f else 0.89f, 0.39f), AnimationDrawingPoint(if (isDog) 0.94f else 0.91f, 0.39f)), false, ColorRole.OUTLINE, null, null, 14, false)
                 ConstructedSubjectGeometry(
-                    subject.width, subject.height, joints, parts, if (isDog) "dog" else "animal", 0.95f,
+                    subject.width, subject.height, joints, parts.mapIndexed { i, part -> part.copy(depthOrder = i) }, if (isDog) "dog" else "animal", 0.95f,
                     listOf(
                         "front_leg", "back_leg", "tail", "head",
                         "front_lower", "back_lower", "front_leg_far", "back_leg_far", "front_lower_far", "back_lower_far",

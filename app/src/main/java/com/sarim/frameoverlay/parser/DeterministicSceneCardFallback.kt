@@ -27,7 +27,7 @@ object DeterministicSceneCardFallback {
         RegexOption.IGNORE_CASE,
     )
     private val unsupportedNounPattern = Regex(
-        """\b(dragon|spaceship|airplane|helicopter|robot|monster|alien|castle|city|ocean|explosion|fire|lightning|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
+        """\b(spaceship|airplane|helicopter|monster|alien|castle|city|explosion|fire|lightning|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val durationSecPattern = Regex("""\b(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b""", RegexOption.IGNORE_CASE)
@@ -63,6 +63,8 @@ object DeterministicSceneCardFallback {
         val defaultColor: ColorRole,
         val isSupportProp: Boolean = false,
         val isSkyProp: Boolean = false,
+        /** Name the subject by the story's own word ("Bear"), drawn with the body named by [styleHint]. */
+        val nameFromWord: Boolean = false,
     )
 
     private val entityTemplates: List<EntityTemplate> = listOf(
@@ -77,7 +79,7 @@ object DeterministicSceneCardFallback {
         EntityTemplate("ellipse", Regex("""\b(?:ellipse|oval)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ELLIPSE, "ellipse", null, 0.24f, 0.14f, ColorRole.ACCENT),
         EntityTemplate("polygon", Regex("""\b(?:pentagon|hexagon|octagon|diamond|star|polygon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.POLYGON, "polygon", null, 0.18f, 0.18f, ColorRole.ACCENT),
         EntityTemplate("rocket", Regex("""\brocket\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "rocket", "rocket", 0.14f, 0.30f, ColorRole.HIGHLIGHT),
-        EntityTemplate("car", Regex("""\b(?:car|truck|bus|van|vehicle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "car", "car", 0.24f, 0.15f, ColorRole.RED),
+        EntityTemplate("car", Regex("""\b(?:car|truck|bus|van|vehicle|taxi|jeep|tractor|ambulance|firetruck)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "car", "car", 0.24f, 0.15f, ColorRole.RED),
         EntityTemplate("butterfly", Regex("""\b(?:butterfly|moth|monarch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "butterfly", "butterfly", 0.09f, 0.08f, ColorRole.ACCENT),
         EntityTemplate("bird", Regex("""\b(?:bird|sparrow|robin|crow|eagle|owl|pigeon|dove|parrot)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "bird", "bird", 0.12f, 0.11f, ColorRole.WATER),
         EntityTemplate("fish", Regex("""\b(?:fish|goldfish|shark|salmon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "fish", "fish", 0.16f, 0.11f, ColorRole.ACCENT),
@@ -86,23 +88,38 @@ object DeterministicSceneCardFallback {
         EntityTemplate("dog", Regex("""\b(?:dog|puppy|hound)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "dog", "dog", 0.20f, 0.18f, ColorRole.WOOD),
         EntityTemplate("cat", Regex("""\b(?:cat|kitten|fox)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "cat", "cat", 0.16f, 0.15f, ColorRole.ACCENT),
         EntityTemplate("human", Regex("""\b(?:boy|girl|person|human|man|woman|child|character|figure|wizard|witch|knight|prince|princess|king|queen|grandpa|grandma|grandfather|grandmother|kid|lady)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "character", "human", 0.14f, 0.34f, ColorRole.FABRIC),
+        EntityTemplate("robot", Regex("""\b(?:robot|robots|android|droid|cyborg)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "robot", "robot", 0.14f, 0.34f, ColorRole.STONE, nameFromWord = true),
+        EntityTemplate("people", Regex("""\b(?:mother|father|mom|mum|dad|teacher|farmer|doctor|nurse|soldier|pirate|sailor|chef|toddler|student|astronaut|cowboy|cowgirl|ninja|baker|hunter|fisherman|brother|sister|aunt|uncle|friend|stranger|villager|traveler|traveller|explorer|elf|fairy|troll|mermaid|shepherd|guard|thief|hero|heroine)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "person", "human", 0.14f, 0.34f, ColorRole.FABRIC, nameFromWord = true),
+        EntityTemplate("dragon", Regex("""\b(?:dragon|dragons)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "dragon", "dragon", 0.3f, 0.26f, ColorRole.FOLIAGE, nameFromWord = true),
+        EntityTemplate("big_cat", Regex("""\b(?:lion|lioness|tiger|leopard|cheetah|panther|jaguar|lynx)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "big cat", "cat", 0.24f, 0.2f, ColorRole.ACCENT, nameFromWord = true),
+        EntityTemplate("bear", Regex("""\b(?:bear|bears|panda)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "bear", "cat", 0.26f, 0.22f, ColorRole.WOOD, nameFromWord = true),
+        EntityTemplate("wolf", Regex("""\b(?:wolf|wolves|coyote|jackal)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "wolf", "cat", 0.22f, 0.19f, ColorRole.STONE, nameFromWord = true),
+        EntityTemplate("small_beast", Regex("""\b(?:pig|piglet|sheep|lamb|goat|raccoon|otter|badger|beaver|skunk|ferret|monkey)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "animal", "dog", 0.18f, 0.16f, ColorRole.WOOD, nameFromWord = true),
+        EntityTemplate("cattle", Regex("""\b(?:cow|cows|bull|ox|buffalo|bison|donkey|mule|zebra)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "cattle", "horse", 0.28f, 0.28f, ColorRole.WOOD, nameFromWord = true),
+        EntityTemplate("tall_beast", Regex("""\b(?:camel|llama|reindeer|moose|elk|giraffe|unicorn|antelope|gazelle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "beast", "horse", 0.26f, 0.3f, ColorRole.WOOD, nameFromWord = true),
+        EntityTemplate("rodent", Regex("""\b(?:mouse|mice|rat|squirrel|hamster|hedgehog|mole|chipmunk|kangaroo|frog|toad)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "small animal", "rabbit", 0.12f, 0.13f, ColorRole.STONE, nameFromWord = true),
+        EntityTemplate("fowl", Regex("""\b(?:duck|duckling|goose|swan|hen|chicken|chick|rooster|turkey|penguin|seagull|gull|flamingo|peacock)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "bird", "bird", 0.13f, 0.12f, ColorRole.HIGHLIGHT, nameFromWord = true),
+        EntityTemplate("flier", Regex("""\b(?:hawk|falcon|hummingbird|swallow|bat|kingfisher|woodpecker|bluebird|canary|finch|raven|magpie|stork|heron)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "bird", "bird", 0.12f, 0.11f, ColorRole.WATER, nameFromWord = true),
+        EntityTemplate("sea_life", Regex("""\b(?:whale|dolphin|trout|tuna|carp|koi|eel|seahorse|stingray)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "sea creature", "fish", 0.2f, 0.12f, ColorRole.WATER, nameFromWord = true),
+        EntityTemplate("insect", Regex("""\b(?:bee|bees|bumblebee|ladybug|ladybird|dragonfly|beetle|firefly|caterpillar)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "insect", "butterfly", 0.08f, 0.07f, ColorRole.ACCENT, nameFromWord = true),
+        EntityTemplate("round_thing", Regex("""\b(?:apple|balloon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "ball", "ball", 0.1f, 0.1f, ColorRole.RED, nameFromWord = true),
         EntityTemplate("table", Regex("""\b(?:table|desk|bench)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "table", "table", 0.24f, 0.24f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("sofa", Regex("""\b(?:sofa|couch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "sofa", "sofa", 0.30f, 0.22f, ColorRole.FABRIC, isSupportProp = true),
         EntityTemplate("chair", Regex("""\b(?:chair|stool|seat)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "chair", "chair", 0.16f, 0.22f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("door", Regex("""\bdoor\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "door", "door", 0.16f, 0.42f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("window", Regex("""\bwindow\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "window", "window", 0.16f, 0.18f, ColorRole.SKY_BG, isSupportProp = true),
-        EntityTemplate("tree", Regex("""\b(?:tree|pine|oak)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.TREE, "tree", "tree", 0.22f, 0.44f, ColorRole.FOLIAGE, isSupportProp = true),
-        EntityTemplate("house", Regex("""\b(?:house|cabin|cottage|building|roof|rooftop)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "house", "house", 0.28f, 0.42f, ColorRole.HIGHLIGHT, isSupportProp = true),
-        EntityTemplate("flower", Regex("""\b(?:flower|plant)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "flower", "flower", 0.12f, 0.22f, ColorRole.RED),
+        EntityTemplate("tree", Regex("""\b(?:tree|trees|pine|oak|palm|birch|willow|maple|bush|shrub|sapling)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.TREE, "tree", "tree", 0.22f, 0.44f, ColorRole.FOLIAGE, isSupportProp = true),
+        EntityTemplate("house", Regex("""\b(?:house|cabin|cottage|building|roof|rooftop|hut|barn|shop|store|school|farmhouse|church)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "house", "house", 0.28f, 0.42f, ColorRole.HIGHLIGHT, isSupportProp = true),
+        EntityTemplate("flower", Regex("""\b(?:flower|flowers|plant|rose|tulip|daisy|sunflower|lily|blossom)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "flower", "flower", 0.12f, 0.22f, ColorRole.RED),
         EntityTemplate("leaf", Regex("""\b(?:leaves|leaf)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "leaf", "leaf", 0.06f, 0.04f, ColorRole.ACCENT),
         EntityTemplate("cloud", Regex("""\b(?:clouds|cloud)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "cloud", "cloud", 0.20f, 0.12f, ColorRole.HIGHLIGHT, isSkyProp = true),
         EntityTemplate("sun", Regex("""\bsun\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "sun", "sun", 0.14f, 0.14f, ColorRole.ACCENT, isSkyProp = true),
         EntityTemplate("moon", Regex("""\bmoon\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "moon", "moon", 0.12f, 0.12f, ColorRole.HIGHLIGHT, isSkyProp = true),
         EntityTemplate("branch", Regex("""\b(?:branch|bough|twig|limb)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "branch", "branch", 0.28f, 0.12f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("rain", Regex("""\b(?:rain|raindrops?|drizzle|downpour)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rain", "rain", 0.78f, 0.56f, ColorRole.WATER),
-        EntityTemplate("water", Regex("""\b(?:pond|lake|river|puddle)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "water", "water", 0.40f, 0.16f, ColorRole.WATER, isSupportProp = true),
-        EntityTemplate("rock", Regex("""\b(?:rock|boulder|stone)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rock", "rock", 0.14f, 0.11f, ColorRole.STONE, isSupportProp = true),
-        EntityTemplate("hill", Regex("""\b(?:mountain|hill)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "hill", "hill", 0.42f, 0.30f, ColorRole.GROUND_PROP, isSupportProp = true),
+        EntityTemplate("water", Regex("""\b(?:pond|lake|river|puddle|stream|creek|brook|sea|ocean|pool|lagoon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "water", "water", 0.40f, 0.16f, ColorRole.WATER, isSupportProp = true),
+        EntityTemplate("rock", Regex("""\b(?:rock|boulder|stone|pebble)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "rock", "rock", 0.14f, 0.11f, ColorRole.STONE, isSupportProp = true),
+        EntityTemplate("hill", Regex("""\b(?:mountain|mountains|hill|hills|peak)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "hill", "hill", 0.42f, 0.30f, ColorRole.GROUND_PROP, isSupportProp = true),
     )
 
     /**
@@ -257,7 +274,7 @@ object DeterministicSceneCardFallback {
                         subjects = listOf(
                             AnimationSceneCardSubject(
                                 id = subjectId,
-                                name = tmpl.label.replaceFirstChar { it.uppercase() },
+                                name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
                                 description = "A deterministically constructed ${tmpl.label} (${mentionPhrase(text, ent)}) with a dark outline.",
                                 shape = tmpl.shape,
                                 color = ent.color,
@@ -345,7 +362,7 @@ object DeterministicSceneCardFallback {
 
             val sub = AnimationSceneCardSubject(
                 id = tmpl.key,
-                name = tmpl.label.replaceFirstChar { it.uppercase() },
+                name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
                 description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
                 shape = tmpl.shape,
                 color = ent.color,
@@ -411,7 +428,7 @@ object DeterministicSceneCardFallback {
                     val ex = if (moves) 0.72f else sx
                     builtSubjects += AnimationSceneCardSubject(
                         id = tmpl.key,
-                        name = tmpl.label.replaceFirstChar { it.uppercase() },
+                        name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
                         description = "A stylized ${tmpl.label} in the sky.",
                         shape = tmpl.shape,
                         color = ent.color,
@@ -441,7 +458,7 @@ object DeterministicSceneCardFallback {
                 val wx = if (propsByKey.values.any { it.x < 0.35f }) 0.48f else 0.30f
                 builtSubjects += AnimationSceneCardSubject(
                     id = tmpl.key,
-                    name = tmpl.label.replaceFirstChar { it.uppercase() },
+                    name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
                     description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}) watching quietly from the ground.",
                     shape = tmpl.shape,
                     color = ent.color,
@@ -495,7 +512,7 @@ object DeterministicSceneCardFallback {
             val kind = MotionKind.infer(text)
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
-                name = tmpl.label.replaceFirstChar { it.uppercase() },
+                name = (if (tmpl.nameFromWord) ent.matchedWord else tmpl.label).replaceFirstChar { it.uppercase() },
                 description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
                 shape = tmpl.shape,
                 color = ent.color,

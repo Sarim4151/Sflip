@@ -37,7 +37,8 @@ Done:
 - Steady background: backdrop painted once; per frame only pixels near the characters take the new paint, feathered edge (`keepPaintNearCharacters`) (`671ec75`). CI 1326/0.
 - Painter prompts use the cast from layer names: backdrop prompt drops cast names (they go to the negative prompt); frame prompt names the cast (`ed40150`). CI 1326/0.
 - Start no longer fails late on long stories: over 1000 frames skips painted backdrop / frame-by-frame with a message; laptop-off errors say how to fix (`b12e6ed`). CI 1326/0.
-- Screen kept awake while painting and importing (sleep can drop Wi-Fi to the laptop).
+- Screen kept awake while painting and importing (sleep can drop Wi-Fi to the laptop) (`46e0dd8`). CI 1326/0.
+- Word database: ~150 more story words drawn with the closest body (bears/lions/wolves, farm and wild hoofed animals, rodents, fowl, sea life, insects, people roles, more trees/flowers/houses/water/vehicles), named by the story's word; new robot (metal human rig + antenna) and dragon (quadruped + wings) bodies. Local verify 1327/0.
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 

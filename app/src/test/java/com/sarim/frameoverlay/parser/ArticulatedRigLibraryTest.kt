@@ -204,4 +204,22 @@ class ArticulatedRigLibraryTest {
             .first { s -> s.drawingBlueprint?.joints?.any { it.id == "canopy" } == true }.drawingBlueprint!!.parts
         assertTrue(treeParts.none { it.fillRole == ColorRole.RED })
     }
+
+    @Test
+    fun manyStoryWordsGetTheirOwnDrawnBody() {
+        fun names(script: String) = plan(script).subjects.map { it.name }.toSet()
+        fun parts(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.map { it.id }
+        // Each word is named as written and drawn with the closest body: legs walk, wings flap, fins swim.
+        assertTrue(names("A bear walks to a duck.").containsAll(setOf("Bear", "Duck")))
+        assertTrue(names("A mother waves at a robot.").containsAll(setOf("Mother", "Robot")))
+        assertTrue("front_lower" in parts("A lion runs across the grass.", "Lion"))
+        assertTrue("left_wing" in parts("A swan flies over the pond.", "Swan"))
+        assertTrue("left_upper_wing" in parts("A bee flies to a rose.", "Bee"))
+        // Robot: human rig, metal head, antenna, no hair.
+        val robot = parts("A robot walks to the right.", "Robot")
+        assertTrue("antenna" in robot && "left_shin" in robot && "hair_cap" !in robot)
+        // Dragon: quadruped legs plus wings.
+        val dragon = parts("A green dragon walks to a rock.", "Dragon")
+        assertTrue("wing" in dragon && "front_lower" in dragon)
+    }
 }
