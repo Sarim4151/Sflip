@@ -23,7 +23,7 @@ internal object GouachePaint {
     }
 
     /** Fills row[left..right] at pixel row [y] with painted [color]. */
-    fun paintRow(row: IntArray, left: Int, right: Int, y: Int, color: Int, s: Span) {
+    fun paintRow(row: IntArray, left: Int, right: Int, y: Int, color: Int, s: Span, grain: Float = 1f) {
         val h = (s.maxY - s.minY).coerceAtLeast(1).toFloat()
         val w = (s.maxX - s.minX).coerceAtLeast(1).toFloat()
         val v = (y - s.minY) / h
@@ -37,9 +37,9 @@ internal object GouachePaint {
         val b0 = Color.blue(color)
         for (x in left..right) {
             val u = (x - s.minX) / w
-            var f = 1f + rowLight + 0.035f * (0.5f - u) + texture[ty + ((x - s.minX + ox) and MASK)]
+            var f = 1f + rowLight + 0.035f * (0.5f - u) + texture[ty + ((x - s.minX + ox) and MASK)] * grain
             val edge = minOf(x - left, right - x)
-            if (!s.skyLike && edge < rim) f -= 0.07f * (1f - edge / rim)
+            if (!s.skyLike && edge < rim) f -= 0.07f * grain * (1f - edge / rim)
             row[x] = Color.rgb(
                 (r0 * f).toInt().coerceIn(0, 255),
                 (g0 * f).toInt().coerceIn(0, 255),

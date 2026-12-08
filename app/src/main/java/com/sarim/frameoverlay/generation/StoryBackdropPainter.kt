@@ -55,6 +55,7 @@ object StoryBackdropPainter {
             heightPx = 432,
             negativePrompt = (listOf("people, person, child, character, animal, creature") + cast + (brief?.cast?.map { it.first } ?: emptyList())).joinToString(", "),
             seed = script.trim().hashCode().toLong(),
+            styleProfile = SflipStyle.load(context).id,
         )
         val result = try {
             ArtworkGenerationRouter(context, listOf(provider)).generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrThrow()
@@ -91,6 +92,7 @@ object StoryBackdropPainter {
                 widthPx = guide.width,
                 heightPx = guide.height,
                 seed = seed,
+                styleProfile = SflipStyle.load(context).id,
                 referenceImages = listOf(ArtworkReferenceImage(LocalOnDeviceGenerationProvider.GUIDE_ROLE, "image/png", sketch)),
             )
             val result = router.generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrElse {

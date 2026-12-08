@@ -503,8 +503,9 @@ class LocalOnDeviceGenerationProvider(private val context: Context? = null) : Ar
         return withContext(Dispatchers.IO) {
             val started = System.currentTimeMillis()
             val seed = (request.seed ?: request.prompt.hashCode().toLong()).toInt()
-            val prompt = "${request.prompt}, ${LocalPainterModel.STYLE}"
-            val negative = listOfNotNull(request.negativePrompt, LocalPainterModel.NEGATIVE).joinToString(", ")
+            val style = SflipStyle.load(ctx)
+            val prompt = "${request.prompt}, ${style.painterStyle}"
+            val negative = listOfNotNull(request.negativePrompt, style.painterNegative).joinToString(", ")
             val warnings = mutableListOf<String>()
             val guide = request.referenceImages.firstOrNull { it.role == GUIDE_ROLE }?.bytes
             LaptopPainter.load(ctx)?.let { laptop ->

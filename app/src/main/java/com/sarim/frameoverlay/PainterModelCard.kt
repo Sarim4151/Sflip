@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.sarim.frameoverlay.generation.LaptopPainter
 import com.sarim.frameoverlay.generation.LocalPainterModel
+import com.sarim.frameoverlay.generation.SflipStyle
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.FilterChip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -132,6 +135,25 @@ fun PainterModelCard() {
                     }
                 },
             ) { Text(if (laptopAddress.isBlank()) "Use phone only" else "Save and test laptop") }
+        }
+    }
+}
+
+/** Picks the animation generator: Cinematic Gouache or Whimsical Storybook Cartoon. */
+@Composable
+fun StyleChooser() {
+    val context = LocalContext.current
+    var style by remember { mutableStateOf(SflipStyle.load(context)) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Animation style", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SflipStyle.entries.forEach { option ->
+                FilterChip(
+                    selected = style == option,
+                    onClick = { style = option; SflipStyle.save(context, option) },
+                    label = { Text(option.displayName) },
+                )
+            }
         }
     }
 }

@@ -41,6 +41,7 @@ Done:
 - Word database: ~150 more story words drawn with the closest body (bears/lions/wolves, farm and wild hoofed animals, rodents, fowl, sea life, insects, people roles, more trees/flowers/houses/water/vehicles), named by the story's word; new robot (metal human rig + antenna) and dragon (quadruped + wings) bodies. CI 1327/0 (`c9b0d83`).
 - Animal legs, snouts and ears drawn as rounded capsules, not rectangles (no straight-edged code look). Emoji/icon libraries tried and rejected by the owner: flat symbols, not animated characters. CI 1327/0 (`292c5cf`).
 - Laptop story reader (`/describe`, Ollama): the laptop reads the story into a place + character looks; backdrop and frame prompts use it, so any subject can be painted. Ollama off = reported, raw words used. Local verify 1329/0.
+- Second generator "Whimsical Storybook Cartoon" beside Cinematic Gouache (`SflipStyle`, `StyleProfiles`, `StyleChooser` on the start screen). Same pipeline; style changes painter prompt, pastel palette, warm-brown line, smoother surface, big shiny eyes. CI 1329/0 for `726e3fc`; local verify 1331/0 for this change. Cartoon blinking, talking mouth, squash-and-stretch, identity sheets: not done.
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 

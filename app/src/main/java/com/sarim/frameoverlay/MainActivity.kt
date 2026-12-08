@@ -737,6 +737,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                 }
                             }
                         }
+                        StyleChooser()
                         PainterModelCard()
 
                         OutlinedTextField(
@@ -970,7 +971,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     val compileStartMs = android.os.SystemClock.elapsedRealtime()
                                     val generated = withContext(Dispatchers.Default) {
                                         NativeScriptDrawingCompiler.compile(
-                                            plan = semanticPlan,
+                                            plan = com.sarim.frameoverlay.parser.StyleProfiles.apply(semanticPlan, com.sarim.frameoverlay.generation.SflipStyle.load(context)),
                                             animateOnTwos = animateOnTwos,
                                             includeContactShadows = includeContactShadows,
                                         )
@@ -1093,6 +1094,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         stage = targetStage,
                                         paintedBackdrop = painted.backdrop,
                                         paintFrame = framePainter,
+                                        style = com.sarim.frameoverlay.generation.SflipStyle.load(context),
                                     ) { completed, total ->
                                         if (framePainter != null || completed % 5 == 0 || completed == total) {
                                             scope.launch {
@@ -1297,6 +1299,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                             stage = targetStage,
                                                             paintedBackdrop = painted.backdrop,
                                                             paintFrame = framePainter,
+                                                            style = com.sarim.frameoverlay.generation.SflipStyle.load(context),
                                                         ) { completed, total ->
                                                             if (completed % 5 == 0 || completed == total) {
                                                                 scope.launch {

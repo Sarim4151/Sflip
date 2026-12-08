@@ -24,6 +24,7 @@ import com.donnclab.kinetiframe.studio.render.FrameCacheManager
 import com.sarim.frameoverlay.parser.AudioTrackImport
 import com.sarim.frameoverlay.parser.AudioTrackKind
 import com.sarim.frameoverlay.model.AnimationFrame
+import com.sarim.frameoverlay.generation.SflipStyle
 import com.sarim.frameoverlay.model.AnimationProject
 import com.sarim.frameoverlay.model.ColorRole
 import com.sarim.frameoverlay.model.FillTarget
@@ -90,7 +91,25 @@ object KinetiFrameProjectImporter {
         stage: StageDimensions = StageDimensions.LandscapeHd,
         paintedBackdrop: Bitmap? = null,
         paintFrame: (suspend (guide: Bitmap) -> Bitmap)? = null,
+        style: SflipStyle = SflipStyle.CINEMATIC_GOUACHE,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): String = withContext(Dispatchers.IO) {
+        activeStyle = style
+        try {
+            importProjectInStyle(context, project, audioImports, stage, paintedBackdrop, paintFrame, onProgress)
+        } finally {
+            activeStyle = SflipStyle.CINEMATIC_GOUACHE
+        }
+    }
+
+    private suspend fun importProjectInStyle(
+        context: Context,
+        project: AnimationProject,
+        audioImports: List<AudioTrackImport>,
+        stage: StageDimensions,
+        paintedBackdrop: Bitmap?,
+        paintFrame: (suspend (guide: Bitmap) -> Bitmap)?,
+        onProgress: (completed: Int, total: Int) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val importStartedAt = SystemClock.elapsedRealtime()
         require(project.frames.isNotEmpty()) { "There are no frames to import." }
@@ -785,7 +804,7 @@ object KinetiFrameProjectImporter {
             while (i + 1 < intersections.size) {
                 val left = ceil(intersections[i] - 0.5f).toInt().coerceIn(0, width - 1)
                 val right = floor(intersections[i + 1] - 0.5f).toInt().coerceIn(0, width - 1)
-                if (right >= left) GouachePaint.paintRow(row, left, right, y, color, paint)
+                if (right >= left) GouachePaint.paintRow(row, left, right, y, color, paint, activeStyle.grain)
                 i += 2
             }
             bitmap.setPixels(row, 0, width, 0, y, width, 1)
@@ -868,7 +887,16 @@ object KinetiFrameProjectImporter {
      * Coverage is accumulated per stroke (max, not sum) and composited once, so overlapping
      * segments do not darken the soft edge.
      */
+    /** Style used by the render helpers below; set for the duration of one [importProject] call. */
+    @Volatile
+    internal var activeStyle: SflipStyle = SflipStyle.CINEMATIC_GOUACHE
+
     private fun inkFor(fill: Int): Int {
+        if (activeStyle.warmInk) {
+            // Soft dark warm brown line, only slightly tinted by its fill.
+            fun warm(c: Int, w: Int) = (c * 0.12f + w * 0.65f).toInt()
+            return android.graphics.Color.rgb(warm((fill shr 16) and 0xFF, 104), warm((fill shr 8) and 0xFF, 66), warm(fill and 0xFF, 48))
+        }
         fun ch(c: Int, warm: Int) = (c * 0.3f + warm * 0.3f).toInt()
         return android.graphics.Color.rgb(ch((fill shr 16) and 0xFF, 92), ch((fill shr 8) and 0xFF, 58), ch(fill and 0xFF, 44))
     }
@@ -1045,7 +1073,16 @@ object KinetiFrameProjectImporter {
         }
     }
 
-    private fun colorFor(role: ColorRole): Int = when (role) {
+    private fun colorFor(role: ColorRole): Int {
+        val style = activeStyle
+        if (style.warmInk && role == ColorRole.OUTLINE) return android.graphics.Color.rgb(92, 58, 44)
+        val c = baseColorFor(role)
+        if (style.pastel <= 0f) return c
+        fun lift(v: Int) = (v + (255 - v) * style.pastel).toInt()
+        return android.graphics.Color.rgb(lift(android.graphics.Color.red(c)), lift(android.graphics.Color.green(c)), lift(android.graphics.Color.blue(c)))
+    }
+
+    private fun baseColorFor(role: ColorRole): Int = when (role) {
         ColorRole.OUTLINE -> android.graphics.Color.rgb(31, 34, 43)
         ColorRole.SKY_BG -> android.graphics.Color.rgb(151, 207, 239)
         ColorRole.GROUND_PROP -> android.graphics.Color.rgb(117, 169, 116)
