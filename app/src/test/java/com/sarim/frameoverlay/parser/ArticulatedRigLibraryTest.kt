@@ -9,6 +9,7 @@ import com.sarim.frameoverlay.model.AnimationTransform2D
 import com.sarim.frameoverlay.model.ColorRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -416,6 +417,16 @@ class ArticulatedRigLibraryTest {
             val ys = p.actions.filter { it.subjectId == w.id }.flatMap { it.keyPoses }.map { it.jointTransforms.getValue("root").y }
             assertTrue("$name keeps moving", ys.distinct().size > 10)
         }
+    }
+
+    @Test
+    fun scriptModelLoadsOnlyWhenThePhoneHasRoom() {
+        val mib = 1024L * 1024L
+        assertNull("6 GB phone, 2 GB free: small model fits", LocalScriptBrain.memoryShortfall(2048 * mib, 465 * mib))
+        assertNull("INT8 fits in 2 GB free", LocalScriptBrain.memoryShortfall(2048 * mib, 965 * mib))
+        val reason = LocalScriptBrain.memoryShortfall(1200 * mib, 965 * mib)
+        assertNotNull("INT8 refused with 1.2 GB free", reason)
+        assertTrue(reason!!, reason.contains("smaller model"))
     }
 
     @Test

@@ -194,6 +194,10 @@ Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing
 - Script model: Qwen3.5-0.8B `.litertlm` (mixed 4/8-bit ~487 MB or INT8 ~965 MB), runtime LiteRT-LM 0.20.1
   (`app/build.gradle.kts`). File checks, load stages and failure types: `parser/LocalScriptBrain.kt`.
   It is text-only: it cannot look at images. One model slot; no automatic choice between several models yet.
+- Memory rule: before loading, Sflip unloads the phone painting model and checks free RAM. It needs the
+  model file 1.5 times over plus 400 MiB free (`LocalScriptBrain.memoryShortfall`); otherwise Start stops
+  with "Not enough free memory ..." (failure type NOT_ENOUGH_MEMORY) and suggests the smaller model.
+  Before phone painting, the warm script model is released. Only one big model is in RAM at a time.
 - Painting model: SD 1.5 converted for MediaPipe (`generation/LocalPainterModel.kt`), or the laptop painter.
 - Real inference on the CMF Phone 1: **UNVERIFIED**.
 

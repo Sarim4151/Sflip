@@ -51,6 +51,8 @@ object StoryBackdropPainter {
     suspend fun paint(context: Context, script: String, project: AnimationProject): Outcome {
         val provider = LocalOnDeviceGenerationProvider(context)
         if (!provider.isConfigured()) return Outcome(emptyMap(), "No painter set up: background drawn with shapes.")
+        // Phone painting needs ~2 GB: drop the warm script model first so two big models never share RAM.
+        if (LaptopPainter.load(context) == null) com.sarim.frameoverlay.parser.LocalScriptBrain.release()
         val scenes = scenes(script, project)
         if (scenes.isEmpty()) return Outcome(emptyMap(), "Painted background skipped: the project has no background layer.")
         if (project.frames.size > KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES) {

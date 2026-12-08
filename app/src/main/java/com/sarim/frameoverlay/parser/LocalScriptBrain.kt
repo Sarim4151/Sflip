@@ -197,6 +197,7 @@ enum class LocalModelStage {
 enum class LocalModelFailureCategory {
     FILE_INVALID,
     RUNTIME_INCOMPATIBLE,
+    NOT_ENOUGH_MEMORY,
     LOAD_FAILED,
     INFERENCE_TIMEOUT,
     CANCELLED,
@@ -342,6 +343,17 @@ object LocalScriptBrain {
         }
     }
 
+    /**
+     * Null when the phone has room for the model, else the reason (shown to the user, never silent).
+     * Rule: free memory must hold the model file 1.5 times over (weights + KV cache + runtime) plus 400 MiB for the app.
+     */
+    fun memoryShortfall(availBytes: Long, modelBytes: Long): String? {
+        val need = modelBytes + modelBytes / 2 + 400L * 1024L * 1024L
+        if (availBytes >= need) return null
+        return "Not enough free memory for the script model: needs about ${need / (1024 * 1024)} MiB free, the phone has " +
+            "${availBytes / (1024 * 1024)} MiB. Close other apps, or use a smaller model (mixed 4/8-bit, ~465 MiB)."
+    }
+
     fun validateModelFile(modelFile: File) {
         require(modelFile.isFile && modelFile.extension.equals("litertlm", true)) {
             "Choose a valid .litertlm model file."
@@ -416,6 +428,16 @@ object LocalScriptBrain {
                     err,
                 )
                 throw err
+            }
+            // Memory gate: only one large model in RAM at a time, and only when the phone has room for it.
+            com.sarim.frameoverlay.generation.LocalPainterModel.unload()
+            val mem = android.app.ActivityManager.MemoryInfo().also {
+                (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it)
+            }
+            if (!isLoaded()) memoryShortfall(mem.availMem, profile.fileBytes)?.let { reason ->
+                updateStage(LocalModelStage.LOAD_FAILED, profile, LocalModelFailureCategory.NOT_ENOUGH_MEMORY, reason)
+                SflipDiagnostics.log("model", "not_enough_memory", mapOf("availMem" to mem.availMem, "totalMem" to mem.totalMem, "fileBytes" to profile.fileBytes))
+                throw LocalModelStageException(LocalModelStage.LOAD_FAILED, LocalModelFailureCategory.NOT_ENOUGH_MEMORY, reason)
             }
             val path = modelFile.canonicalPath
             if (loadedPath == path && engine != null) {
