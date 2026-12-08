@@ -38,7 +38,33 @@ object StoryBackdropPainter {
         }
         val bitmap = BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size)
             ?: error("Background painting returned an unreadable image.")
-        val note = (listOf("Background painted by ${result.modelId}${if (result.cached) " (cached)" else ""} in ${result.elapsedMs / 1000}s.") + result.warnings).joinToString(" ")
+        val note = (listOf("Frame-by-frame painting needs the laptop painter, so only the background is painted. Background painted by ${result.modelId}${if (result.cached) " (cached)" else ""} in ${result.elapsedMs / 1000}s.") + result.warnings).joinToString(" ")
         return Outcome(bitmap, note)
+    }
+
+    /**
+     * Frame-by-frame painting: returns a function that repaints one frame's pose sketch, or null when
+     * no laptop painter is paired (the phone runtime cannot repaint sketches). Every frame uses the
+     * same seed and prompt so the painted look stays steady from frame to frame.
+     */
+    fun framePainter(context: Context, script: String): (suspend (Bitmap) -> Bitmap)? {
+        if (LaptopPainter.load(context) == null) return null
+        val router = ArtworkGenerationRouter(context, listOf(LocalOnDeviceGenerationProvider(context)))
+        val seed = script.trim().hashCode().toLong()
+        return { guide ->
+            val sketch = java.io.ByteArrayOutputStream().use { out -> guide.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
+            val request = ArtworkGenerationRequest(
+                purpose = ArtworkGenerationPurpose.ANIMATION_KEY_CEL,
+                prompt = "storybook animation frame: ${script.trim().take(300)}",
+                widthPx = guide.width,
+                heightPx = guide.height,
+                seed = seed,
+                referenceImages = listOf(ArtworkReferenceImage(LocalOnDeviceGenerationProvider.GUIDE_ROLE, "image/png", sketch)),
+            )
+            val result = router.generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrElse {
+                throw IllegalStateException("Painting a frame failed: ${it.message}", it)
+            }
+            BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size) ?: error("Painted frame is unreadable.")
+        }
     }
 }

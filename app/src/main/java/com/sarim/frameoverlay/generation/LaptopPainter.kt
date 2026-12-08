@@ -35,7 +35,10 @@ object LaptopPainter {
     }
 
     /** Paints one picture on the laptop and returns PNG bytes. */
-    fun paint(config: Config, prompt: String, negative: String, seed: Int, width: Int, height: Int, steps: Int = 25): ByteArray {
+    fun paint(
+        config: Config, prompt: String, negative: String, seed: Int, width: Int, height: Int, steps: Int = 25,
+        guidePng: ByteArray? = null, strength: Float = 0.55f,
+    ): ByteArray {
         val conn = open(config, "/paint", 3_000, 180_000)
         conn.requestMethod = "POST"
         conn.doOutput = true
@@ -43,6 +46,8 @@ object LaptopPainter {
         val job = JSONObject()
             .put("prompt", prompt).put("negative", negative).put("seed", seed)
             .put("width", width.coerceIn(64, 1024)).put("height", height.coerceIn(64, 1024)).put("steps", steps)
+        // Guide sketch = this frame's pose drawn by Sflip's engine; the laptop repaints it.
+        guidePng?.let { job.put("guide_png", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)).put("strength", strength.toDouble()) }
         conn.outputStream.use { it.write(job.toString().toByteArray()) }
         val bytes = conn.useResponse { it }
         if (detectRasterImageMime(bytes) != "image/png") {

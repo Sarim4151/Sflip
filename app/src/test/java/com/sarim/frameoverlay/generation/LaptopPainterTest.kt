@@ -98,4 +98,20 @@ class LaptopPainterTest {
         assertEquals(0xFF3366AA.toInt(), wide.getPixel(80, 45))
         assertEquals(0xFF3366AA.toInt(), wide.getPixel(0, 0))
     }
+
+    @Test
+    fun everyFrameIsRepaintedFromItsPoseSketchOnTheLaptopOnly() = runBlocking {
+        assertNull("no laptop: no frame-by-frame painter", StoryBackdropPainter.framePainter(context, "A boy runs."))
+        val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
+        val guided = ArtworkGenerationRequest(
+            ArtworkGenerationPurpose.ANIMATION_KEY_CEL, "frame", 128, 72,
+            referenceImages = listOf(ArtworkReferenceImage(LocalOnDeviceGenerationProvider.GUIDE_ROLE, "image/png", png)),
+        )
+        val phone = LocalOnDeviceGenerationProvider(context).generate(guided).exceptionOrNull() as ArtworkGenerationException
+        assertEquals(ArtworkGenerationErrorCode.UNSUPPORTED_BY_PROVIDER, phone.code)
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        val painted = StoryBackdropPainter.framePainter(context, "A boy runs.")!!(sketch)
+        assertEquals(64, painted.width)
+        assertTrue(lastJob.contains("guide_png") && lastJob.contains("\"strength\"") && lastJob.contains("\"width\":128"))
+    }
 }

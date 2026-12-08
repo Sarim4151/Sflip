@@ -37,4 +37,9 @@ With no laptop paired, or the laptop off, Sflip paints on the phone and says so.
 3. To check the Wi-Fi link before installing the model: `python tools/sflip_painter_server.py --dry-run`
    (needs only `pip install pillow`; paints a plain gradient).
 
+With the laptop paired, Start paints **every drawn frame**: Sflip's engine draws each frame's pose as a
+hidden guide sketch, the laptop repaints it (img2img, same seed and prompt every frame), and each painted
+frame becomes one editable cel on the "Painted frames" layer. Repeated frames are painted once and held.
+Phone-only paints the background once; the phone runtime cannot repaint sketches yet.
+
 Laptop speed on the RTX 3050 Ti (4 GB) is UNVERIFIED; expect seconds per picture, not minutes.

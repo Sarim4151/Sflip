@@ -10,6 +10,7 @@ Try the Wi-Fi link first without a GPU or model:
     python sflip_painter_server.py --dry-run
 """
 import argparse
+import base64
 import hmac
 import io
 import json
@@ -26,8 +27,10 @@ class DryRunPainter:
     """Paints a plain gradient so the phone link can be tested without a model."""
     name = "dry-run gradient (no model)"
 
-    def paint(self, prompt, negative, seed, steps, width, height):
+    def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0):
         from PIL import Image
+        if guide is not None:  # repaint the sketch: tint it so the link test shows the frame went through
+            return Image.blend(guide.convert("RGB").resize((width, height)), Image.new("RGB", (width, height), (200, 150, 90)), 0.3)
         img = Image.new("RGB", (width, height))
         img.putdata([((x * 255) // width, (y * 255) // height, (seed * 37) % 256) for y in range(height) for x in range(width)])
         return img
@@ -46,10 +49,16 @@ class DiffusersPainter:
         # 4 GB laptop GPUs (RTX 3050 Ti) need slicing to fit 512x512 and larger.
         self.pipe.enable_attention_slicing()
         self.pipe.enable_vae_slicing()
+        # Same weights, second pipeline that repaints a guide sketch (frame-by-frame animation).
+        from diffusers import StableDiffusionImg2ImgPipeline
+        self.redraw = StableDiffusionImg2ImgPipeline(**self.pipe.components)
         self.name = f"stable-diffusion-1.5 on {torch.cuda.get_device_name(0) if cuda else 'CPU'}"
 
-    def paint(self, prompt, negative, seed, steps, width, height):
+    def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0):
         gen = self.torch.Generator(device=self.device).manual_seed(seed)
+        if guide is not None:
+            return self.redraw(prompt, image=guide.convert("RGB").resize((width, height)), strength=strength,
+                               negative_prompt=negative or None, num_inference_steps=steps, generator=gen).images[0]
         return self.pipe(prompt, negative_prompt=negative or None, num_inference_steps=steps,
                          width=width, height=height, generator=gen).images[0]
 
@@ -85,7 +94,7 @@ def make_handler(painter, code):
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if length > 64_000:
+                if length > 8_000_000:
                     raise ValueError("request too large")
                 job = json.loads(self.rfile.read(length))
                 prompt = str(job["prompt"])[:2000]
@@ -94,12 +103,20 @@ def make_handler(painter, code):
                 steps = int(job.get("steps", 25))
                 if not (64 <= width <= MAX_SIDE and 64 <= height <= MAX_SIDE and 1 <= steps <= MAX_STEPS):
                     raise ValueError("size or steps out of range")
+                guide = None
+                strength = float(job.get("strength", 0.55))
+                if job.get("guide_png"):
+                    from PIL import Image
+                    guide = Image.open(io.BytesIO(base64.b64decode(job["guide_png"])))
+                    guide.load()
+                    if not 0.05 <= strength <= 0.95:
+                        raise ValueError("strength out of range")
                 with lock:  # one GPU job at a time
-                    img = painter.paint(prompt, str(job.get("negative", ""))[:2000], int(job.get("seed", 0)), steps, width, height)
+                    img = painter.paint(prompt, str(job.get("negative", ""))[:2000], int(job.get("seed", 0)), steps, width, height, guide, strength)
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")
                 self._send(200, "image/png", buf.getvalue())
-            except (KeyError, ValueError, TypeError, json.JSONDecodeError) as e:
+            except (KeyError, ValueError, TypeError, json.JSONDecodeError, OSError) as e:
                 self._send(400, "application/json", json.dumps({"error": str(e)}).encode())
             except Exception as e:  # GPU out of memory and similar: report, keep serving
                 self._send(500, "application/json", json.dumps({"error": f"{type(e).__name__}: {e}"}).encode())

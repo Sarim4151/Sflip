@@ -1074,10 +1074,15 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         return@launch
                                     }
 
-                                    diagnosticStage = "painting_background"
-                                    activePipelineStepLabel = "Painting background..."
-                                    val painted = StoryBackdropPainter.paint(context, sourceScript, generated)
-                                    SflipDiagnostics.log("pipeline", "background_painting", mapOf("painted" to (painted.backdrop != null), "status" to painted.status))
+                                    val framePainter = StoryBackdropPainter.framePainter(context, sourceScript)
+                                    val painted = if (framePainter != null) {
+                                        StoryBackdropPainter.Outcome(null, "Painting every frame on the laptop.")
+                                    } else {
+                                        diagnosticStage = "painting_background"
+                                        activePipelineStepLabel = "Painting background..."
+                                        StoryBackdropPainter.paint(context, sourceScript, generated)
+                                    }
+                                    SflipDiagnostics.log("pipeline", "painting", mapOf("frameByFrame" to (framePainter != null), "backdrop" to (painted.backdrop != null), "status" to painted.status))
                                     Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
                                     diagnosticStage = "native_studio_import"
                                     activePipelineStepLabel = "Importing 0/${generated.frames.size} frames..."
@@ -1090,11 +1095,12 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         audioImports = audioToImport,
                                         stage = targetStage,
                                         paintedBackdrop = painted.backdrop,
+                                        paintFrame = framePainter,
                                     ) { completed, total ->
-                                        if (completed % 5 == 0 || completed == total) {
+                                        if (framePainter != null || completed % 5 == 0 || completed == total) {
                                             scope.launch {
                                                 studioImportProgress = completed
-                                                activePipelineStepLabel = "Importing $completed/$total frames..."
+                                                activePipelineStepLabel = if (framePainter != null) "Painting frames $completed/$total..." else "Importing $completed/$total frames..."
                                             }
                                         }
                                     }
@@ -1283,8 +1289,10 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                 val targetStage = StageDimensions(selectedStage.widthPx, selectedStage.heightPx)
                                                 localTaskJob = scope.launch {
                                                     try {
-                                                        activePipelineStepLabel = "Painting background..."
-                                                        val painted = StoryBackdropPainter.paint(context, scriptText, projToImport)
+                                                        val framePainter = StoryBackdropPainter.framePainter(context, scriptText)
+                                                        activePipelineStepLabel = if (framePainter != null) "Painting frames..." else "Painting background..."
+                                                        val painted = if (framePainter != null) StoryBackdropPainter.Outcome(null, "Painting every frame on the laptop.")
+                                                            else StoryBackdropPainter.paint(context, scriptText, projToImport)
                                                         Toast.makeText(context, painted.status, Toast.LENGTH_LONG).show()
                                                         val importedId = KinetiFrameProjectImporter.importProject(
                                                             context = context,
@@ -1292,6 +1300,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                                             audioImports = audioToImport,
                                                             stage = targetStage,
                                                             paintedBackdrop = painted.backdrop,
+                                                            paintFrame = framePainter,
                                                         ) { completed, total ->
                                                             if (completed % 5 == 0 || completed == total) {
                                                                 scope.launch {

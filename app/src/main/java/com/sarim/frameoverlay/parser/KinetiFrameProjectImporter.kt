@@ -89,6 +89,7 @@ object KinetiFrameProjectImporter {
         audioImports: List<AudioTrackImport> = emptyList(),
         stage: StageDimensions = StageDimensions.LandscapeHd,
         paintedBackdrop: Bitmap? = null,
+        paintFrame: (suspend (guide: Bitmap) -> Bitmap)? = null,
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
         val importStartedAt = SystemClock.elapsedRealtime()
@@ -98,7 +99,15 @@ object KinetiFrameProjectImporter {
         }
         // Validate the entire project and prepare its layer stack before creating any native
         // project. Invalid explicit layer indices must never be silently omitted on import.
-        val layers = buildImportLayerStack(project)
+        require(paintFrame == null || paintedBackdrop == null) { "Use either painted frames or a painted backdrop, not both." }
+        require(paintFrame == null || project.frames.size <= MAX_HOLD_EXPOSURE_FRAMES) { "Frame-by-frame painting supports at most $MAX_HOLD_EXPOSURE_FRAMES frames." }
+        // Frame-by-frame painting: every drawn frame becomes one painted cel on a single layer, like hand-drawn animation.
+        val layers = if (paintFrame != null) {
+            AnimationProjectQualityGate.requireValid(project)
+            listOf(Layer(name = "Painted frames", id = "main", populatedFrames = project.frames.indices.toSet()))
+        } else {
+            buildImportLayerStack(project)
+        }
         val backdropLayerId = paintedBackdrop?.let { backdropLayerId(layers, project.frames.size) }
 
         val app = context.applicationContext as? KinetiFrameApplication
@@ -140,7 +149,23 @@ object KinetiFrameProjectImporter {
             var heldExposureFrames = 0
             val celQueueStartedAt = SystemClock.elapsedRealtime()
             try {
-                if (!hasExplicitLayers) {
+                if (paintFrame != null) {
+                    val guideW = 768
+                    val guideH = (guideW * height / width) / 8 * 8
+                    computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] }.forEach { run ->
+                        val guide = withContext(Dispatchers.Default) { renderFrame(project.frames[run.startFrame], guideW, guideH) }
+                        val painted = paintFrame(guide)
+                        guide.recycle()
+                        frameCache.putFrame("main", run.startFrame, coverCrop(painted, width, height))
+                        painted.recycle()
+                        renderedCelCount++
+                        if (run.endFrameInclusive > run.startFrame) {
+                            frameCache.holdDrawing(layerId = "main", first = run.startFrame, last = run.endFrameInclusive, totalFrames = totalFrameCount, sourceFrame = run.startFrame)
+                            heldExposureFrames += run.heldTailCount
+                        }
+                        onProgress(run.endFrameInclusive + 1, totalFrameCount)
+                    }
+                } else if (!hasExplicitLayers) {
                     project.frames.forEachIndexed { frameIndex, frame ->
                         val bitmap = withContext(Dispatchers.Default) {
                             renderFrame(frame, width, height)

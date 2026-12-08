@@ -506,14 +506,23 @@ class LocalOnDeviceGenerationProvider(private val context: Context? = null) : Ar
             val prompt = "${request.prompt}, ${LocalPainterModel.STYLE}"
             val negative = listOfNotNull(request.negativePrompt, LocalPainterModel.NEGATIVE).joinToString(", ")
             val warnings = mutableListOf<String>()
+            val guide = request.referenceImages.firstOrNull { it.role == GUIDE_ROLE }?.bytes
             LaptopPainter.load(ctx)?.let { laptop ->
                 try {
                     val name = LaptopPainter.health(laptop)
-                    val png = LaptopPainter.paint(laptop, prompt, negative, seed, request.widthPx, request.heightPx)
+                    val png = LaptopPainter.paint(laptop, prompt, negative, seed, request.widthPx, request.heightPx, guidePng = guide)
                     return@withContext Result.success(result(request, png, "laptop: $name", "Painted on the owner's laptop over home Wi-Fi ($name).", started, warnings))
                 } catch (e: ArtworkGenerationException) {
                     warnings += "Laptop painter skipped: ${e.message}"
                 }
+            }
+            if (guide != null) {
+                return@withContext Result.failure(
+                    ArtworkGenerationException(
+                        ArtworkGenerationErrorCode.UNSUPPORTED_BY_PROVIDER,
+                        (warnings + "Frame-by-frame painting needs the laptop painter; the phone runtime cannot repaint a sketch yet.").joinToString(" "),
+                    ),
+                )
             }
             LocalPainterModel.inspect(LocalPainterModel.modelDir(ctx)).problem?.let { problem ->
                 return@withContext Result.failure(
@@ -527,6 +536,11 @@ class LocalOnDeviceGenerationProvider(private val context: Context? = null) : Ar
                 result(request, png, "phone: $defaultModel", "Painted on this phone by a local Stable Diffusion 1.5 model.", started, warnings)
             }
         }
+    }
+
+    companion object {
+        /** Reference role for a frame's pose sketch that the painter repaints. */
+        const val GUIDE_ROLE = "guide"
     }
 
     private fun result(request: ArtworkGenerationRequest, png: ByteArray, model: String, disclosure: String, started: Long, warnings: List<String>) =
