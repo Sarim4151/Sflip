@@ -16,7 +16,7 @@ The upstream repository is a submodule. Its eight production modules and app ent
 
 - KinetiFrame: drawing, layers, frame timeline, onion skin, actors/rigging, camera, media tracks, project library and MP4 export.
 - Sflip: script parsing, AI provider routing, character/asset bank and scene preparation.
-- FlipaClip: optional external automation, calibration and read-only UI inventory.
+- External-app automation (FlipaClip): permanently removed; not a production route.
 
 The separate Sarim4151/Studio repository is not modified and is no longer a build dependency of Sflip.
 
