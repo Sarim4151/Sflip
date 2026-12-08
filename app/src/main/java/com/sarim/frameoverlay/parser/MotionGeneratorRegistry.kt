@@ -273,6 +273,9 @@ object MotionGeneratorRegistry {
     /** Eyes close for 3 frames about every 3 s (at 24 fps); characters start out of step by stage position. */
     const val BLINK_PERIOD = 74
     const val BLINK_SCALE = 0.12f
+    private val SITS = Regex("""\bsits?\b|\bsitting\b""", RegexOption.IGNORE_CASE)
+    /** Hip drop for sitting on the ground, as a share of the subject's height (hip-to-foot of the human rig). */
+    const val SIT_DROP = 0.29f
     /** Cape degrees per stage-width moved in one frame (walk ≈ 0.005/frame → ≈ 7°), capped. */
     const val CAPE_TRAIL = 1500f
     const val CAPE_MAX = 16f
@@ -485,7 +488,7 @@ object MotionGeneratorRegistry {
                     facingLeft = subject.facingLeft,
                 ),
             )
-            return toKeyPosePlans(samples, blueprint)
+            return toKeyPosePlans(sitIfSitting(samples, subject, secondaryJointIds, blueprint.scaleY), blueprint)
         }
 
         // For 3+ explicit keyframes (including slide + trailing hold: 0.0 -> 0.8 -> 1.0),
@@ -560,7 +563,20 @@ object MotionGeneratorRegistry {
             val facing = if (abs(travel) > 0.01f) (if (travel < 0f) -1f else 1f) else if (subject.facingLeft) -1f else 1f
             overlayArticulatedPickUp(samples, secondaryJointIds, facing, kind == MotionKind.PLACE, blueprint.scaleY)
         }
-        return toKeyPosePlans(samples, blueprint)
+        return toKeyPosePlans(sitIfSitting(samples, subject, secondaryJointIds, blueprint.scaleY), blueprint)
+    }
+
+    /** Sitting on the ground: thighs forward, legs out, hips lowered to the ground, hands resting back. */
+    private fun sitIfSitting(samples: List<SampledStagePose>, subject: AnimationSceneCardSubject, ids: List<String>, scaleY: Float): List<SampledStagePose> {
+        if (!SITS.containsMatchIn(subject.motionIntent) || ArticulatedPoseLibrary.LEFT_SHIN !in ids) return samples
+        val f = if (subject.facingLeft) -1f else 1f
+        val pose = buildMap {
+            put(ArticulatedPoseLibrary.LEFT_LEG, -f * 84f); put(ArticulatedPoseLibrary.RIGHT_LEG, -f * 78f)
+            put(ArticulatedPoseLibrary.LEFT_SHIN, f * 6f); put(ArticulatedPoseLibrary.RIGHT_SHIN, f * 10f)
+            if (ArticulatedPoseLibrary.LEFT_ARM in ids) put(ArticulatedPoseLibrary.LEFT_ARM, f * 22f)
+            if (ArticulatedPoseLibrary.RIGHT_ARM in ids) put(ArticulatedPoseLibrary.RIGHT_ARM, f * 18f)
+        }
+        return samples.map { it.copy(y = (it.y + SIT_DROP * scaleY).coerceIn(0.05f, 0.95f), secondaryJointRotations = it.secondaryJointRotations + pose) }
     }
 
     /**

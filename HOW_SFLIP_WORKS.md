@@ -144,7 +144,8 @@ Setup steps: `docs/painting-model-setup.md`.
    text from the same split the multi-scene planner uses), then repaints only the pixels near the
    characters in each drawn frame, using that frame's scene words and the story's one seed.
 5. Secondary motion: a cape hangs on its own `cape` joint and trails behind the body when it moves
-   (eases out, settles back when still). "X stands / sleeps / lies in Y" now keeps X still (it used to walk).
+   (eases out, settles back when still). "X stands / sleeps / lies in Y" now keeps X still (it used to walk). "X sits ..." puts a person
+   in a real sitting pose on the ground (thighs forward, hips down).
    Timing: 24 frames per second by default. Moving characters get a new drawing every frame; still
    characters, props and backgrounds are drawn once and reused (held) on every frame. Painted frames:
    only moving characters take the laptop's new paint (`repaintMovingOnly`); still characters keep their

@@ -360,6 +360,20 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun sittingCharactersSitDownAndStayStill() {
+        fun pose(script: String): Map<String, com.sarim.frameoverlay.model.AnimationTransform2D> {
+            val p = plan(script)
+            val boy = p.subjects.first { it.name == "Boy" || it.drawingBlueprint!!.parts.any { part -> part.id == "left_shin" } }
+            return p.actions.filter { it.subjectId == boy.id }.flatMap { it.keyPoses }.last().jointTransforms
+        }
+        val sit = pose("A boy sits near a tree.")
+        val stand = pose("A boy stands near a tree.")
+        assertTrue("thigh forward", abs(sit["left_leg"]?.rotationDegrees ?: 0f) > 60f)
+        assertTrue("hips lower than standing", sit.getValue("root").y > stand.getValue("root").y + 0.1f)
+        assertTrue("standing legs straight", abs(stand["left_leg"]?.rotationDegrees ?: 0f) < 5f)
+    }
+
+    @Test
     fun atomsSpinFireFlickersDnaTurnsAndFlasksAreGlass() {
         fun transforms(script: String, name: String, joint: String): List<com.sarim.frameoverlay.model.AnimationTransform2D> {
             val p = plan(script)

@@ -503,7 +503,7 @@ object DeterministicSceneCardFallback {
                     width = tmpl.defaultWidth,
                     height = tmpl.defaultHeight,
                     motionName = "stop_and_hold",
-                    motionIntent = "Watches quietly from the ground.",
+                    motionIntent = if (Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:sits|sitting)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) "Sits on the ground." else "Watches quietly from the ground.",
                     keyframes = emptyList(),
                     styleHint = tmpl.styleHint ?: ent.matchedWord,
                     depthPlane = DepthPlane.SUBJECT.name,
