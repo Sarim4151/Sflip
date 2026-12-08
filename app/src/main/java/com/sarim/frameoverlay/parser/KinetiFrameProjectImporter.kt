@@ -634,6 +634,12 @@ object KinetiFrameProjectImporter {
                         scanlineFillPolygon(bitmap, width, height, stroke.points, colorFor(fill.colorRole), row, intersections)
                     }
                 }
+                // Storybook line: a deep, warm shade of the shape's own paint instead of black ink.
+                val fillColor = bound?.lastOrNull()?.let { colorFor(it.colorRole) }
+                if (fillColor != null && stroke.colorRole == ColorRole.OUTLINE) {
+                    drawSingleStroke(bitmap, width, height, stroke, inkFor(fillColor))
+                    return@forEach
+                }
             }
             drawSingleStroke(bitmap, width, height, stroke)
         }
@@ -798,7 +804,12 @@ object KinetiFrameProjectImporter {
      * Coverage is accumulated per stroke (max, not sum) and composited once, so overlapping
      * segments do not darken the soft edge.
      */
-    private fun drawSingleStroke(bitmap: Bitmap, width: Int, height: Int, stroke: NormalizedStroke) {
+    private fun inkFor(fill: Int): Int {
+        fun ch(c: Int, warm: Int) = (c * 0.3f + warm * 0.3f).toInt()
+        return android.graphics.Color.rgb(ch((fill shr 16) and 0xFF, 92), ch((fill shr 8) and 0xFF, 58), ch(fill and 0xFF, 44))
+    }
+
+    private fun drawSingleStroke(bitmap: Bitmap, width: Int, height: Int, stroke: NormalizedStroke, colorOverride: Int? = null) {
         if (stroke.points.size < 2) return
         val pts = stroke.points.map {
             PointF(it.x.coerceIn(0f, 1f) * (width - 1), it.y.coerceIn(0f, 1f) * (height - 1))
@@ -808,7 +819,7 @@ object KinetiFrameProjectImporter {
         for (i in 1 until pts.size) cum[i] = cum[i - 1] + kotlin.math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
         val total = cum.last().coerceAtLeast(1f)
         // Small features (eyes, brows) get a finer line so faces stay readable.
-        val base = (width * 0.0021f * (total / (width * 0.12f)).coerceIn(0.4f, 1f)).coerceAtLeast(1.2f)
+        val base = (width * 0.0017f * (total / (width * 0.12f)).coerceIn(0.4f, 1f)).coerceAtLeast(1.2f)
         val phase = ((stroke.contourId?.hashCode() ?: 0) and 0xFFFF) / 65535f * 6.2832f
         val taperLen = (total * 0.3f).coerceAtMost(base * 10f)
         fun radiusAt(s: Float): Float {
@@ -850,7 +861,7 @@ object KinetiFrameProjectImporter {
                 }
             }
         }
-        val color = colorFor(stroke.colorRole)
+        val color = colorOverride ?: colorFor(stroke.colorRole)
         val cr = (color shr 16) and 0xFF
         val cg = (color shr 8) and 0xFF
         val cb = color and 0xFF

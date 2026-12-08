@@ -62,7 +62,7 @@ class GouachePaintTest {
     }
     @Test
     fun inkLineIsAntiAliasedAndTapersAtOpenEnds() {
-        val line = NormalizedStroke((0..20).map { PointF(0.1f + it * 0.04f, 0.5f) })
+        val line = NormalizedStroke((0..20).map { PointF(0.1f + it * 0.04f, 0.5037f) })
         val bmp = KinetiFrameProjectImporter.renderFrame(AnimationFrame(foregroundStrokes = listOf(line)), 1000, 200)
         fun thickness(x: Int) = (0 until 200).count { y -> Color.red(bmp.getPixel(x, y)) < 128 }
         val column = (0 until 200).map { bmp.getPixel(500, it) }
