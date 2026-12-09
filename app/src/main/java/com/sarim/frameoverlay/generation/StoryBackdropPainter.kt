@@ -124,6 +124,8 @@ object StoryBackdropPainter {
                 heightPx = guide.height,
                 seed = seed,
                 styleProfile = SflipStyle.load(context).id,
+                // Same key for the whole story: the laptop keeps its first painted frame as the characters' look.
+                subjectId = "look:$seed:${SflipStyle.load(context).id}",
                 referenceImages = listOf(ArtworkReferenceImage(LocalOnDeviceGenerationProvider.GUIDE_ROLE, "image/png", sketch)),
             )
             val result = router.generate(ArtworkGenerationProviderKind.LOCAL_ON_DEVICE, request).getOrElse {

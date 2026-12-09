@@ -133,6 +133,7 @@ class LaptopPainterTest {
         assertNull("over the hold limit: no frame painter, so Start does not fail late", StoryBackdropPainter.framePainter(context, "A boy runs.", tooLong))
         assertNull(StoryBackdropPainter.paint(context, "A boy runs.", tooLong).backdrop)
         assertTrue(lastJob.contains("guide_png") && lastJob.contains("\"strength\"") && lastJob.contains("\"width\":128") && org.json.JSONObject(lastJob).getString("prompt").contains("frame of Boy: A boy runs."))
+        assertTrue("every frame of a story shares one look key", org.json.JSONObject(lastJob).getString("identity").startsWith("look:"))
     }
 
     @Test

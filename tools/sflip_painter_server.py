@@ -30,8 +30,9 @@ class DryRunPainter:
     name = "dry-run gradient (no model)"
 
     pose_lock = "dry run"
+    identity_lock = "dry run (keeps the first frame as the look, does not use it)"
 
-    def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0):
+    def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0, reference=None):
         from PIL import Image
         if guide is not None:  # repaint the sketch: tint it so the link test shows the frame went through
             return Image.blend(guide.convert("RGB").resize((width, height)), Image.new("RGB", (width, height), (200, 150, 90)), 0.3)
@@ -41,7 +42,7 @@ class DryRunPainter:
 
 
 class DiffusersPainter:
-    def __init__(self, weights, controlnet=None):
+    def __init__(self, weights, controlnet=None, ip_adapter=None):
         import torch
         from diffusers import StableDiffusionPipeline
         cuda = torch.cuda.is_available()
@@ -53,6 +54,14 @@ class DiffusersPainter:
         # 4 GB laptop GPUs (RTX 3050 Ti) need slicing to fit 512x512 and larger.
         self.pipe.enable_attention_slicing()
         self.pipe.enable_vae_slicing()
+        # Optional IP-Adapter (a local folder with models/ip-adapter_sd15.bin): the story's first painted frame becomes
+        # the character look, and every later frame is steered toward it, so faces and clothes stay the same.
+        # Loaded before the other pipelines are built so they share it.
+        self.identity_lock = "off (start with --ip-adapter to keep each character's painted look)"
+        self.ip = bool(ip_adapter)
+        if ip_adapter:
+            self.pipe.load_ip_adapter(ip_adapter, subfolder="models", weight_name="ip-adapter_sd15.bin")
+            self.identity_lock = f"ip-adapter {Path(ip_adapter).name}"
         # Same weights, second pipeline that repaints a guide sketch (frame-by-frame animation).
         from diffusers import StableDiffusionImg2ImgPipeline
         self.redraw = StableDiffusionImg2ImgPipeline(**self.pipe.components)
@@ -67,17 +76,22 @@ class DiffusersPainter:
             self.pose_lock = f"controlnet {Path(controlnet).name}"
         self.name = f"stable-diffusion-1.5 on {torch.cuda.get_device_name(0) if cuda else 'CPU'}"
 
-    def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0):
+    def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0, reference=None):
         gen = self.torch.Generator(device=self.device).manual_seed(seed)
+        extra = {}
+        if self.ip:  # with the adapter loaded every call needs an image; no reference yet = weight 0
+            from PIL import Image
+            self.pipe.set_ip_adapter_scale(0.6 if reference is not None else 0.0)
+            extra["ip_adapter_image"] = reference if reference is not None else Image.new("RGB", (224, 224), (128, 128, 128))
         if guide is not None and self.pose is not None:
             sketch = guide.convert("RGB").resize((width, height))
             return self.pose(prompt, image=sketch, control_image=sketch, strength=strength,
-                             negative_prompt=negative or None, num_inference_steps=steps, generator=gen).images[0]
+                             negative_prompt=negative or None, num_inference_steps=steps, generator=gen, **extra).images[0]
         if guide is not None:
             return self.redraw(prompt, image=guide.convert("RGB").resize((width, height)), strength=strength,
-                               negative_prompt=negative or None, num_inference_steps=steps, generator=gen).images[0]
+                               negative_prompt=negative or None, num_inference_steps=steps, generator=gen, **extra).images[0]
         return self.pipe(prompt, negative_prompt=negative or None, num_inference_steps=steps,
-                         width=width, height=height, generator=gen).images[0]
+                         width=width, height=height, generator=gen, **extra).images[0]
 
 
 # The reader's instructions live in a text file next to this script so the owner can edit them.
@@ -120,6 +134,7 @@ def reader_status(dry_run, model, ollama_url):
 
 def make_handler(painter, code, reader, reader_health=lambda: "not checked"):
     lock = threading.Lock()
+    looks = {}  # story look key -> first painted frame (the character sheet); kept while the server runs
 
     class Handler(BaseHTTPRequestHandler):
         def _authorized(self):
@@ -141,7 +156,8 @@ def make_handler(painter, code, reader, reader_health=lambda: "not checked"):
                 return self._send(404, "text/plain", b"not found")
             if self._authorized():
                 self._send(200, "application/json", json.dumps({
-                    "painter": painter.name, "pose_lock": painter.pose_lock, "reader": reader_health(),
+                    "painter": painter.name, "pose_lock": painter.pose_lock,
+                    "identity_lock": painter.identity_lock, "reader": reader_health(),
                     "busy": lock.locked()}).encode())
 
         def do_POST(self):
@@ -179,8 +195,14 @@ def make_handler(painter, code, reader, reader_health=lambda: "not checked"):
                     guide.load()
                     if not 0.05 <= strength <= 0.95:
                         raise ValueError("strength out of range")
+                identity = str(job.get("identity", ""))[:100]
                 with lock:  # one GPU job at a time
-                    img = painter.paint(prompt, str(job.get("negative", ""))[:2000], int(job.get("seed", 0)), steps, width, height, guide, strength)
+                    img = painter.paint(prompt, str(job.get("negative", ""))[:2000], int(job.get("seed", 0)), steps, width, height,
+                                        guide, strength, looks.get(identity) if identity else None)
+                    if identity and guide is not None and identity not in looks:
+                        if len(looks) >= 32:
+                            looks.pop(next(iter(looks)))
+                        looks[identity] = img.copy()
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")
                 self._send(200, "image/png", buf.getvalue())
@@ -214,16 +236,17 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--ollama-model", default="gemma3:4b", help="local Ollama model that reads the story")
     ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    ap.add_argument("--ip-adapter", help="optional local IP-Adapter folder (h94/IP-Adapter) so characters keep one painted look")
     ap.add_argument("--controlnet", help="optional local ControlNet folder (e.g. control_v11p_sd15_scribble) for a firm pose lock")
     args = ap.parse_args()
     if not args.dry_run and not args.weights:
         ap.error("--weights is required (or use --dry-run)")
-    painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights, args.controlnet)
+    painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights, args.controlnet, args.ip_adapter)
     code = args.code or f"{secrets.randbelow(10**6):06d}"
     server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(
         painter, code, lambda script: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url),
         lambda: reader_status(args.dry_run, args.ollama_model, args.ollama_url)))
-    print(f"Sflip painter ready: {painter.name}; pose lock: {painter.pose_lock}", flush=True)
+    print(f"Sflip painter ready: {painter.name}; pose lock: {painter.pose_lock}; look lock: {painter.identity_lock}", flush=True)
     print(f"Story reader: {reader_status(args.dry_run, args.ollama_model, args.ollama_url)}", flush=True)
     print(f"In Sflip enter laptop address {lan_ip()}:{args.port} and pairing code {code}", flush=True)
     server.serve_forever()

@@ -65,3 +65,11 @@ and tells the painter what the place and each character look like.
 
 If Ollama is off, Sflip says so in the Start message and paints from the raw story words (not silent).
 UNVERIFIED on real hardware: only tested against a fake laptop and the dry-run server.
+
+## Keep characters looking the same (optional)
+
+Download the IP-Adapter folder `h94/IP-Adapter` (it has `models/ip-adapter_sd15.bin` and `models/image_encoder`) to the laptop once, then start:
+
+    python sflip_painter_server.py --weights v1-5-pruned-emaonly.safetensors --ip-adapter C:\\models\\IP-Adapter
+
+The first painted frame of a story becomes its character sheet; later frames follow it. "Save and test laptop" shows `look lock: ip-adapter ...` when it is on.

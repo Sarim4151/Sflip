@@ -511,7 +511,7 @@ class LocalOnDeviceGenerationProvider(private val context: Context? = null) : Ar
             LaptopPainter.load(ctx)?.let { laptop ->
                 try {
                     val name = LaptopPainter.health(laptop)
-                    val png = LaptopPainter.paint(laptop, prompt, negative, seed, request.widthPx, request.heightPx, guidePng = guide)
+                    val png = LaptopPainter.paint(laptop, prompt, negative, seed, request.widthPx, request.heightPx, guidePng = guide, identity = request.subjectId?.takeIf { it.startsWith("look:") })
                     return@withContext Result.success(result(request, png, "laptop: $name", "Painted on the owner's laptop over home Wi-Fi ($name).", started, warnings))
                 } catch (e: ArtworkGenerationException) {
                     warnings += "Laptop painter skipped: ${e.message}"
