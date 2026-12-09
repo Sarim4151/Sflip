@@ -550,4 +550,29 @@ class ArticulatedRigLibraryTest {
         assertEquals(project.fades.keys, stack.last().populatedFrames)
         assertTrue("no fade without the word", NativeScriptDrawingCompiler.compile(MultiSceneStoryPlanner.tryBuildPlan("A fox walks to a tree.\n\nA bird flies over the river.", 24, stage, 3f)!!).fades.isEmpty())
     }
+
+    @Test
+    fun twoPeopleOrTwoAnimalsOfOneBodyAreTwoCharacters() {
+        val names = plan("A boy and a girl walk to a tree.").subjects.map { it.name }
+        assertTrue(names.toString(), "Boy" in names && "Girl" in names)
+        val pets = plan("A cat chases a fox in the garden.").subjects.map { it.name }
+        assertTrue(pets.toString(), "Cat" in pets && "Fox" in pets)
+        val wizard = plan("A boy is scared. A wizard walks to a castle.").subjects.map { it.name }
+        assertTrue(wizard.toString(), "Boy" in wizard && "Wizard" in wizard)
+        assertEquals("the same word twice is one character", 1, plan("The boy walks. The boy jumps.").subjects.count { it.name == "Boy" })
+    }
+
+    @Test
+    fun manyMoreStoryWordsAreDrawn() {
+        for ((script, name) in listOf(
+            "An elephant walks to a tree." to "Elephant", "A ghost floats in the castle." to "Ghost", "A snake moves on the sand." to "Snake",
+            "A spider walks near a rock." to "Spider", "An octopus swims in the sea." to "Octopus", "A firefighter walks to a house." to "Firefighter",
+            "A turtle walks to the river." to "Turtle", "A girl walks to a lighthouse." to "Lighthouse", "A boy picks up a pumpkin." to "Pumpkin",
+            "A volcano stands near the sea." to "Volcano", "A submarine moves in the ocean." to "Submarine", "A girl plays the piano." to "Piano",
+        )) {
+            val p = DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f)
+            assertNotNull(script, p)
+            assertTrue("$script -> ${p!!.subjects.map { it.name }}", p.subjects.any { it.name.equals(name, ignoreCase = true) || it.name.contains(name, ignoreCase = true) })
+        }
+    }
 }
