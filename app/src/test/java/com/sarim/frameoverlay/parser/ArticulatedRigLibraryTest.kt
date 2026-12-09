@@ -655,4 +655,13 @@ class ArticulatedRigLibraryTest {
         val r = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
         assertTrue(r.failures.toString(), r.passed)
     }
+
+    @Test
+    fun nightHasMoonAndStarsAndSunsetHasALowSun() {
+        fun bg(script: String) = plan(script).subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts.map { it.id }
+        val night = bg("A fox walks to a tree at night.")
+        assertTrue("moon" in night && night.any { it.startsWith("star_") } && night.none { it.startsWith("cloud_") })
+        assertTrue("low_sun" in bg("A girl walks home at sunset near a house."))
+        assertTrue(bg("A fox walks to a tree.").none { it == "moon" || it == "low_sun" })
+    }
 }

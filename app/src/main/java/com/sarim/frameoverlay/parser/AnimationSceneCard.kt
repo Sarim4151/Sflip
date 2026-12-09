@@ -1905,9 +1905,20 @@ object AnimationSceneCardPlanAssembler {
                 add("floorboard_$k", listOf(AnimationDrawingPoint(0f, y), AnimationDrawingPoint(1f, y)), null, ColorRole.WOOD, closed = false)
             }
         } else {
+            // Time of day from the story: night = moon and stars (no clouds); sunset/dawn = a low sun sinking behind the far hills.
+            val night = Regex("""\b(night|midnight|moonlight|moonlit|starry)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            if (Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) && !night) {
+                add("low_sun", SubjectConstructorRegistry.ellipsePoints(0.24f, groundY - 0.10f, 0.07f, 0.07f, 20), ColorRole.HIGHLIGHT, ColorRole.HIGHLIGHT, smooth = true)
+            }
             ridge("far_hills", base = 0.10f, amp = 0.045f, freq = 1.3f, phase = 0.6f, fill = ColorRole.DISTANT_HILL)
             ridge("near_hedge", base = 0.035f, amp = 0.018f, freq = 3.2f, phase = 1.9f, fill = ColorRole.FOLIAGE)
-            listOf(Triple(0.20f, 0.13f, 1f), Triple(0.76f, 0.09f, 0.8f)).forEachIndexed { c, (cx, cy, k) ->
+            if (night) {
+                add("moon", SubjectConstructorRegistry.ellipsePoints(0.80f, 0.14f, 0.05f, 0.05f, 20), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
+                listOf(0.08f to 0.10f, 0.22f to 0.20f, 0.35f to 0.07f, 0.48f to 0.16f, 0.60f to 0.06f, 0.93f to 0.24f, 0.15f to 0.32f).forEachIndexed { i, (x, y) ->
+                    add("star_$i", SubjectConstructorRegistry.ellipsePoints(x, y, 0.004f, 0.004f, 8), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
+                }
+            }
+            if (!night) listOf(Triple(0.20f, 0.13f, 1f), Triple(0.76f, 0.09f, 0.8f)).forEachIndexed { c, (cx, cy, k) ->
                 listOf(Triple(-0.045f, 0.012f, 0.05f), Triple(0f, -0.006f, 0.06f), Triple(0.05f, 0.012f, 0.045f)).forEachIndexed { i, (dx, dy, r) ->
                     add("cloud_${c}_$i", SubjectConstructorRegistry.ellipsePoints(cx + dx * k, (cy + dy * k).coerceAtLeast(0.03f), r * k, r * k * 0.55f, 18), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
                 }

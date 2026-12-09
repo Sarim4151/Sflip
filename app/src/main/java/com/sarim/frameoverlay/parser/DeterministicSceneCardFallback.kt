@@ -387,7 +387,8 @@ object DeterministicSceneCardFallback {
         val groundY = if (hasRoad) 0.72f else 0.78f
         val skyColor = when {
             isIndoor -> ColorRole.HIGHLIGHT
-            Regex("""\bnight\b|\bdark\s+sky\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.SHADOW
+            Regex("""\b(?:night|midnight|moonlight|moonlit|starry)\b|\bdark\s+sky\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.SHADOW
+            Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.ACCENT
             else -> ColorRole.SKY_BG
         }
         val groundColor = when {
