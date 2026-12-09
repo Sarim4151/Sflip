@@ -380,7 +380,9 @@ object DeterministicSceneCardFallback {
         val isIndoor = Regex("""\b(room|indoor|indoors|hallway|inside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasRoad = Regex("""\b(road|street|highway)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasGreenField = Regex("""\b(green\s+field|field|meadow|grass|lawn|park|forest|woods|jungle|garden|orchard|grove|farm)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        val hasFloor = isIndoor || hasRoad || hasGreenField ||
+        val sandy = Regex("""\b(beach|desert|sand|sandy|dunes?|shore|seaside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val snowy = !sandy && Regex("""\b(snowy|snowfield|arctic|antarctic|tundra|winter|icy)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val hasFloor = isIndoor || hasRoad || hasGreenField || sandy || snowy ||
             Regex("""\b(floor|ground|surface|pavement|platform|sand|snow)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
             ordered.any { it.template.isSupportProp || it.template.shape in setOf(AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.ANIMAL, AnimationSceneCardShape.VEHICLE) }
 
@@ -393,6 +395,8 @@ object DeterministicSceneCardFallback {
         }
         val groundColor = when {
             !hasFloor -> null
+            sandy -> ColorRole.HIGHLIGHT
+            snowy -> ColorRole.CLOUD
             hasGreenField -> ColorRole.GROUND_PROP
             hasRoad -> ColorRole.STONE
             else -> {

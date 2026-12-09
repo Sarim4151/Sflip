@@ -1911,7 +1911,12 @@ object AnimationSceneCardPlanAssembler {
                 add("low_sun", SubjectConstructorRegistry.ellipsePoints(0.24f, groundY - 0.10f, 0.07f, 0.07f, 20), ColorRole.HIGHLIGHT, ColorRole.HIGHLIGHT, smooth = true)
             }
             ridge("far_hills", base = 0.10f, amp = 0.045f, freq = 1.3f, phase = 0.6f, fill = ColorRole.DISTANT_HILL)
-            ridge("near_hedge", base = 0.035f, amp = 0.018f, freq = 3.2f, phase = 1.9f, fill = ColorRole.FOLIAGE)
+            // Beach, desert and snow have no green hedge or grass; a beach gets a strip of sea on the horizon.
+            val bare = Regex("""\b(beach|desert|sand|sandy|dunes?|shore|seaside|snowy|snowfield|arctic|antarctic|tundra|winter|icy)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            if (Regex("""\b(beach|shore|seaside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                add("sea_band", SubjectConstructorRegistry.rectanglePoints(0f, groundY - 0.05f, 1f, groundY), ColorRole.WATER, ColorRole.WATER)
+            }
+            if (!bare) ridge("near_hedge", base = 0.035f, amp = 0.018f, freq = 3.2f, phase = 1.9f, fill = ColorRole.FOLIAGE)
             if (night) {
                 add("moon", SubjectConstructorRegistry.ellipsePoints(0.80f, 0.14f, 0.05f, 0.05f, 20), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
                 listOf(0.08f to 0.10f, 0.22f to 0.20f, 0.35f to 0.07f, 0.48f to 0.16f, 0.60f to 0.06f, 0.93f to 0.24f, 0.15f to 0.32f).forEachIndexed { i, (x, y) ->
@@ -1923,7 +1928,7 @@ object AnimationSceneCardPlanAssembler {
                     add("cloud_${c}_$i", SubjectConstructorRegistry.ellipsePoints(cx + dx * k, (cy + dy * k).coerceAtLeast(0.03f), r * k, r * k * 0.55f, 18), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
                 }
             }
-            (0 until 9).forEach { i ->
+            if (!bare) (0 until 9).forEach { i ->
                 val x = 0.06f + i * 0.11f + (if (i % 2 == 0) 0.02f else -0.015f)
                 val y = groundY + (1f - groundY) * (0.45f + 0.35f * ((i * 37) % 10) / 10f)
                 add("grass_tuft_$i", listOf(

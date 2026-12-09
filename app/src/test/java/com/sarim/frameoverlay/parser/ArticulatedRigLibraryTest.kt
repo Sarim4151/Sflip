@@ -664,4 +664,13 @@ class ArticulatedRigLibraryTest {
         assertTrue("low_sun" in bg("A girl walks home at sunset near a house."))
         assertTrue(bg("A fox walks to a tree.").none { it == "moon" || it == "low_sun" })
     }
+
+    @Test
+    fun beachesDesertsAndSnowHaveTheirOwnGround() {
+        fun bg(script: String) = plan(script).subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts
+        val beach = bg("A girl walks on the beach.")
+        assertTrue("sea_band" in beach.map { it.id } && beach.none { it.id.startsWith("grass_tuft") })
+        assertEquals(ColorRole.HIGHLIGHT, beach.first { it.id == "ground" }.fillRole)
+        assertEquals(ColorRole.CLOUD, bg("A fox walks across the snowy tundra.").first { it.id == "ground" }.fillRole)
+    }
 }
