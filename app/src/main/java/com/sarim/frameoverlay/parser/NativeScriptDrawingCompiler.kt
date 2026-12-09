@@ -177,7 +177,8 @@ object NativeScriptDrawingCompiler {
                             applyCameraFraming(rawStage, cameraKind, shotProgress, parallaxWeight, activeShot?.cameraKeyframes.orEmpty())
                         }
                         val effectiveSmooth = if (morphTarget != null && part.closed && part.depthOrder == 0) false else part.smooth
-                        val smoothed = smoothPath(stagePoints, part.closed, effectiveSmooth)
+                        val smoothedClean = smoothPath(stagePoints, part.closed, effectiveSmooth)
+                        val smoothed = if (subject.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT) handDrawn(smoothedClean, contourId) else smoothedClean
                         if (smoothed.size >= 2) {
                             require(strokes.size < MAX_STROKES_PER_FRAME) {
                                 "Frame " + frameIndex + " exceeds the $MAX_STROKES_PER_FRAME stroke limit. Simplify the drawing blueprint."
@@ -410,6 +411,30 @@ object NativeScriptDrawingCompiler {
      * Catmull-Rom sampling keeps organic contours smooth while preserving sharp corners on
      * straight-edged primitives and polygons ([smoothOverride] == false or legacy <=4-vertex closed parts).
      */
+    /**
+     * Hand-drawn feel: long outlines get a slow, small waver so no edge is a perfect curve or ruler line.
+     * The waver depends only on the part's name (not the frame), so a held cel stays identical.
+     */
+    private fun handDrawn(points: List<PointF>, key: String): List<PointF> {
+        if (points.size < 10) return points
+        val minX = points.minOf { it.x }; val maxX = points.maxOf { it.x }
+        val minY = points.minOf { it.y }; val maxY = points.maxOf { it.y }
+        val amp = minOf(0.0014f, 0.018f * maxOf(maxX - minX, maxY - minY))
+        val h = key.hashCode()
+        val p1 = (h and 0xff) / 40f
+        val p2 = ((h shr 8) and 0xff) / 40f
+        val closed = samePoint(points.first(), points.last())
+        val n = if (closed) points.size - 1 else points.size
+        val out = points.mapIndexed { i, pt ->
+            val k = if (closed) i % n else i
+            val w1 = sin(k * 0.22f + p1) + 0.4f * sin(k * 0.6f + p2)
+            val w2 = cos(k * 0.19f + p2) + 0.4f * cos(k * 0.5f + p1)
+            PointF((pt.x + amp * w1).coerceIn(0f, 1f), (pt.y + amp * w2).coerceIn(0f, 1f))
+        }.toMutableList()
+        if (closed) out[out.lastIndex] = out.first()
+        return out
+    }
+
     private fun smoothPath(input: List<PointF>, closed: Boolean, smoothOverride: Boolean? = null): List<PointF> {
         if (input.size < 3) return if (closed && input.isNotEmpty()) input + input.first() else input
         val points = if (closed && samePoint(input.first(), input.last())) input.dropLast(1) else input
