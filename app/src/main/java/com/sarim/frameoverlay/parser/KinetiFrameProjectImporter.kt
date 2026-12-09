@@ -256,7 +256,7 @@ object KinetiFrameProjectImporter {
                         heldExposureFrames += totalFrameCount - 1
                     }
 
-                    val artLayers = layers.drop(1)
+                    val artLayers = layers.drop(1).filter { it.id != FADE_LAYER_ID }
                     val totalSteps = (artLayers.sumOf { it.populatedFrames.size }).coerceAtLeast(1)
                     var completedSteps = 0
                     artLayers.forEach { layer ->
@@ -325,7 +325,7 @@ object KinetiFrameProjectImporter {
                         paper.eraseColor(android.graphics.Color.WHITE)
                         frameCache.putFrame("main", frameIndex, paper)
 
-                        layers.drop(1).forEach { layer ->
+                        layers.drop(1).filter { it.id != FADE_LAYER_ID }.forEach { layer ->
                             val layerIndex = layer.id.removePrefix("sflip-layer-").toIntOrNull()
                                 ?: error("Invalid imported Sflip layer identity: ${layer.id}")
                             val content = AnimationLayerRouting.contentForLayer(frame, layerIndex)
@@ -393,6 +393,13 @@ object KinetiFrameProjectImporter {
                     "heldExposureFrames" to heldExposureFrames,
                 ),
             )
+            if (paintFrame == null && project.fades.isNotEmpty() && hasExplicitLayers) {
+                project.fades.forEach { (frameIndex, alpha) ->
+                    val black = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    black.eraseColor(android.graphics.Color.argb((alpha.coerceIn(0f, 1f) * 255).toInt(), 0, 0, 0))
+                    frameCache.putFrame(FADE_LAYER_ID, frameIndex, black)
+                }
+            }
             SflipDiagnostics.log(
                 "importer",
                 "cels_rasterized",
@@ -607,6 +614,8 @@ object KinetiFrameProjectImporter {
      * Produces a KinetiFrame stack that preserves explicit Sflip layer indices. The legacy
      * import format intentionally remains a single editable Main Layer for compatibility.
      */
+    private const val FADE_LAYER_ID = "sflip-fade"
+
     internal fun buildImportLayerStack(project: AnimationProject): List<Layer> {
         AnimationProjectQualityGate.requireValid(project)
         if (!AnimationLayerRouting.hasExplicitLayerRouting(project.frames)) {
@@ -652,7 +661,10 @@ object KinetiFrameProjectImporter {
                 )
             }
         }
-        return listOf(paper) + artworkLayers
+        val fade = project.fades.keys.takeIf { it.isNotEmpty() }?.let {
+            Layer(name = "Fade to black", id = FADE_LAYER_ID, type = LayerType.RASTER, zIndex = requiredCount + 1, populatedFrames = it.toSet())
+        }
+        return listOf(paper) + artworkLayers + listOfNotNull(fade)
     }
 
     /** Renders only the artwork assigned to one explicit Sflip layer onto transparency. */

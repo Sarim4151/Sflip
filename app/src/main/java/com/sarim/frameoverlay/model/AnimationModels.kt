@@ -64,4 +64,6 @@ data class AnimationProject(
     val frames: List<AnimationFrame>,
     /** Stable names for explicitly routed native raster layers. */
     val layerNames: Map<Int, String> = emptyMap(),
+    /** Frame -> how black the screen is (0..1) for scene fades; drawn as an editable top layer. */
+    val fades: Map<Int, Float> = emptyMap(),
 )

@@ -49,6 +49,8 @@ data class AnimationScenePlan(
     /** Every subject visible in this scene, including static props and environment. */
     val subjectIds: List<String> = emptyList(),
     val spatialRelations: List<AnimationSpatialRelationPlan> = emptyList(),
+    /** "fade" = this scene fades to black and the next fades in; anything else is a cut. */
+    val transitionOut: String = "cut",
 )
 
 data class AnimationShotPlan(

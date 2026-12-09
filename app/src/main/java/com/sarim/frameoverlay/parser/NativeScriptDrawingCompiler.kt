@@ -276,6 +276,7 @@ object NativeScriptDrawingCompiler {
             fps = plan.fps,
             frames = frames,
             layerNames = layerNames,
+            fades = fadeFrames(orderedScenes),
         )
         AnimationProjectQualityGate.requireValid(project)
         SflipDiagnostics.log("compiler", "succeeded", mapOf("frames" to project.frames.size, "layers" to project.layerNames.size, "strokes" to project.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to project.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "points" to totalDrawingPoints))
@@ -411,6 +412,22 @@ object NativeScriptDrawingCompiler {
      * Catmull-Rom sampling keeps organic contours smooth while preserving sharp corners on
      * straight-edged primitives and polygons ([smoothOverride] == false or legacy <=4-vertex closed parts).
      */
+    private const val FADE_FRAMES = 8
+
+    /** Scenes marked "fade": the last frames go to black, the next scene's first frames come back. */
+    internal fun fadeFrames(scenes: List<com.sarim.frameoverlay.model.AnimationScenePlan>): Map<Int, Float> {
+        val out = HashMap<Int, Float>()
+        scenes.forEachIndexed { i, s ->
+            if (s.transitionOut != "fade" || i + 1 >= scenes.size) return@forEachIndexed
+            val n = minOf(FADE_FRAMES, (s.endFrameExclusive - s.startFrame) / 2, (scenes[i + 1].endFrameExclusive - scenes[i + 1].startFrame) / 2)
+            for (k in 0 until n) {
+                out[s.endFrameExclusive - n + k] = (k + 1f) / n
+                out[scenes[i + 1].startFrame + k] = 1f - (k + 1f) / (n + 1f)
+            }
+        }
+        return out
+    }
+
     /**
      * Hand-drawn feel: long outlines get a slow, small waver so no edge is a perfect curve or ruler line.
      * The waver depends only on the part's name (not the frame), so a held cel stays identical.

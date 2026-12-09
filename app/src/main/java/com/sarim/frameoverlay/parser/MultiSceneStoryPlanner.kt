@@ -20,14 +20,21 @@ object MultiSceneStoryPlanner {
     )
     private val leadingPronoun = Regex("""^\s*(he|she|it|they)\b""", RegexOption.IGNORE_CASE)
 
-    fun splitScenes(script: String): List<String> {
-        val withBreaks = marker.replace(script.trim()) { "\n\n" }
+    private const val FADE_MARK = "\u0001FADE\u0001"
+
+    fun splitScenes(script: String): List<String> = splitWithFades(script).map { it.first }
+
+    /** Each scene with whether it starts after a "Fade to" marker. */
+    fun splitWithFades(script: String): List<Pair<String, Boolean>> {
+        val withBreaks = marker.replace(script.trim()) { m -> if (m.value.trim().startsWith("fade", ignoreCase = true)) "\n\n$FADE_MARK" else "\n\n" }
         return withBreaks.split(Regex("""\n\s*\n""")).map { it.trim() }.filter { it.isNotEmpty() }
+            .map { it.removePrefix(FADE_MARK).trim() to it.startsWith(FADE_MARK) }
     }
 
     fun tryBuildPlan(script: String, fps: Int, stage: AnimationStage, defaultDurationSec: Float): AnimationProductionPlan? {
         if (script.length > 8000) return null
-        val parts = splitScenes(script)
+        val split = splitWithFades(script)
+        val parts = split.map { it.first }
         if (parts.size < 2 || parts.size > 24) return null
         val plans = mutableListOf<AnimationProductionPlan>()
         var previousLead: String? = null
@@ -39,12 +46,14 @@ object MultiSceneStoryPlanner {
             previousLead = plan.subjects.firstOrNull { s -> s.drawingBlueprint?.joints?.any { it.id == "eyes" } == true }
                 ?.name?.lowercase() ?: previousLead
         }
-        return join(plans).takeIf { joined ->
+        // A scene that starts after "Fade to" makes the scene before it fade out.
+        val fadeAfter = split.drop(1).map { it.second } + false
+        return join(plans, fadeAfter).takeIf { joined ->
             AnimationProductionPlanValidator.validate(joined).none { it.severity == AnimationPlanIssueSeverity.ERROR }
         }
     }
 
-    fun join(plans: List<AnimationProductionPlan>): AnimationProductionPlan {
+    fun join(plans: List<AnimationProductionPlan>, fadeAfter: List<Boolean> = emptyList()): AnimationProductionPlan {
         val firstLook = HashMap<String, Map<String, com.sarim.frameoverlay.model.ColorRole?>>()
         var offset = 0
         val scenes = mutableListOf<com.sarim.frameoverlay.model.AnimationScenePlan>()
@@ -59,6 +68,7 @@ object MultiSceneStoryPlanner {
                     id = sid(sc.id), title = "Scene ${k + 1}: ${sc.title}",
                     startFrame = sc.startFrame + offset, endFrameExclusive = sc.endFrameExclusive + offset,
                     subjectIds = sc.subjectIds.map(::sid),
+                    transitionOut = if (fadeAfter.getOrNull(k) == true) "fade" else sc.transitionOut,
                     spatialRelations = sc.spatialRelations.map { it.copy(subjectId = sid(it.subjectId), targetId = sid(it.targetId)) },
                 )
             }

@@ -535,4 +535,19 @@ class ArticulatedRigLibraryTest {
         assertEquals("script-brain-int8.litertlm", LocalScriptBrain.slotName("Qwen-INT8.litertlm"))
         assertEquals("script-brain.litertlm", LocalScriptBrain.slotName("Qwen-mixed48.litertlm"))
     }
+
+    @Test
+    fun fadeToBlackBetweenScenesIsAnEditableTopLayer() {
+        val p = MultiSceneStoryPlanner.tryBuildPlan("A fox walks to a tree.\n\nFade to\n\nA bird flies over the river.", 24, stage, 3f)!!
+        assertEquals(listOf("fade", "cut"), p.scenes.map { it.transitionOut })
+        val project = NativeScriptDrawingCompiler.compile(p)
+        val end = p.scenes[0].endFrameExclusive
+        assertEquals(1f, project.fades.getValue(end - 1), 0.001f)
+        assertTrue("next scene fades back in", project.fades.getValue(end) < 1f && project.fades.getValue(end) > 0f)
+        assertTrue("middle of the scene stays clear", project.fades[end / 2] == null)
+        val stack = KinetiFrameProjectImporter.buildImportLayerStack(project)
+        assertEquals("sflip-fade", stack.last().id)
+        assertEquals(project.fades.keys, stack.last().populatedFrames)
+        assertTrue("no fade without the word", NativeScriptDrawingCompiler.compile(MultiSceneStoryPlanner.tryBuildPlan("A fox walks to a tree.\n\nA bird flies over the river.", 24, stage, 3f)!!).fades.isEmpty())
+    }
 }
