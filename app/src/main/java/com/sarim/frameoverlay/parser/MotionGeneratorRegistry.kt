@@ -279,6 +279,8 @@ object MotionGeneratorRegistry {
     /** Cape degrees per stage-width moved in one frame (walk ≈ 0.005/frame → ≈ 7°), capped. */
     const val CAPE_TRAIL = 1500f
     const val CAPE_MAX = 16f
+    const val TAIL_STIFFNESS = 0.22f
+    const val TAIL_DAMPING = 0.78f
     /** Atoms turn once every 2 s at 24 fps. */
     const val SPIN_DEGREES_PER_FRAME = 7.5f
     fun isBlinkFrame(frame: Int, anchorX: Float): Boolean =
@@ -298,6 +300,8 @@ object MotionGeneratorRegistry {
         samples.forEach { sample -> byFrame[sample.frameIndex] = sample }
         var lastX: Float? = null
         var capeAngle = 0f
+        var tailAngle = 0f
+        var tailVel = 0f
         return byFrame.values.sortedBy { it.frameIndex }.map { sample ->
             val transforms = LinkedHashMap<String, AnimationTransform2D>()
             // Follow-through: the cape eases toward trailing behind the travel direction, and settles back when the body stops.
@@ -326,6 +330,16 @@ object MotionGeneratorRegistry {
                         )
                     }
                 }
+            }
+            // Follow-through: when the stride stops driving the tail, it overshoots and settles like a spring.
+            val drivenTail = sample.secondaryJointRotations["tail"]
+            if (drivenTail != null) {
+                tailVel = drivenTail - tailAngle
+                tailAngle = drivenTail
+            } else if ("tail" in validJointIds && (abs(tailAngle) > 0.05f || abs(tailVel) > 0.05f)) {
+                tailVel = tailVel * TAIL_DAMPING - tailAngle * TAIL_STIFFNESS
+                tailAngle += tailVel
+                transforms["tail"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = tailAngle)
             }
             if ("cape" in validJointIds && abs(capeAngle) > 0.05f) {
                 transforms["cape"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = capeAngle)

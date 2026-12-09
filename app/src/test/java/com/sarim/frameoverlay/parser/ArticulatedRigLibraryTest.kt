@@ -622,4 +622,30 @@ class ArticulatedRigLibraryTest {
         assertTrue(after.failures.toString(), after.failures.none { it.startsWith("continuity_colours_steady") || it.startsWith("background_steady") })
         assertTrue(GeneratedAnimationVerifier.repair(p, good).second.isEmpty())
     }
+
+    @Test
+    fun aTailSwingsOnAndSettlesAfterTheBodyStops() {
+        val bp = plan("A dog walks to a tree.").subjects.first { s -> s.drawingBlueprint!!.joints.any { it.id == "tail" } }.drawingBlueprint!!
+        val samples = (0 until 40).map { i ->
+            SampledStagePose(i, 0.5f, 0.6f, secondaryJointRotations = if (i < 10) mapOf("tail" to 12f) else emptyMap())
+        }
+        val tail = MotionGeneratorRegistry.toKeyPosePlans(samples, bp).map { it.jointTransforms["tail"]?.rotationDegrees ?: 0f }
+        val after = tail.drop(10)
+        assertTrue("swings past rest", after.any { it < -0.5f })
+        assertTrue("settles", abs(after.last()) < 0.5f)
+        assertTrue("does not snap", abs(after.first()) > 5f)
+    }
+
+    @Test
+    fun elephantsSnakesAndOctopusesHaveTheirOwnBodies() {
+        fun parts(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.map { it.id }
+        assertTrue(parts("An elephant walks to a tree.", "Elephant").containsAll(listOf("trunk", "ear_big", "tusk")))
+        assertTrue(parts("A snake slides to a tree.", "Snake").containsAll(listOf("tongue", "tail", "body")))
+        assertTrue(parts("An octopus swims in the sea.", "Octopus").containsAll(listOf("tentacle_0", "tentacle_3", "head")))
+        for (script in listOf("An elephant walks to a tree.", "A snake slides to a tree.", "An octopus swims in the sea.")) {
+            val p = plan(script)
+            val report = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
+            assertTrue("$script: ${report.failures}", report.passed)
+        }
+    }
 }

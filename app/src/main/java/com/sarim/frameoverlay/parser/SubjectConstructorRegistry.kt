@@ -952,6 +952,18 @@ object SubjectConstructorRegistry {
 
     private fun capsule(left: Float, top: Float, right: Float, bottom: Float) = roundedRectanglePoints(left, top, right, bottom, 0.45f, 4)
 
+    /** Closed outline of a thick line through [spine] (snake bodies, tentacles); round-ish ends from the taper. */
+    private fun tube(spine: List<AnimationDrawingPoint>, r: Float): List<AnimationDrawingPoint> {
+        val side = spine.indices.map { i ->
+            val a = spine[maxOf(0, i - 1)]; val b = spine[minOf(spine.size - 1, i + 1)]
+            val dx = b.x - a.x; val dy = b.y - a.y; val len = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
+            val w = r * (0.35f + 0.65f * sin(PI.toFloat() * (i + 0.5f) / spine.size))
+            Pair(AnimationDrawingPoint(spine[i].x - dy / len * w, spine[i].y + dx / len * w), AnimationDrawingPoint(spine[i].x + dy / len * w, spine[i].y - dx / len * w))
+        }
+        val ring = side.map { it.first } + side.reversed().map { it.second }
+        return ring + ring.first()
+    }
+
     /** Story-driven clothing for the human rig; each item is its own editable contour. */
     private class HumanOutfit(val dress: Boolean, val cape: Boolean, val beard: Boolean, val hat: Boolean) {
         fun skirt(role: ColorRole) = if (!dress) emptyList() else listOf(
@@ -1020,6 +1032,60 @@ object SubjectConstructorRegistry {
         val desc = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
         val col = subject.color
         return when {
+            Regex("""\belephants?\b""").containsMatchIn(desc) -> {
+                // Elephant: heavy body, pillar legs, big ear and a curling trunk on the head joint.
+                val joints = listOf(
+                    AnimationDrawingJointPlan("root", null, 0.48f, 0.54f),
+                    AnimationDrawingJointPlan("head", "root", 0.72f, 0.40f),
+                    AnimationDrawingJointPlan("tail", "root", 0.16f, 0.46f),
+                    AnimationDrawingJointPlan("back_leg", "root", 0.30f, 0.66f),
+                    AnimationDrawingJointPlan("front_leg", "root", 0.62f, 0.66f),
+                )
+                val grey = if (col == ColorRole.WOOD) ColorRole.STONE else col
+                val parts = listOf(
+                    AnimationDrawingPartPlan("tail", "tail", listOf(AnimationDrawingPoint(0.16f, 0.46f), AnimationDrawingPoint(0.11f, 0.58f), AnimationDrawingPoint(0.10f, 0.68f)), false, ColorRole.OUTLINE, null, null, 0, true),
+                    AnimationDrawingPartPlan("back_leg", "back_leg", capsule(0.22f, 0.60f, 0.36f, 0.96f), true, ColorRole.OUTLINE, grey, AnimationDrawingPoint(0.29f, 0.80f), 1, false),
+                    AnimationDrawingPartPlan("front_leg", "front_leg", capsule(0.55f, 0.60f, 0.69f, 0.96f), true, ColorRole.OUTLINE, grey, AnimationDrawingPoint(0.62f, 0.80f), 2, false),
+                    AnimationDrawingPartPlan("body", "root", ellipsePoints(0.44f, 0.50f, 0.30f, 0.20f, 20), true, ColorRole.OUTLINE, grey, AnimationDrawingPoint(0.44f, 0.50f), 3, true),
+                    AnimationDrawingPartPlan("head", "head", ellipsePoints(0.76f, 0.36f, 0.13f, 0.14f, 16), true, ColorRole.OUTLINE, grey, AnimationDrawingPoint(0.76f, 0.36f), 4, true),
+                    AnimationDrawingPartPlan("trunk", "head", listOf(
+                        AnimationDrawingPoint(0.82f, 0.40f), AnimationDrawingPoint(0.90f, 0.42f), AnimationDrawingPoint(0.93f, 0.60f), AnimationDrawingPoint(0.97f, 0.74f),
+                        AnimationDrawingPoint(0.93f, 0.78f), AnimationDrawingPoint(0.88f, 0.64f), AnimationDrawingPoint(0.84f, 0.50f), AnimationDrawingPoint(0.82f, 0.40f),
+                    ), true, ColorRole.OUTLINE, grey, AnimationDrawingPoint(0.89f, 0.55f), 5, true),
+                    AnimationDrawingPartPlan("ear_big", "head", ellipsePoints(0.68f, 0.38f, 0.09f, 0.13f, 14), true, ColorRole.OUTLINE, grey, AnimationDrawingPoint(0.68f, 0.38f), 6, true),
+                    AnimationDrawingPartPlan("tusk", "head", listOf(AnimationDrawingPoint(0.84f, 0.46f), AnimationDrawingPoint(0.88f, 0.52f), AnimationDrawingPoint(0.84f, 0.50f), AnimationDrawingPoint(0.84f, 0.46f)), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(0.853f, 0.49f), 7, false),
+                    AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.79f, 0.32f), AnimationDrawingPoint(0.79f, 0.34f)), false, ColorRole.OUTLINE, null, null, 8, false),
+                )
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "elephant", 0.96f, listOf("front_leg", "back_leg", "tail"))
+            }
+            Regex("""\b(snakes?|serpent|cobra|python|worms?|eel)\b""").containsMatchIn(desc) -> {
+                // Snake: an S-curved tube; the back half rides the tail joint so it wiggles and settles.
+                val joints = listOf(AnimationDrawingJointPlan("root", null, 0.55f, 0.80f), AnimationDrawingJointPlan("tail", "root", 0.45f, 0.80f))
+                val front = tube((0..8).map { i -> val x = 0.45f + i * 0.05f; AnimationDrawingPoint(x, 0.80f - 0.07f * sin((x - 0.45f) * 9f)) }, 0.09f)
+                val back = tube((0..8).map { i -> val x = 0.05f + i * 0.05f; AnimationDrawingPoint(x, 0.80f + 0.07f * sin((0.45f - x) * 9f)) }, 0.08f)
+                val parts = listOf(
+                    AnimationDrawingPartPlan("tail", "tail", back, true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.25f, 0.80f + 0.07f * sin(1.8f)), 0, true),
+                    AnimationDrawingPartPlan("body", "root", front, true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.65f, 0.80f - 0.07f * sin(1.8f)), 1, true),
+                    AnimationDrawingPartPlan("head", "root", ellipsePoints(0.88f, 0.70f, 0.08f, 0.06f, 14), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.88f, 0.70f), 2, true),
+                    AnimationDrawingPartPlan("tongue", "root", listOf(AnimationDrawingPoint(0.96f, 0.71f), AnimationDrawingPoint(0.99f, 0.72f), AnimationDrawingPoint(1.0f, 0.70f)), false, ColorRole.RED, null, null, 3, false),
+                    AnimationDrawingPartPlan("eye", "root", listOf(AnimationDrawingPoint(0.90f, 0.67f), AnimationDrawingPoint(0.90f, 0.69f)), false, ColorRole.OUTLINE, null, null, 4, false),
+                )
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "snake", 0.88f, listOf("tail"))
+            }
+            Regex("""\b(octopus|squid)\b""").containsMatchIn(desc) -> {
+                // Octopus: round head, four wavy tentacles on the tail joint (they trail and settle).
+                val joints = listOf(AnimationDrawingJointPlan("root", null, 0.50f, 0.50f), AnimationDrawingJointPlan("tail", "root", 0.50f, 0.58f))
+                val arms = (0 until 4).map { k ->
+                    val x0 = 0.32f + k * 0.12f
+                    AnimationDrawingPartPlan("tentacle_$k", "tail", tube((0..6).map { i -> AnimationDrawingPoint(x0 + (x0 - 0.5f) * i * 0.12f + 0.03f * sin(i * 1.4f + k), 0.56f + i * 0.065f) }, 0.035f),
+                        true, ColorRole.OUTLINE, col, AnimationDrawingPoint(x0 + (x0 - 0.5f) * 0.36f + 0.03f * sin(4.2f + k), 0.755f), k, true)
+                }
+                val parts = arms + listOf(
+                    AnimationDrawingPartPlan("head", "root", ellipsePoints(0.50f, 0.36f, 0.22f, 0.24f, 20), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.50f, 0.36f), 4, true),
+                    AnimationDrawingPartPlan("eye", "root", listOf(AnimationDrawingPoint(0.56f, 0.40f), AnimationDrawingPoint(0.56f, 0.42f)), false, ColorRole.OUTLINE, null, null, 5, false),
+                )
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "octopus", 0.95f, listOf("tail"))
+            }
             Regex("""\b(butterfly|moth|monarch|dragonfly)\b""").containsMatchIn(desc) -> {
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.52f),
