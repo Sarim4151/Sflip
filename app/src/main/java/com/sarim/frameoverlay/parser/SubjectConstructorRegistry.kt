@@ -684,6 +684,8 @@ object SubjectConstructorRegistry {
             AnimationDrawingJointPlan("jaw", "head", 0.465f, 0.25f),
             // Eyes hinge on their own centre line so a blink squeezes them shut vertically.
             AnimationDrawingJointPlan("eyes", "head", 0.50f, 0.197f),
+            // Pupils ride their own joint inside the eyes so they can look toward another character.
+            AnimationDrawingJointPlan("gaze", "eyes", 0.50f, 0.197f),
             // Two-joint limbs: shoulder -> elbow, hip -> knee. Upper bones keep legacy IDs.
             AnimationDrawingJointPlan("left_arm", "torso", 0.36f, 0.36f),
             AnimationDrawingJointPlan("left_forearm", "left_arm", 0.31f, 0.465f),
@@ -742,7 +744,7 @@ object SubjectConstructorRegistry {
         ) + listOf(0.445f to "left", 0.555f to "right").flatMap { (ex, side) ->
             listOf(
                 AnimationDrawingPartPlan("${side}_eye", "eyes", ellipsePoints(ex, 0.195f, 0.03f * eyeScale, 0.032f * eyeScale, 14), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(ex, 0.195f), 12, true),
-                AnimationDrawingPartPlan("${side}_pupil", "eyes", ellipsePoints(ex + 0.004f, 0.199f, 0.017f, 0.02f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex + 0.004f, 0.199f), 12, true),
+                AnimationDrawingPartPlan("${side}_pupil", "gaze", ellipsePoints(ex + 0.004f, 0.199f, 0.017f, 0.02f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex + 0.004f, 0.199f), 12, true),
                 AnimationDrawingPartPlan("${side}_brow", "head", browPoints(ex, side == "left", feeling), false, ColorRole.HAIR, null, null, 12, true),
                 AnimationDrawingPartPlan("${side}_cheek", "head", ellipsePoints(ex + (if (side == "left") -0.03f else 0.03f), 0.235f, 0.02f, 0.011f, 10), true, ColorRole.ACCENT, ColorRole.ACCENT, AnimationDrawingPoint(ex + (if (side == "left") -0.03f else 0.03f), 0.235f), 12, true),
             )
@@ -997,7 +999,7 @@ object SubjectConstructorRegistry {
         companion object {
             private fun has(text: String, words: String) = Regex("""\b($words)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
             fun from(subject: AnimationSceneCardSubject): HumanOutfit {
-                val t = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}"
+                val t = lookText(subject)
                 val wizard = has(t, "wizard|sorcerer|witch|mage")
                 return HumanOutfit(
                     dress = has(t, "dress|skirt|gown|princess|queen"),
@@ -1009,11 +1011,25 @@ object SubjectConstructorRegistry {
         }
     }
 
+    /**
+     * The words that describe this one person: their name plus the phrase around it in the description
+     * ("an old wizard", "girl in a red cape"), so "a boy talks to a girl" does not give the boy the girl's hair.
+     * Falls back to the whole description when the name is not in it (e.g. a model-written description).
+     */
+    internal fun lookText(subject: AnimationSceneCardSubject): String {
+        val desc = "${subject.description} ${subject.styleHint.orEmpty()}"
+        val m = Regex("""((?:\b[a-z-]+\s+){0,3})\b${Regex.escape(subject.name)}\b((?:\s+(?:with|in|wearing)\s+(?:a\s+|an\s+|the\s+|his\s+|her\s+)?[a-z-]+(?:\s+[a-z-]+)?)?)""", RegexOption.IGNORE_CASE).find(desc)
+            ?: return "${subject.name} $desc"
+        // Leading words stop at a verb-ish boundary: keep only what follows the last article.
+        val lead = m.groupValues[1].split(Regex("""\b(?:a|an|the|and|to|with)\s+""", RegexOption.IGNORE_CASE)).last()
+        return "$lead${subject.name}${m.groupValues[2]}"
+    }
+
     private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|mum|grandma|sister|daughter|aunt|fairy|mermaid|nurse|heroine|cowgirl|she|her)\b""", RegexOption.IGNORE_CASE)
 
     /** Hair mass behind the head: shoulder-length for feminine descriptions, a short crown otherwise. */
     private fun backHairPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
-        val long = longHairWords.containsMatchIn("${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}")
+        val long = longHairWords.containsMatchIn(lookText(subject))
         val points = if (long) {
             listOf(
                 AnimationDrawingPoint(0.50f, 0.045f), AnimationDrawingPoint(0.62f, 0.07f), AnimationDrawingPoint(0.67f, 0.16f),

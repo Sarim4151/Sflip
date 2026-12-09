@@ -295,6 +295,12 @@ object MotionGeneratorRegistry {
         }
     }
 
+    /** Pupils shift toward [side] (+1 right, -1 left) for the whole shot. */
+    fun withGaze(poses: List<AnimationKeyPosePlan>, side: Float): List<AnimationKeyPosePlan> =
+        poses.map { it.copy(jointTransforms = it.jointTransforms + ("gaze" to AnimationTransform2D(x = side * GAZE_SHIFT, y = 0f))) }
+
+    const val GAZE_SHIFT = 0.007f
+
     fun isBlinkFrame(frame: Int, anchorX: Float): Boolean =
         frame >= 12 && (frame + (anchorX * 40f).toInt()) % BLINK_PERIOD in 0..2
 

@@ -1752,6 +1752,12 @@ object AnimationSceneCardPlanAssembler {
                     val wags = subject.shape == AnimationSceneCardShape.ANIMAL &&
                         (subject.expression == "happy" || Regex("""\bwag(s|ging)?\b""", RegexOption.IGNORE_CASE).containsMatchIn(scene.description))
                     if (wags) MotionGeneratorRegistry.withTailWag(poses, blueprint) else poses
+                }.let { poses ->
+                    // Eye contact: pupils turn toward the nearest other character in the shot.
+                    val other = scene.subjects.filter { it.id != subject.id && it.shape in setOf(AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.ANIMAL) }
+                        .minByOrNull { abs(it.x - subject.x) }
+                    if (other == null || blueprint.joints.none { it.id == "gaze" } || abs(other.x - subject.x) < 0.01f) poses
+                    else MotionGeneratorRegistry.withGaze(poses, if (other.x > subject.x) 1f else -1f)
                 }
                 actions += AnimationActionPlan(
                     id = "action_${sceneIndex + 1}_${subject.id}",

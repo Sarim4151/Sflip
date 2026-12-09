@@ -184,7 +184,7 @@ class ArticulatedRigLibraryTest {
         fun parts(script: String) = blueprintWith(plan(script), "left_shin").second.parts
         val girl = parts("A girl waves at a dog.")
         listOf("left_eye", "right_eye", "left_pupil", "right_pupil", "left_brow", "left_cheek", "back_hair").forEach { id ->
-            assertTrue("missing $id", girl.any { it.id == id && it.jointId in setOf("head", "eyes") })
+            assertTrue("missing $id", girl.any { it.id == id && it.jointId in setOf("head", "eyes", "gaze") })
         }
         val girlHairBottom = girl.first { it.id == "back_hair" }.points.maxOf { it.y }
         val boyHairBottom = parts("A boy walks from the left to the right across a grey floor.").first { it.id == "back_hair" }.points.maxOf { it.y }
@@ -307,7 +307,7 @@ class ArticulatedRigLibraryTest {
     fun peopleBlinkEveryFewSecondsAndOpenAgain() {
         val p = plan("A girl walks to a tree for 5 seconds.")
         val girl = p.subjects.first { it.drawingBlueprint?.joints?.any { j -> j.id == "eyes" } == true }
-        assertTrue("eyes and pupils ride the eyes joint", girl.drawingBlueprint!!.parts.filter { it.id.endsWith("_eye") || it.id.endsWith("_pupil") }.all { it.jointId == "eyes" })
+        assertTrue("eyes and pupils ride the eyes joint", girl.drawingBlueprint!!.parts.filter { it.id.endsWith("_eye") || it.id.endsWith("_pupil") }.all { it.jointId == "eyes" || it.jointId == "gaze" } && girl.drawingBlueprint!!.joints.first { it.id == "gaze" }.parentId == "eyes")
         val poses = p.actions.filter { it.subjectId == girl.id }.flatMap { it.keyPoses }
         val closed = poses.filter { (it.jointTransforms["eyes"]?.scaleY ?: 1f) < 0.5f }.map { it.frameIndex }.distinct()
         assertTrue("blinks happen in 5 s: $closed", closed.size in 3..9)
@@ -684,5 +684,31 @@ class ArticulatedRigLibraryTest {
         assertTrue("wagging", tail("A happy dog sits near a tree.").size > 5)
         assertTrue("wags its tail", tail("A dog wags its tail near a tree.").size > 5)
         assertTrue("a calm sitting dog keeps its tail still", tail("A dog sits near a tree.").size <= 1)
+    }
+
+    @Test
+    fun twoPeopleLookAtEachOther() {
+        val p = plan("A boy talks to a girl.")
+        val gaze = p.subjects.filter { s -> s.drawingBlueprint!!.joints.any { it.id == "gaze" } }.associate { s ->
+            s.drawingBlueprint!!.anchorX to p.actions.first { it.subjectId == s.id }.keyPoses.first().jointTransforms["gaze"]!!.x
+        }.toSortedMap()
+        assertEquals(2, gaze.size)
+        assertTrue("left one looks right, right one looks left: $gaze", gaze.values.first() > 0f && gaze.values.last() < 0f)
+        assertTrue("alone = no gaze", plan("A girl walks to a tree.").actions.flatMap { it.keyPoses }.none { "gaze" in it.jointTransforms })
+    }
+
+    @Test
+    fun eachPersonWearsOnlyTheirOwnLooks() {
+        fun hairOf(script: String, name: String): Float {
+            val hair = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.first { it.id == "back_hair" }
+            return hair.points.maxOf { it.y }
+        }
+        assertTrue("boy short, girl long", hairOf("A boy talks to a girl in a park.", "Boy") < hairOf("A boy talks to a girl in a park.", "Girl"))
+        fun outfit(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.map { it.id }
+        assertTrue("king has a cape", "cape" in outfit("A king talks to a princess.", "King"))
+        assertTrue("king wears no skirt", "skirt" !in outfit("A king talks to a princess.", "King"))
+        assertTrue("old wizard keeps his beard", "beard" in outfit("An old wizard walks across the grass.", "Wizard"))
+        val pair = plan("A boy talks to a girl in a park.").subjects.filter { it.name == "Boy" || it.name == "Girl" }
+        assertEquals("boy and girl wear different colours", 2, pair.map { s -> s.drawingBlueprint!!.parts.first { it.id == "torso" }.fillRole }.distinct().size)
     }
 }

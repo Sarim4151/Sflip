@@ -357,11 +357,13 @@ object DeterministicSceneCardFallback {
             if (tmpl.shape == AnimationSceneCardShape.HUMAN || tmpl.shape == AnimationSceneCardShape.ANIMAL) {
                 tmpl.regex.findAll(scanText).map { it.value.lowercase() }.distinct()
                     .filter { it != word && it !in GENERIC_BEING_WORDS && singular(it) != singular(word) }.take(3)
-                    .forEach { other ->
-                        val at = Regex("""\b${Regex.escape(other)}\b""", RegexOption.IGNORE_CASE).find(text)?.range?.first ?: return@forEach
+                    .forEachIndexed { n, other ->
+                        val at = Regex("""\b${Regex.escape(other)}\b""", RegexOption.IGNORE_CASE).find(text)?.range?.first ?: return@forEachIndexed
                         val pre = text.substring(max(0, at - 32), at)
                         val ph = Regex("""\b(?:a|an|the|his|her|its|their)\s""", RegexOption.IGNORE_CASE).findAll(pre).lastOrNull()?.let { pre.substring(it.range.first) } ?: pre
-                        foundEntities += MentionedEntity(tmpl.copy(key = "${tmpl.key}_$other"), other, at, matchColorNearEnd(ph) ?: tmpl.defaultColor)
+                        // People told apart by clothes colour; animals keep their own natural colour.
+                        val own = if (tmpl.shape == AnimationSceneCardShape.HUMAN) listOf(ColorRole.RED, ColorRole.FOLIAGE, ColorRole.ACCENT)[n] else tmpl.defaultColor
+                        foundEntities += MentionedEntity(tmpl.copy(key = "${tmpl.key}_$other"), other, at, matchColorNearEnd(ph) ?: own)
                     }
             }
             // Consume span so "rounded box" does not also trigger "box".
