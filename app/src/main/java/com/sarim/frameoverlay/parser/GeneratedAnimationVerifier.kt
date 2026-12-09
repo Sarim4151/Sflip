@@ -489,6 +489,59 @@ object GeneratedAnimationVerifier {
             ?.map { it.colorRole }
             ?.distinct()
             .orEmpty()
+        // Continuity: a part's colour never changes (identity drift / colour flicker).
+        val rolesByContour = HashMap<String, MutableSet<com.sarim.frameoverlay.model.ColorRole>>()
+        project.frames.forEach { f ->
+            (f.backgroundFills + f.foregroundFills).forEach { fill ->
+                fill.targetContourId?.let { rolesByContour.getOrPut(it) { mutableSetOf() } += fill.colorRole }
+            }
+        }
+        val drifting = rolesByContour.filterValues { it.size > 1 }.keys
+        record(
+            "continuity_colours_steady",
+            drifting.isEmpty(),
+            if (drifting.isEmpty()) "Every one of ${rolesByContour.size} painted parts keeps one colour in all frames."
+            else "Parts changed colour between frames: ${drifting.take(6)}.",
+        )
+
+        // Continuity: a character never loses a body part mid-shot (unexplained disappearance).
+        val partsBySubjectFrame = project.frames.map { f ->
+            (f.backgroundStrokes + f.foregroundStrokes).mapNotNull { it.contourId }
+                .filter { ':' in it }.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') }).mapValues { it.value.toSet() }
+        }
+        val vanished = plan.subjects.filter { it.layerRole == com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT }.mapNotNull { s ->
+            val seen = partsBySubjectFrame.mapNotNull { it[s.id] }
+            if (seen.isEmpty()) return@mapNotNull null
+            val all = seen.reduce { a, b -> a + b }
+            val missing = seen.withIndex().firstOrNull { (_, parts) -> parts != all }
+            missing?.let { (i, parts) -> "${s.name} frame $i lacks ${(all - parts).take(3)}" }
+        }
+        record(
+            "continuity_parts_kept",
+            vanished.isEmpty(),
+            if (vanished.isEmpty()) "No character loses a body part between frames." else vanished.take(4).joinToString("; "),
+            warnOnly = true,
+        )
+
+        // No background flicker: each scene's painted background is the same drawing for the whole scene.
+        val flickering = plan.scenes.mapNotNull { sc ->
+            // Only the scene's own backdrop; drifting clouds and swaying props live on other background layers.
+            val bgLayers = sc.subjectIds.filter { id -> plan.subjects.any { it.id == id && "scene_bg_" in it.id } }.mapNotNull { layerBySubjectId[it] }
+            val range = sc.startFrame until minOf(sc.endFrameExclusive, project.frames.size)
+            if (range.isEmpty()) return@mapNotNull null
+            bgLayers.firstOrNull { layer ->
+                val first = com.sarim.frameoverlay.model.AnimationLayerRouting.contentForLayer(project.frames[range.first], layer)
+                (first.strokes.isNotEmpty() || first.fills.isNotEmpty()) &&
+                    range.any { com.sarim.frameoverlay.model.AnimationLayerRouting.contentForLayer(project.frames[it], layer) != first } &&
+                    range.any { com.sarim.frameoverlay.model.AnimationLayerRouting.contentForLayer(project.frames[it], layer).let { c -> c.strokes.isNotEmpty() || c.fills.isNotEmpty() } }
+            }?.let { "${sc.title} (layer $it)" }
+        }
+        record(
+            "background_steady",
+            flickering.isEmpty(),
+            if (flickering.isEmpty()) "Every scene keeps one background drawing (no flicker)." else "Background changes inside: ${flickering.take(4)}.",
+        )
+
         record(
             "palette_roles_present",
             subjectFillRoles.isNotEmpty() || totalStrokes > 0,

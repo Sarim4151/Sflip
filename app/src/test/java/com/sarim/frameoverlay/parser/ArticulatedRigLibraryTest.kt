@@ -585,4 +585,31 @@ class ArticulatedRigLibraryTest {
         val long = NativeScriptDrawingCompiler.compile(plan("A boy stands near a tree for 6 seconds."))
         assertTrue("blinks are told too", long.faceNotes.values.any { "eyes closed, blinking" in it } && long.faceNotes.values.any { "eyes open" in it })
     }
+
+    @Test
+    fun qualityChecksCatchColourDriftAndBackgroundFlicker() {
+        val p = plan("A fox walks to a tree.")
+        val good = NativeScriptDrawingCompiler.compile(p)
+        val ok = GeneratedAnimationVerifier.verify(p, good)
+        for (name in listOf("continuity_colours_steady", "continuity_parts_kept", "background_steady")) {
+            assertTrue("$name ran and passed", ok.checks.any { it.name == name && it.passed })
+        }
+        // A fox whose body turns another colour on frame 5 is caught.
+        val fox = p.subjects.first { it.name == "Fox" }.id
+        val drift = good.copy(frames = good.frames.mapIndexed { i, f ->
+            if (i != 5) f else f.copy(foregroundFills = f.foregroundFills.map { fill ->
+                if (fill.targetContourId?.startsWith("$fox:") == true) fill.copy(colorRole = com.sarim.frameoverlay.model.ColorRole.RED) else fill
+            })
+        })
+        assertTrue(GeneratedAnimationVerifier.verify(p, drift).failures.any { it.startsWith("continuity_colours_steady") })
+        // A background that jumps on frame 7 is caught.
+        val bgId = p.subjects.first { "scene_bg_" in it.id }.id
+        val flicker = good.copy(frames = good.frames.mapIndexed { i, f ->
+            if (i != 7) f else f.copy(
+                backgroundStrokes = f.backgroundStrokes.map { s -> if (s.contourId?.startsWith("$bgId:") == true) s.copy(points = s.points.map { pt -> android.graphics.PointF(pt.x, (pt.y + 0.02f).coerceAtMost(1f)) }) else s },
+                foregroundStrokes = f.foregroundStrokes.map { s -> if (s.contourId?.startsWith("$bgId:") == true) s.copy(points = s.points.map { pt -> android.graphics.PointF(pt.x, (pt.y + 0.02f).coerceAtMost(1f)) }) else s },
+            )
+        })
+        assertTrue(GeneratedAnimationVerifier.verify(p, flicker).failures.any { it.startsWith("background_steady") })
+    }
 }
