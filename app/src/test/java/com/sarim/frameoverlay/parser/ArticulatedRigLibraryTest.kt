@@ -512,4 +512,14 @@ class ArticulatedRigLibraryTest {
         val project = NativeScriptDrawingCompiler.compile(p)
         assertEquals(p.totalFrames, project.frames.size)
     }
+
+    @Test
+    fun groupsDrawSeveralBeingsAndForestsDrawTreesOnGreenGround() {
+        val flock = plan("Three birds fly over the river.")
+        val birds = flock.subjects.filter { it.name.startsWith("Bird") }
+        assertEquals(listOf("Bird", "Bird 2", "Bird 3"), birds.map { it.name })
+        assertEquals("birds start apart", 3, birds.map { it.drawingBlueprint!!.anchorX }.distinct().size)
+        assertEquals(4, plan("A herd of cows walks to a tree.").subjects.count { it.name.startsWith("Cow") })
+        assertTrue("forest has a tree", plan("A girl walks in the forest.").subjects.any { it.name == "Tree" || it.name == "Forest" })
+    }
 }

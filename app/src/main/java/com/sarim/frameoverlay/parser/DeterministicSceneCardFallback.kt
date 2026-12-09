@@ -43,6 +43,40 @@ object DeterministicSceneCardFallback {
         return subjects.map { s -> chosen[s.id]?.let { s.copy(expression = it) } ?: s }
     }
 
+    private val groupPattern = Regex(
+        """\b(two|three|four|five|six|several|many|(?:a\s+)?(?:flock|herd|group|crowd|pack)\s+of)\s+((?:[a-z]+\s+)??)([a-z]{3,}?)(?:s|es)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "three birds" -> "a bird" plus (key, 3): the one drawn being is cloned later. Only beings, only the first group. */
+    private fun singularizeGroup(text: String): Pair<String, Pair<String, Int>?> {
+        for (m in groupPattern.findAll(text)) {
+            val word = m.groupValues[3]
+            val tmpl = entityTemplates.firstOrNull { (it.shape == AnimationSceneCardShape.ANIMAL || it.shape == AnimationSceneCardShape.HUMAN) && it.regex.matches(word) } ?: continue
+            val n = when (m.groupValues[1].lowercase()) { "two" -> 2; "three" -> 3; "four" -> 4; "five" -> 5; "six" -> 6; else -> 4 }
+            return text.replaceRange(m.range, "a ${m.groupValues[2]}$word") to (tmpl.key to n)
+        }
+        return text to null
+    }
+
+    /** Copies of the grouped being, spread side to side and a little up and down, moving the same way. */
+    private fun withGroup(group: Pair<String, Int>?, subjects: List<AnimationSceneCardSubject>): List<AnimationSceneCardSubject> {
+        val (key, n) = group ?: return subjects
+        val base = subjects.firstOrNull { it.id == key } ?: return subjects
+        val copies = (1 until n).map { k ->
+            val dx = k * 0.07f
+            val dy = if (k % 2 == 0) -0.03f else 0.03f
+            base.copy(
+                id = "${key}_${k + 1}",
+                name = "${base.name} ${k + 1}",
+                x = base.x + dx, y = base.y + dy,
+                keyframes = base.keyframes.map { it.copy(x = it.x + dx, y = it.y + dy) },
+                actions = base.actions.map { a -> a.copy(fromX = a.fromX?.plus(dx), toX = a.toX?.plus(dx), fromY = a.fromY?.plus(dy), toY = a.toY?.plus(dy)) },
+            )
+        }
+        return subjects + copies
+    }
+
     /** Weather layers: drawn as one effect layer that keeps falling for the whole shot. */
     private val WEATHER = setOf("rain", "snow", "leaves")
     private val cameraMovePattern = Regex(
@@ -195,7 +229,7 @@ object DeterministicSceneCardFallback {
         EntityTemplate("chair", Regex("""\b(?:chair|stool|seat)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.FURNITURE, "chair", "chair", 0.16f, 0.22f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("door", Regex("""\bdoor\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "door", "door", 0.16f, 0.42f, ColorRole.WOOD, isSupportProp = true),
         EntityTemplate("window", Regex("""\bwindow\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "window", "window", 0.16f, 0.18f, ColorRole.SKY_BG, isSupportProp = true),
-        EntityTemplate("tree", Regex("""\b(?:tree|trees|pine|oak|palm|birch|willow|maple|bush|shrub|sapling)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.TREE, "tree", "tree", 0.22f, 0.44f, ColorRole.FOLIAGE, isSupportProp = true),
+        EntityTemplate("tree", Regex("""\b(?:tree|trees|forest|woods|jungle|orchard|grove|pine|oak|palm|birch|willow|maple|bush|shrub|sapling)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.TREE, "tree", "tree", 0.22f, 0.44f, ColorRole.FOLIAGE, isSupportProp = true),
         EntityTemplate("house", Regex("""\b(?:house|cabin|cottage|building|roof|rooftop|hut|barn|shop|store|school|farmhouse|church)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "house", "house", 0.28f, 0.42f, ColorRole.HIGHLIGHT, isSupportProp = true),
         EntityTemplate("flower", Regex("""\b(?:flower|flowers|plant|rose|tulip|daisy|sunflower|lily|blossom)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "flower", "flower", 0.12f, 0.22f, ColorRole.RED),
         EntityTemplate("leaves", Regex("""\b(?:falling\s+leaves|leaves\s+fall(?:ing|s)?|autumn\s+leaves)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ENVIRONMENT_OBJECT, "falling leaves", "falling_leaves", 0.78f, 0.56f, ColorRole.ACCENT),
@@ -257,7 +291,8 @@ object DeterministicSceneCardFallback {
         // A camera sentence becomes the shot's camera move and is taken out of the story text.
         val cameraSentence = cameraSentencePattern.find(raw)?.value
         val cameraIntent = cameraSentence?.let { cameraIntentFor(it) }
-        val text = (if (cameraSentence != null) raw.replace(cameraSentence, " ") else raw).replace(Regex("""\s+"""), " ").trim()
+        val cleaned = (if (cameraSentence != null) raw.replace(cameraSentence, " ") else raw).replace(Regex("""\s+"""), " ").trim()
+        val (text, group) = singularizeGroup(cleaned)
         if (text.isBlank()) return null
         if (multiScenePattern.containsMatchIn(text)) return null
         val unsupported = unsupportedNounPattern.findAll(text).map { it.value.lowercase() }.filter { it !in WordLessons.aliases }.toList()
@@ -326,7 +361,7 @@ object DeterministicSceneCardFallback {
         val ordered = foundEntities.sortedBy { it.startIndex }
         val isIndoor = Regex("""\b(room|indoor|indoors|hallway|inside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasRoad = Regex("""\b(road|street|highway)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        val hasGreenField = Regex("""\b(green\s+field|field|meadow|grass|lawn|park)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val hasGreenField = Regex("""\b(green\s+field|field|meadow|grass|lawn|park|forest|woods|jungle|garden|orchard|grove|farm)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasFloor = isIndoor || hasRoad || hasGreenField ||
             Regex("""\b(floor|ground|surface|pavement|platform|sand|snow)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
             ordered.any { it.template.isSupportProp || it.template.shape in setOf(AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.ANIMAL, AnimationSceneCardShape.VEHICLE) }
@@ -343,7 +378,7 @@ object DeterministicSceneCardFallback {
             hasRoad -> ColorRole.STONE
             else -> {
                 val gm = Regex("""\b([a-z]+)\s+(?:floor|ground|surface)\b""", RegexOption.IGNORE_CASE).find(text)
-                gm?.groupValues?.getOrNull(1)?.let { matchColorNearEnd(it) } ?: ColorRole.STONE
+                gm?.groupValues?.getOrNull(1)?.let { matchColorNearEnd(it) } ?: if (isIndoor || gm != null) ColorRole.STONE else ColorRole.GROUND_PROP
             }
         }
 
@@ -645,7 +680,7 @@ object DeterministicSceneCardFallback {
                     durationSeconds = durationSec,
                     cameraIntent = cameraIntent,
                     background = AnimationSceneCardBackground(skyColor, groundColor, groundY),
-                    subjects = withEmotions(text, ordered, builtSubjects),
+                    subjects = withGroup(group, withEmotions(text, ordered, builtSubjects)),
                 ),
             ),
         )
