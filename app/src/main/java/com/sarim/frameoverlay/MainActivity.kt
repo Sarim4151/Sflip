@@ -979,7 +979,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                     localScriptBrainStatus = "Compiling editable native frame artwork..."
                                     SflipDiagnostics.log("pipeline", "compiler_started", mapOf("totalFrames" to semanticPlan.totalFrames, "subjects" to semanticPlan.subjects.size))
                                     val compileStartMs = android.os.SystemClock.elapsedRealtime()
-                                    val generated = withContext(Dispatchers.Default) {
+                                    val compiled = withContext(Dispatchers.Default) {
                                         NativeScriptDrawingCompiler.compile(
                                             plan = com.sarim.frameoverlay.parser.StyleProfiles.apply(semanticPlan, com.sarim.frameoverlay.generation.SflipStyle.load(context)),
                                             animateOnTwos = animateOnTwos,
@@ -987,17 +987,23 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         )
                                     }
                                     compileElapsedMs = android.os.SystemClock.elapsedRealtime() - compileStartMs
-                                    require(generated.frames.isNotEmpty()) {
+                                    require(compiled.frames.isNotEmpty()) {
                                         "The script did not produce any animation frames."
                                     }
-                                    require(generated.frames.size <= 10_000) {
-                                        "The script creates ${generated.frames.size} frames; split it into shorter scenes (10,000-frame import limit)."
+                                    require(compiled.frames.size <= 10_000) {
+                                        "The script creates ${compiled.frames.size} frames; split it into shorter scenes (10,000-frame import limit)."
                                     }
-                                    require(generated.frames.all { frame ->
+                                    require(compiled.frames.all { frame ->
                                         frame.backgroundStrokes.isNotEmpty() || frame.backgroundFills.isNotEmpty() ||
                                             frame.foregroundStrokes.isNotEmpty() || frame.foregroundFills.isNotEmpty()
                                     }) {
                                         "At least one frame has no drawing content. The animation was not imported."
+                                    }
+                                    // Auto-repair: fix colour drift and backdrop flicker before the quality gate; every repair is logged and shown.
+                                    val (generated, repairNotes) = GeneratedAnimationVerifier.repair(semanticPlan, compiled)
+                                    if (repairNotes.isNotEmpty()) {
+                                        SflipDiagnostics.log("pipeline", "auto_repaired", mapOf("repairs" to repairNotes))
+                                        localScriptBrainStatus = "Auto-repaired: ${repairNotes.joinToString("; ")}"
                                     }
                                     activePipelineStepLabel = "Verifying geometry & rendered pixels..."
                                     val verifyStartMs = android.os.SystemClock.elapsedRealtime()

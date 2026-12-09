@@ -745,6 +745,61 @@ object GeneratedAnimationVerifier {
         )
     }
 
+    /**
+     * Auto-repair for the two continuity failures it can fix without guessing:
+     * a part that changes colour takes its most-used colour in every frame, and a scene
+     * backdrop that flickers is held to its first drawing for the whole scene.
+     * Returns the repaired project and one note per repair (empty = nothing changed).
+     */
+    fun repair(plan: AnimationProductionPlan, project: AnimationProject): Pair<AnimationProject, List<String>> {
+        val notes = mutableListOf<String>()
+        val counts = HashMap<String, MutableMap<com.sarim.frameoverlay.model.ColorRole, Int>>()
+        project.frames.forEach { fr ->
+            (fr.backgroundFills + fr.foregroundFills).forEach { fill ->
+                fill.targetContourId?.let { counts.getOrPut(it) { mutableMapOf() }.merge(fill.colorRole, 1, Int::plus) }
+            }
+        }
+        val fix = counts.filterValues { it.size > 1 }.mapValues { e -> e.value.maxByOrNull { it.value }!!.key }
+        var frames = project.frames
+        if (fix.isNotEmpty()) {
+            notes += "colour drift fixed on ${fix.size} part(s): ${fix.keys.take(4)}"
+            frames = frames.map { fr ->
+                fr.copy(
+                    backgroundFills = fr.backgroundFills.map { x -> fix[x.targetContourId]?.let { x.copy(colorRole = it) } ?: x },
+                    foregroundFills = fr.foregroundFills.map { x -> fix[x.targetContourId]?.let { x.copy(colorRole = it) } ?: x },
+                )
+            }
+        }
+        val orderedSubjects = plan.subjects.sortedWith(
+            compareBy<AnimationSubjectPlan> { it.layerRole.ordinal }.thenBy { it.drawingOrder }.thenBy { it.id },
+        )
+        val layerBySubjectId = mapSubjectLayers(orderedSubjects, project)
+        val out = frames.toMutableList()
+        plan.scenes.forEach { sc ->
+            val range = sc.startFrame until minOf(sc.endFrameExclusive, out.size)
+            if (range.isEmpty()) return@forEach
+            sc.subjectIds.filter { "scene_bg_" in it }.mapNotNull { layerBySubjectId[it] }.forEach { layer ->
+                val first = out[range.first]
+                val firstContent = com.sarim.frameoverlay.model.AnimationLayerRouting.contentForLayer(first, layer)
+                if (firstContent.strokes.isEmpty() && firstContent.fills.isEmpty()) return@forEach
+                var changed = 0
+                for (i in range) {
+                    val fr = out[i]
+                    if (com.sarim.frameoverlay.model.AnimationLayerRouting.contentForLayer(fr, layer) == firstContent) continue
+                    changed++
+                    out[i] = fr.copy(
+                        backgroundStrokes = fr.backgroundStrokes.filter { (it.layerIndex ?: 1) != layer } + first.backgroundStrokes.filter { (it.layerIndex ?: 1) == layer },
+                        foregroundStrokes = fr.foregroundStrokes.filter { (it.layerIndex ?: 2) != layer } + first.foregroundStrokes.filter { (it.layerIndex ?: 2) == layer },
+                        backgroundFills = fr.backgroundFills.filter { (it.layerIndex ?: 1) != layer } + first.backgroundFills.filter { (it.layerIndex ?: 1) == layer },
+                        foregroundFills = fr.foregroundFills.filter { (it.layerIndex ?: 2) != layer } + first.foregroundFills.filter { (it.layerIndex ?: 2) == layer },
+                    )
+                }
+                if (changed > 0) notes += "background held steady in ${sc.title} ($changed frame(s), layer $layer)"
+            }
+        }
+        return project.copy(frames = out) to notes
+    }
+
     private fun mapSubjectLayers(
         orderedSubjects: List<AnimationSubjectPlan>,
         project: AnimationProject,

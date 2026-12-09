@@ -295,7 +295,9 @@ object DeterministicSceneCardFallback {
         if (raw.isBlank() || raw.length > 800 || fps !in 1..60) return null
         // A camera sentence becomes the shot's camera move and is taken out of the story text.
         val cameraSentence = cameraSentencePattern.find(raw)?.value
+        // No camera words: a feeling gets a slow push-in on its shot (auto camera); else the camera holds.
         val cameraIntent = cameraSentence?.let { cameraIntentFor(it) }
+            ?: "zoom in".takeIf { emotionWords.any { (_, r) -> r.containsMatchIn(raw) } }
         val cleaned = (if (cameraSentence != null) raw.replace(cameraSentence, " ") else raw).replace(Regex("""\s+"""), " ").trim()
         val (text, group) = singularizeGroup(cleaned)
         if (text.isBlank()) return null

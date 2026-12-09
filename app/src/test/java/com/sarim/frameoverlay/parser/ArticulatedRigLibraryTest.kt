@@ -392,6 +392,9 @@ class ArticulatedRigLibraryTest {
         val p = plan("A fox walks to a tree. The camera zooms in.")
         assertTrue(p.shots.joinToString { it.cameraIntent.orEmpty() }, p.shots.any { it.cameraIntent == "zoom in" })
         assertTrue("camera words are not drawn as a character", p.subjects.none { it.name.contains("camera", true) })
+        // Auto camera: a feeling with no camera words pushes in; a plain action holds.
+        assertTrue(plan("The girl is sad near a tree.").shots.any { it.cameraIntent == "zoom in" })
+        assertTrue(plan("A fox walks to a tree.").shots.none { it.cameraIntent == "zoom in" })
     }
 
     @Test
@@ -611,5 +614,12 @@ class ArticulatedRigLibraryTest {
             )
         })
         assertTrue(GeneratedAnimationVerifier.verify(p, flicker).failures.any { it.startsWith("background_steady") })
+        // Auto-repair fixes both and says what it did; a clean project is left alone.
+        val both = flicker.copy(frames = flicker.frames.mapIndexed { i, f -> if (i == 5) drift.frames[5] else f })
+        val (fixed, notes) = GeneratedAnimationVerifier.repair(p, both)
+        assertEquals(2, notes.size)
+        val after = GeneratedAnimationVerifier.verify(p, fixed)
+        assertTrue(after.failures.toString(), after.failures.none { it.startsWith("continuity_colours_steady") || it.startsWith("background_steady") })
+        assertTrue(GeneratedAnimationVerifier.repair(p, good).second.isEmpty())
     }
 }
