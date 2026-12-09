@@ -1747,7 +1747,12 @@ object AnimationSceneCardPlanAssembler {
                     stage = stage,
                     bottomLocalY = bottomLocalY,
                     secondaryJointIds = secondaryJointIds,
-                )
+                ).let { poses ->
+                    // A happy animal (or "wags its tail") wags whenever its stride is not already swinging the tail.
+                    val wags = subject.shape == AnimationSceneCardShape.ANIMAL &&
+                        (subject.expression == "happy" || Regex("""\bwag(s|ging)?\b""", RegexOption.IGNORE_CASE).containsMatchIn(scene.description))
+                    if (wags) MotionGeneratorRegistry.withTailWag(poses, blueprint) else poses
+                }
                 actions += AnimationActionPlan(
                     id = "action_${sceneIndex + 1}_${subject.id}",
                     sceneId = sceneId,

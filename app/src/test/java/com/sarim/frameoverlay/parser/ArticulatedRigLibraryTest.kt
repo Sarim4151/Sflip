@@ -673,4 +673,16 @@ class ArticulatedRigLibraryTest {
         assertEquals(ColorRole.HIGHLIGHT, beach.first { it.id == "ground" }.fillRole)
         assertEquals(ColorRole.CLOUD, bg("A fox walks across the snowy tundra.").first { it.id == "ground" }.fillRole)
     }
+
+    @Test
+    fun aHappyDogWagsItsTail() {
+        fun tail(script: String): Set<Float> {
+            val p = plan(script)
+            val dog = p.subjects.first { it.name == "Dog" }
+            return p.actions.filter { it.subjectId == dog.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms["tail"]?.rotationDegrees }.toSet()
+        }
+        assertTrue("wagging", tail("A happy dog sits near a tree.").size > 5)
+        assertTrue("wags its tail", tail("A dog wags its tail near a tree.").size > 5)
+        assertTrue("a calm sitting dog keeps its tail still", tail("A dog sits near a tree.").size <= 1)
+    }
 }

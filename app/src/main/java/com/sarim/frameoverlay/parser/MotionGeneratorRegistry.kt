@@ -283,6 +283,18 @@ object MotionGeneratorRegistry {
     const val TAIL_DAMPING = 0.78f
     /** Atoms turn once every 2 s at 24 fps. */
     const val SPIN_DEGREES_PER_FRAME = 7.5f
+    /** Quick happy tail wag (about 3 beats a second at 24 fps) on frames where nothing else moves the tail. */
+    fun withTailWag(poses: List<AnimationKeyPosePlan>, blueprint: AnimationDrawingBlueprint): List<AnimationKeyPosePlan> {
+        if (blueprint.joints.none { it.id == "tail" }) return poses
+        // Only a held tail wags (e.g. sitting); a tail the stride is swinging is left alone.
+        val held = poses.map { it.jointTransforms["tail"]?.rotationDegrees ?: 0f }.distinct().size <= 1
+        if (!held) return poses
+        return poses.map { p ->
+            val base = p.jointTransforms["tail"]?.rotationDegrees ?: 0f
+            p.copy(jointTransforms = p.jointTransforms + ("tail" to AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = base + sin(p.frameIndex * 0.8f) * 18f)))
+        }
+    }
+
     fun isBlinkFrame(frame: Int, anchorX: Float): Boolean =
         frame >= 12 && (frame + (anchorX * 40f).toInt()) % BLINK_PERIOD in 0..2
 
