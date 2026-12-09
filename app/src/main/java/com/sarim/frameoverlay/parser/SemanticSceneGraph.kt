@@ -71,7 +71,8 @@ enum class CameraIntentKind {
     ZOOM_OUT,
     WIDE_SHOT,
     CLOSE_UP,
-    FOLLOW;
+    FOLLOW,
+    SHAKE;
 
     companion object {
         fun parseOrNull(raw: String?): CameraIntentKind? {
@@ -82,6 +83,7 @@ enum class CameraIntentKind {
                 "pan right" in lower || "pan_right" in lower -> PAN_RIGHT
                 "zoom in" in lower || "zoom_in" in lower || "push in" in lower -> ZOOM_IN
                 "zoom out" in lower || "zoom_out" in lower || "pull out" in lower || "pull back" in lower -> ZOOM_OUT
+                "shake" in lower || "shaky" in lower -> SHAKE
                 "follow" in lower || "track" in lower -> FOLLOW
                 "fixed" in lower || "static" in lower || "locked" in lower -> FIXED
                 "wide shot" in lower || "wide_shot" in lower || "establishing" in lower -> WIDE_SHOT

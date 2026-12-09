@@ -388,6 +388,7 @@ class ArticulatedRigLibraryTest {
         assertEquals("zoom in", DeterministicSceneCardFallback.cameraIntentFor("The camera zooms in on the fox."))
         assertEquals("pan left", DeterministicSceneCardFallback.cameraIntentFor("Pan left"))
         assertEquals("wide shot", DeterministicSceneCardFallback.cameraIntentFor("Wide shot of the valley."))
+        assertEquals("shake", DeterministicSceneCardFallback.cameraIntentFor("The camera shakes."))
         val p = plan("A fox walks to a tree. The camera zooms in.")
         assertTrue(p.shots.joinToString { it.cameraIntent.orEmpty() }, p.shots.any { it.cameraIntent == "zoom in" })
         assertTrue("camera words are not drawn as a character", p.subjects.none { it.name.contains("camera", true) })

@@ -396,6 +396,8 @@ object NativeScriptDrawingCompiler {
                 CameraIntentKind.WIDE_SHOT -> Triple(0f, 0f, 0.84f)
                 CameraIntentKind.CLOSE_UP -> Triple(0f, 0f, 1.22f)
                 CameraIntentKind.FOLLOW -> Triple(-0.08f * t, 0f, 1f)
+                // Quick small jitter: about 25 sideways and 18 up-down wobbles over the shot.
+                CameraIntentKind.SHAKE -> Triple(0.012f * sin(t * 157f), 0.010f * cos(t * 113f), 1.03f)
             }
         }
         val effectiveZoom = 1f + (zoom - 1f) * parallaxWeight

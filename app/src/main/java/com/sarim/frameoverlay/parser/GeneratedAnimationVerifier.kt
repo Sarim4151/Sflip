@@ -260,6 +260,7 @@ object GeneratedAnimationVerifier {
                         CameraIntentKind.ZOOM_IN,
                         CameraIntentKind.ZOOM_OUT,
                         CameraIntentKind.FOLLOW,
+                        CameraIntentKind.SHAKE,
                     )
                 }
                 val centers = centersByFrame.mapIndexedNotNull { index, center ->

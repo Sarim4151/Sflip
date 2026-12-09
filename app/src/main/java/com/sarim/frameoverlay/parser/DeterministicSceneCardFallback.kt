@@ -90,12 +90,13 @@ object DeterministicSceneCardFallback {
         val l = sentence.lowercase()
         return when {
             Regex("""zoom\w*\s+out|pulls?\s+(?:out|back)|wide\s+shot|establishing""").containsMatchIn(l) -> if ("wide" in l || "establishing" in l) "wide shot" else "zoom out"
+            Regex("""shake""").containsMatchIn(l) -> "shake"
             Regex("""zoom|push""").containsMatchIn(l) -> "zoom in"
             Regex("""close[\s-]?up""").containsMatchIn(l) -> "close up"
             Regex("""follow|track""").containsMatchIn(l) -> "follow"
             "left" in l -> "pan left"
             Regex("""pan|dolly|dollies|moves?|tilt""").containsMatchIn(l) -> "pan right"
-            else -> "fixed camera" // shakes: not built yet, the shot stays steady
+            else -> "fixed camera"
         }
     }
     private val multiScenePattern = Regex(
@@ -527,7 +528,7 @@ object DeterministicSceneCardFallback {
             val tmpl = ent.template
             if (tmpl.isSkyProp) {
                 val slow = Regex("""\bslowly|drift|drifts|gentle\b""").containsMatchIn(lower)
-                val moves = Regex("""\b(move|moves|moving|drift|drifts|float|floats|pass|passes|across)\b""").containsMatchIn(lower)
+                val moves = tmpl.key == "cloud" || Regex("""\b(move|moves|moving|drift|drifts|float|floats|pass|passes|across)\b""").containsMatchIn(lower)
                 if (ent.isPluralClouds) {
                     val cloudConfigs = listOf(
                         Triple("cloud_1", 0.22f, 0.20f),
