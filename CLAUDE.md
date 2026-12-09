@@ -13,6 +13,7 @@ Read this file, `HOW_SFLIP_WORKS.md` (how everything works, script format, step 
 - Zero silent fallback: if a selected local model fails, report it; never substitute the deterministic parser without explicit user approval.
 - Label every verification claim VERIFIED / UNVERIFIED / DISCREPANT / NOT ASSESSABLE. CI and Robolectric tests are not phone validation.
 - Small reviewable commits. Run `./gradlew verify` after each source commit, push, wait for GitHub Actions, report exact test counts.
+- Owner (2026-12-09): always run builds, tests and CI waits **in the background** and keep working on the next task meanwhile.
 - Reference boards (`docs/art/`) define **how things look**, never **what appears**: the script decides content. See "UNIVERSAL VISUAL STYLE RULE" at the end.
 - Reply style the owner asked for: caveman mode (short, small words, max 3 bullets) and ponytail (smallest complete change). Code and tool calls stay normal.
 

@@ -203,6 +203,8 @@ Reference asset sources and their licenses: `docs/REFERENCE_SOURCES.md` (nothing
 
 ## 7. How to build, test and ship a change (for agents)
 
+Run builds, tests and CI waits in the background and keep working while they run (owner rule).
+
 1. Read `CLAUDE.md` and this file. Work on branch `feature/in-app-diagnostics` only. Never touch main,
    never force-push, never change workflows, signing or `gradle/sflip-audio-policy.gradle.kts`.
 2. Make the smallest change. Add a test next to similar ones (e.g. `app/src/test/.../parser/ArticulatedRigLibraryTest.kt`).
