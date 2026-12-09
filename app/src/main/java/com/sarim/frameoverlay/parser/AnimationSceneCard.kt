@@ -104,6 +104,8 @@ data class AnimationSceneCardAction(
     val jumpHeight: Float? = null,
     val holdAtEnd: Boolean = false,
     val waypoints: List<AnimationDrawingPoint> = emptyList(),
+    /** Words this action speaks aloud (quoted speech); the mouth shapes follow them. */
+    val speech: String? = null,
 )
 
 data class AnimationSceneCardSubject(

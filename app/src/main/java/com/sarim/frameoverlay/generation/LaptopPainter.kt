@@ -43,6 +43,8 @@ object LaptopPainter {
                 j.getString("painter"),
                 j.optString("pose_lock").takeIf { it.isNotEmpty() }?.let { "pose lock: $it" },
                 j.optString("identity_lock").takeIf { it.isNotEmpty() }?.let { "look lock: $it" },
+                j.optString("speed").takeIf { it.isNotEmpty() }?.let { "speed: $it" },
+                j.optString("style").takeIf { it.isNotEmpty() }?.let { "style: $it" },
                 j.optString("reader").takeIf { it.isNotEmpty() }?.let { "story reader: $it" },
             ).joinToString("; ")
         }

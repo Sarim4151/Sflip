@@ -876,7 +876,8 @@ object DeterministicSceneCardFallback {
                 val speaker = humans.filter { it.second < verb.range.first }.maxByOrNull { it.second }
                     ?: humans.minByOrNull { it.second }
                 return if (speaker?.first === tmpl) {
-                    listOf(AnimationSceneCardAction("converse", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+                    val words = Regex("\"([^\"]+)\"|\u201c([^\u201d]+)\u201d").findAll(text).joinToString(" ") { (it.groupValues[1] + " " + it.groupValues[2]).trim() }
+                    listOf(AnimationSceneCardAction("converse", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY, speech = words.ifBlank { null }))
                 } else {
                     listOf(AnimationSceneCardAction("stop_and_hold", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
                 }

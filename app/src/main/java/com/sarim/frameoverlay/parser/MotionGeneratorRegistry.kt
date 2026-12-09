@@ -219,6 +219,8 @@ data class MotionSpec(
     val holdSecondaryRotations: Map<String, Float> = emptyMap(),
     val holdSecondaryScaleX: Map<String, Float> = emptyMap(),
     val intent: String = "Follow the described motion.",
+    /** Quoted words being spoken; empty = generic lip flap. */
+    val speech: String = "",
     /** Mirrored subjects face screen-left; articulated poses flip their forward direction. */
     val facingLeft: Boolean = false,
 ) {
@@ -300,6 +302,32 @@ object MotionGeneratorRegistry {
         poses.map { it.copy(jointTransforms = it.jointTransforms + ("gaze" to AnimationTransform2D(x = side * GAZE_SHIFT, y = 0f))) }
 
     const val GAZE_SHIFT = 0.007f
+
+    /**
+     * Mouth shape per frame from the spoken words (no audio): the classic 2D mouth set read from letters.
+     * Returns (jaw opening in degrees, mouth width 1 = normal, < 1 = rounded) for each of [count] frames.
+     * The words are spread evenly over the shot; each frame eases 60% toward its letter's shape.
+     */
+    fun mouthShapes(speech: String, count: Int): List<Pair<Float, Float>> {
+        val letters = speech.lowercase().filter { it.isLetter() || it == ' ' }.trim()
+        if (letters.isEmpty() || count <= 0) return List(count.coerceAtLeast(0)) { 0f to 1f }
+        var open = 0f
+        var width = 1f
+        return (0 until count).map { i ->
+            // The last frames close the mouth after the line ends.
+            val c = if (i >= count - 2) ' ' else letters[(i * letters.length / max(1, count - 2)).coerceAtMost(letters.length - 1)]
+            val (o, w) = when (c) {
+                'm', 'b', 'p', ' ' -> 0f to 1f
+                'f', 'v' -> 6f to 1f
+                'a', 'e', 'i', 'y' -> 30f to 1f
+                'o', 'u', 'w', 'q' -> 22f to 0.7f
+                else -> 12f to 1f
+            }
+            open += (o - open) * 0.6f
+            width += (w - width) * 0.6f
+            open to width
+        }
+    }
 
     fun isBlinkFrame(frame: Int, anchorX: Float): Boolean =
         frame >= 12 && (frame + (anchorX * 40f).toInt()) % BLINK_PERIOD in 0..2
@@ -759,6 +787,7 @@ object MotionGeneratorRegistry {
                     holdSecondaryRotations = currentSecRot,
                     holdSecondaryScaleX = currentSecScaleX,
                     intent = action.action,
+                    speech = action.speech.orEmpty(),
                     facingLeft = subject.facingLeft,
                 ),
             )
@@ -873,6 +902,7 @@ object MotionGeneratorRegistry {
 
         register(MotionKind.CONVERSE) { spec ->
             val count = spec.endFrameExclusive - spec.startFrame
+            val mouth = if (spec.speech.isBlank()) null else mouthShapes(spec.speech, count)
             (0 until count).map { i ->
                 val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
                 val gesture = sin(t * 6f * PI.toFloat())
@@ -882,8 +912,9 @@ object MotionGeneratorRegistry {
                     if ("left_arm" in spec.secondaryJointIds) put("left_arm", -18f - gesture * 18f)
                     if ("head" in spec.secondaryJointIds) put("head", nod)
                     // Lip flap: about 5 syllables a second at 24 fps, mouth opens then closes.
-                    if ("jaw" in spec.secondaryJointIds) put("jaw", abs(sin(i * PI.toFloat() / 2.4f)) * 32f)
+                    if ("jaw" in spec.secondaryJointIds) put("jaw", mouth?.get(i)?.first ?: (abs(sin(i * PI.toFloat() / 2.4f)) * 32f))
                 }
+                val round = mouth?.get(i)?.second?.takeIf { it < 1f && "jaw" in spec.secondaryJointIds }
                 val subtleBob = abs(sin(t * 4f * PI.toFloat())) * 0.005f
                 SampledStagePose(
                     frameIndex = spec.startFrame + i,
@@ -892,6 +923,7 @@ object MotionGeneratorRegistry {
                     rotationDegrees = nod * 0.4f,
                     description = "Expressive conversational gesture",
                     secondaryJointRotations = sec,
+                    secondaryJointScaleX = if (round != null) mapOf("jaw" to round) else emptyMap(),
                 )
             }
         }

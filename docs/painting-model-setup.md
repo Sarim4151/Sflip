@@ -73,3 +73,14 @@ Download the IP-Adapter folder `h94/IP-Adapter` (it has `models/ip-adapter_sd15.
     python sflip_painter_server.py --weights v1-5-pruned-emaonly.safetensors --ip-adapter C:\\models\\IP-Adapter
 
 The first painted frame of a story becomes its character sheet; later frames follow it. "Save and test laptop" shows `look lock: ip-adapter ...` when it is on.
+
+## Faster painting and the gouache look (optional, laptop)
+
+Needs `pip install peft`. Download once to the laptop (Sflip never downloads or commits these):
+
+- LCM-LoRA for SD 1.5: `latent-consistency/lcm-lora-sdv1-5` (the folder or its `pytorch_lora_weights.safetensors`). Paints in 4-8 steps instead of ~25, several times faster on the RTX 3050 Ti. Guidance is set to 1 automatically; img2img keeps at least about 4 real steps.
+- A style LoRA made for **SD 1.5** (SDXL ones will not load). Check its license before use.
+
+    python sflip_painter_server.py --weights v1-5-pruned-emaonly.safetensors --lcm-lora C:\models\lcm-lora-sdv1-5 --style-lora C:\models\gouache.safetensors:0.8
+
+"Save and test laptop" shows `speed: lcm-lora ...` and `style: ...`. Both can be combined with `--ip-adapter` and `--controlnet`. UNVERIFIED on real hardware: built against the diffusers LoRA API, checked only with `--dry-run` and `python tools/test_sflip_painter_server.py`.

@@ -711,4 +711,17 @@ class ArticulatedRigLibraryTest {
         val pair = plan("A boy talks to a girl in a park.").subjects.filter { it.name == "Boy" || it.name == "Girl" }
         assertEquals("boy and girl wear different colours", 2, pair.map { s -> s.drawingBlueprint!!.parts.first { it.id == "torso" }.fillRole }.distinct().size)
     }
+
+    @Test
+    fun theMouthFollowsTheSpokenWords() {
+        val shapes = MotionGeneratorRegistry.mouthShapes("Mama, who?", 30)
+        assertTrue("closes on m", shapes.take(2).all { it.first < 15f })
+        assertTrue("opens wide on a", shapes.any { it.first > 20f && it.second > 0.9f })
+        assertTrue("rounds on o", shapes.any { it.second < 0.85f })
+        assertTrue("shuts at the end", shapes.last().first < 5f)
+        val p = plan("The girl says \"Hello moon\" to the boy.")
+        val girl = p.subjects.first { it.name == "Girl" }
+        val jaw = p.actions.first { it.subjectId == girl.id }.keyPoses.mapNotNull { it.jointTransforms["jaw"] }
+        assertTrue("story speech rounds the mouth on the o sounds", jaw.any { it.scaleX < 0.85f })
+    }
 }

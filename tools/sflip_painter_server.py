@@ -14,6 +14,7 @@ import base64
 import hmac
 import io
 import json
+import math
 from pathlib import Path
 import secrets
 import socket
@@ -25,11 +26,28 @@ MAX_SIDE = 1024
 MAX_STEPS = 60
 
 
+def fast_steps(steps, strength=None):
+    """Steps for an LCM-LoRA painter: 4-6 steps are enough; img2img only runs steps*strength of them,
+    so keep at least about 4 real denoising steps (capped at 12). Guidance must be ~1 with LCM."""
+    n = min(steps, 6)
+    if strength:
+        n = min(max(n, math.ceil(4 / strength)), 12)
+    return n, 1.0
+
+
+def parse_lora(spec):
+    """'path/to/style.safetensors:0.8' -> (path, 0.8); no weight = 0.8."""
+    path, _, w = spec.rpartition(":") if spec.rsplit(":", 1)[-1].replace(".", "", 1).isdigit() else (spec, "", "")
+    return path, float(w) if w else 0.8
+
+
 class DryRunPainter:
     """Paints a plain gradient so the phone link can be tested without a model."""
     name = "dry-run gradient (no model)"
 
     pose_lock = "dry run"
+    speed = "dry run"
+    style = "none"
     identity_lock = "dry run (keeps the first frame as the look, does not use it)"
 
     def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0, reference=None):
@@ -42,7 +60,7 @@ class DryRunPainter:
 
 
 class DiffusersPainter:
-    def __init__(self, weights, controlnet=None, ip_adapter=None):
+    def __init__(self, weights, controlnet=None, ip_adapter=None, lcm_lora=None, style_lora=None):
         import torch
         from diffusers import StableDiffusionPipeline
         cuda = torch.cuda.is_available()
@@ -62,6 +80,26 @@ class DiffusersPainter:
         if ip_adapter:
             self.pipe.load_ip_adapter(ip_adapter, subfolder="models", weight_name="ip-adapter_sd15.bin")
             self.identity_lock = f"ip-adapter {Path(ip_adapter).name}"
+        # Optional LoRAs (need `pip install peft`). LCM-LoRA (latent-consistency/lcm-lora-sdv1-5) paints in 4-8 steps
+        # instead of ~25, several times faster on a 4 GB GPU. A style LoRA (e.g. a gouache storybook one) sets the look.
+        # Loaded into the shared UNet before the other pipelines are built, so every pipeline uses them.
+        names, scales = [], []
+        self.fast = bool(lcm_lora)
+        self.speed = "normal ~25 steps (start with --lcm-lora for 4-8 step painting)"
+        self.style = "none (start with --style-lora file.safetensors:0.8 to set the painted look)"
+        if lcm_lora:
+            from diffusers import LCMScheduler
+            self.pipe.load_lora_weights(lcm_lora, adapter_name="lcm")
+            self.pipe.scheduler = LCMScheduler.from_config(self.pipe.scheduler.config)
+            names.append("lcm"); scales.append(1.0)
+            self.speed = f"lcm-lora {Path(lcm_lora).name} (4-8 steps)"
+        if style_lora:
+            path, w = parse_lora(style_lora)
+            self.pipe.load_lora_weights(path, adapter_name="style")
+            names.append("style"); scales.append(w)
+            self.style = f"{Path(path).name} x{w}"
+        if names:
+            self.pipe.set_adapters(names, adapter_weights=scales)
         # Same weights, second pipeline that repaints a guide sketch (frame-by-frame animation).
         from diffusers import StableDiffusionImg2ImgPipeline
         self.redraw = StableDiffusionImg2ImgPipeline(**self.pipe.components)
@@ -79,6 +117,8 @@ class DiffusersPainter:
     def paint(self, prompt, negative, seed, steps, width, height, guide=None, strength=0.0, reference=None):
         gen = self.torch.Generator(device=self.device).manual_seed(seed)
         extra = {}
+        if self.fast:
+            steps, extra["guidance_scale"] = fast_steps(steps, strength if guide is not None else None)
         if self.ip:  # with the adapter loaded every call needs an image; no reference yet = weight 0
             from PIL import Image
             self.pipe.set_ip_adapter_scale(0.6 if reference is not None else 0.0)
@@ -157,7 +197,8 @@ def make_handler(painter, code, reader, reader_health=lambda: "not checked"):
             if self._authorized():
                 self._send(200, "application/json", json.dumps({
                     "painter": painter.name, "pose_lock": painter.pose_lock,
-                    "identity_lock": painter.identity_lock, "reader": reader_health(),
+                    "identity_lock": painter.identity_lock, "speed": painter.speed, "style": painter.style,
+                    "reader": reader_health(),
                     "busy": lock.locked()}).encode())
 
         def do_POST(self):
@@ -238,15 +279,18 @@ def main():
     ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     ap.add_argument("--ip-adapter", help="optional local IP-Adapter folder (h94/IP-Adapter) so characters keep one painted look")
     ap.add_argument("--controlnet", help="optional local ControlNet folder (e.g. control_v11p_sd15_scribble) for a firm pose lock")
+    ap.add_argument("--lcm-lora", help="optional local LCM-LoRA for SD 1.5 (file or folder) for 4-8 step painting")
+    ap.add_argument("--style-lora", help="optional local SD 1.5 style LoRA file, with weight: style.safetensors:0.8")
     args = ap.parse_args()
     if not args.dry_run and not args.weights:
         ap.error("--weights is required (or use --dry-run)")
-    painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights, args.controlnet, args.ip_adapter)
+    painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights, args.controlnet, args.ip_adapter, args.lcm_lora, args.style_lora)
     code = args.code or f"{secrets.randbelow(10**6):06d}"
     server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(
         painter, code, lambda script: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url),
         lambda: reader_status(args.dry_run, args.ollama_model, args.ollama_url)))
-    print(f"Sflip painter ready: {painter.name}; pose lock: {painter.pose_lock}; look lock: {painter.identity_lock}", flush=True)
+    print(f"Sflip painter ready: {painter.name}; pose lock: {painter.pose_lock}; look lock: {painter.identity_lock}; "
+          f"speed: {painter.speed}; style: {painter.style}", flush=True)
     print(f"Story reader: {reader_status(args.dry_run, args.ollama_model, args.ollama_url)}", flush=True)
     print(f"In Sflip enter laptop address {lan_ip()}:{args.port} and pairing code {code}", flush=True)
     server.serve_forever()
