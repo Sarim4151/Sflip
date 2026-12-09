@@ -354,6 +354,14 @@ object LocalScriptBrain {
             "${availBytes / (1024 * 1024)} MiB. Close other apps, or use a smaller model (mixed 4/8-bit, ~465 MiB)."
     }
 
+    /** Of the models on the phone, the biggest one that fits free memory; if none fits, the smallest (load then reports why). */
+    fun chooseModel(files: List<File>, availBytes: Long): File? =
+        files.filter { it.isFile }.let { ok -> ok.filter { memoryShortfall(availBytes, it.length()) == null }.maxByOrNull { it.length() } ?: ok.minByOrNull { it.length() } }
+
+    /** Each model type keeps its own slot, so a small and a large model can both stay installed. */
+    fun slotName(displayName: String?): String =
+        if (displayName?.contains("int8", ignoreCase = true) == true) "script-brain-int8.litertlm" else "script-brain.litertlm"
+
     fun validateModelFile(modelFile: File) {
         require(modelFile.isFile && modelFile.extension.equals("litertlm", true)) {
             "Choose a valid .litertlm model file."

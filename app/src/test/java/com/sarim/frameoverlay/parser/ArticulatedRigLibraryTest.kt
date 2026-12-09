@@ -523,4 +523,16 @@ class ArticulatedRigLibraryTest {
         assertEquals(4, plan("A herd of cows walks to a tree.").subjects.count { it.name.startsWith("Cow") })
         assertTrue("forest has a tree", plan("A girl walks in the forest.").subjects.any { it.name == "Tree" || it.name == "Forest" })
     }
+
+    @Test
+    fun theBiggestModelThatFitsIsChosen() {
+        val dir = java.nio.file.Files.createTempDirectory("models").toFile()
+        val small = java.io.File(dir, "a.litertlm").apply { writeBytes(ByteArray(1000)) }
+        val big = java.io.File(dir, "b.litertlm").apply { writeBytes(ByteArray(3000)) }
+        val gb = 1024L * 1024L * 1024L
+        assertEquals(big, LocalScriptBrain.chooseModel(listOf(small, big), 8 * gb))
+        assertEquals("no model fits, smallest is kept so the load reports why", small, LocalScriptBrain.chooseModel(listOf(small, big), 1000L))
+        assertEquals("script-brain-int8.litertlm", LocalScriptBrain.slotName("Qwen-INT8.litertlm"))
+        assertEquals("script-brain.litertlm", LocalScriptBrain.slotName("Qwen-mixed48.litertlm"))
+    }
 }

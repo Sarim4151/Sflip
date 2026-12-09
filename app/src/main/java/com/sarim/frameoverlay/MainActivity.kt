@@ -276,8 +276,8 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                         }
                         val directory = File(context.filesDir, "models").apply { mkdirs() }
                         val temporary = File(directory, "script-brain.tmp")
-                        val destination = File(directory, "script-brain.litertlm")
-                        val backup = File(directory, "script-brain.previous")
+                        val destination = File(directory, LocalScriptBrain.slotName(displayName))
+                        val backup = File(directory, destination.name + ".previous")
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             temporary.outputStream().use { output -> input.copyTo(output) }
                         } ?: error("Could not read the selected model file.")
@@ -927,7 +927,9 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         )
                                         deterministicPlan
                                     } else {
-                                        val selectedModelFile = localScriptModelFile
+                                        val installed = File(context.filesDir, "models").listFiles { f -> f.name.startsWith("script-brain") && f.extension == "litertlm" }.orEmpty().toList()
+                                        val avail = android.app.ActivityManager.MemoryInfo().also { (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }.availMem
+                                        val selectedModelFile = (if (LocalScriptBrain.isLoaded()) localScriptModelFile else LocalScriptBrain.chooseModel(installed, avail) ?: localScriptModelFile)
                                             ?: error("This script needs the local .litertlm model because it is outside the supported deterministic scene library.")
                                         diagnosticStage = "model_load"
                                         val wasWarm = LocalScriptBrain.isLoaded()
@@ -937,7 +939,7 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         } else {
                                             "Initializing the local model on the phone..."
                                         }
-                                        LocalScriptBrain.loadModel(context, selectedModelFile, localModelDisplayName)
+                                        LocalScriptBrain.loadModel(context, selectedModelFile, localModelDisplayName.takeIf { selectedModelFile == localScriptModelFile })
                                         isLocalModelLoaded = LocalScriptBrain.isLoaded()
                                         diagnosticStage = "compact_scene_card_inference"
                                         activePipelineStepLabel = "Running local model inference..."

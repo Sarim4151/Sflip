@@ -78,6 +78,7 @@ Rules the parser follows:
 - **Feelings on faces** (people and animals): words like cries/sad, angry, scared, happy/smiles colour the nearest being named before them (else the first). Sad = brows slant up inside + frown; angry = brows slant down inside; scared = wide eyes + open mouth; happy = smile. Other beings keep a neutral face. Two people of the same word family (boy + girl) share one drawing, so name them differently (boy + teacher).
 - **Groups**: "two/three/four/five/six/several/many birds" or "a flock/herd/group/crowd/pack of cows" draws that many copies of the being ("Bird", "Bird 2"…), spread side to side and a little up and down, all doing the same action. Beings only; several/many/flock = 4.
 - **Camera shake**: "The camera shakes" gives a small quick jitter (about 25 sideways and 18 up-down wobbles per shot). **Clouds** named in a story drift slowly across the sky by default.
+- **Model picker**: a mixed 4/8-bit and an INT8 `.litertlm` can both stay installed (separate slots by file name). Start picks the biggest one that fits free memory (model x1.5 + 400 MiB); if none fits it tries the smallest and reports the memory shortfall. UNVERIFIED on a phone.
 - **Forest/woods/jungle/orchard/grove** draw a tree; outdoor scenes with no floor word get green grass ground (grey only for indoor, roads or "floor/ground" words).
   your word ("Fox", "Girl"). Animals can speak too (they gesture and nod; only people have a moving mouth).
 - **Camera words** work on the built-in parser: one sentence per scene such as "The camera zooms in.",
