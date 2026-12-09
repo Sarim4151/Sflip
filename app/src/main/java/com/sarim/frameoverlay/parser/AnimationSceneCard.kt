@@ -1303,7 +1303,10 @@ object AnimationSceneCardScriptNormalizer {
             explicitDir == MotionDirection.LEFT_TO_RIGHT -> 1
             explicitDir == MotionDirection.RIGHT_TO_LEFT -> -1
             motionTextDir != 0 -> motionTextDir
-            else -> scriptDirection
+            scriptDirection != 0 -> scriptDirection
+            // "moves across the grass" names no side: travel the reading way (left to right) instead of standing still.
+            Regex("""\bacross\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanedScript) -> 1
+            else -> 0
         }
 
         val isHorizontalTravel = when {

@@ -648,4 +648,11 @@ class ArticulatedRigLibraryTest {
             assertTrue("$script: ${report.failures}", report.passed)
         }
     }
+
+    @Test
+    fun movingAcrossWithNoSideStillTravels() {
+        val p = plan("A fish moves across the grass.")
+        val r = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
+        assertTrue(r.failures.toString(), r.passed)
+    }
 }
