@@ -1,5 +1,7 @@
 # Painting model setup (once, on a PC)
 
+> Full step-by-step guide for beginners, with every link: `docs/SETUP_STEP_BY_STEP.md`. This file keeps the painter details.
+
 Sflip paints story artwork on the phone with Stable Diffusion 1.5, run by Google's MediaPipe Image Generator.
 The weights must be converted once on a PC. They are never committed to git or shipped in the APK.
 
@@ -70,7 +72,7 @@ UNVERIFIED on real hardware: only tested against a fake laptop and the dry-run s
 
 Download the IP-Adapter folder `h94/IP-Adapter` (it has `models/ip-adapter_sd15.bin` and `models/image_encoder`) to the laptop once, then start:
 
-    python sflip_painter_server.py --weights v1-5-pruned-emaonly.safetensors --ip-adapter C:\\models\\IP-Adapter
+    python sflip_painter_server.py --weights v1-5-pruned-emaonly.safetensors --ip-adapter C:\models\IP-Adapter
 
 The first painted frame of a story becomes its character sheet; later frames follow it. "Save and test laptop" shows `look lock: ip-adapter ...` when it is on.
 

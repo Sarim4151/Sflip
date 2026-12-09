@@ -18,3 +18,10 @@ Sflip uses references to learn construction and motion rules; it does not paste 
 Owner note (2026-12-08): emoji/icon-style flat symbols were tried and rejected. Sprite sheets of finished
 characters also conflict with "create original characters". The useful part of these sources is motion study
 (walk/run/jump frame timing, pose spacing), turned into rules in `ArticulatedPoseLibrary`, not their pixels.
+
+## Tools and models researched 2026-12-09 (web search summaries only; no licence file was read)
+
+Full list with links, what each could add and why it is not added: `docs/SETUP_STEP_BY_STEP.md` Part 10.
+Licences seen in search summaries: ToonCrafter Apache-2.0; Meta Animated Drawings MIT (third-party listings);
+Stable Diffusion 1.5 CreativeML OpenRAIL-M (model page). All others **not checked**. Nothing here is imported or shipped.
+Rule: read the exact LICENSE and record it in this file before any use.

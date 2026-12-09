@@ -2,6 +2,19 @@
 
 Read this file, `HOW_SFLIP_WORKS.md` (how everything works, script format, step by step) and `docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md` before editing code. **Every change or fix must update `HOW_SFLIP_WORKS.md` and the progress list below in the same commit.**
 
+## Start here (documentation map)
+
+| I want to... | Read |
+|---|---|
+| Set it up and make my first animation, step by step, with every link | `docs/SETUP_STEP_BY_STEP.md` |
+| Understand how Sflip works, the script format, every word it can draw | `HOW_SFLIP_WORKS.md` |
+| Set up the laptop or phone painter in detail | `docs/painting-model-setup.md` |
+| See which outside projects and models were checked (and their licences) | `docs/REFERENCE_SOURCES.md`, and Part 10 of `docs/SETUP_STEP_BY_STEP.md` |
+| See the engine design | `docs/SFLIP_CANONICAL_ANIMATION_ARCHITECTURE.md` |
+| Work on the code (rules, tests, commit steps) | this file, then `HOW_SFLIP_WORKS.md` section 7 |
+
+Files that must change together: any behaviour change updates `HOW_SFLIP_WORKS.md` and the progress list below; any new setup step, flag or link updates `docs/SETUP_STEP_BY_STEP.md` too.
+
 ## Owner notes (take precedence where they clarify the master prompt)
 
 - **First milestone:** Enter a story → generate a painted character and rich background → animate the character → see real editable frames on Sflip's canvas → play the result.
@@ -54,6 +67,17 @@ Done:
 - Animals talk with a moving mouth (every eyed being gets a `jaw` + mouth wedge); capes trail when moving (follow-through) and hang still otherwise; atoms spin; new words fire/flame/torch (flickers), flask/beaker/test tube/potion, DNA/gene/chromosome (turns). Fix: "X stands/sleeps/lies in Y" no longer walks X. "X sits" = real sitting pose (people and four-legged animals). Camera words on the built-in parser become the shot's camera move. New words: explosion/blast/supernova/fireworks, lightning/thunderbolt (flicker), microscope/telescope. Reaching (up/forward) and falling snow/leaves (effect layer) added. Vehicles/objects now drawn (boat, ship, train, bicycle, motorcycle, airplane, helicopter, sword, book, guitar, phone, computer). Model memory gate: script model loads only with enough free RAM (NOT_ENOUGH_MEMORY reported); painter and script model never both in RAM.
 - Feelings on faces (sad/angry/scared/happy change brows, eyes, mouth of the right being), parser-only; UNVERIFIED on phone. Groups ("three birds", "a herd of cows") draw several copies; forest words draw a tree; default outdoor ground is green. Checked by rendering frames on the build machine (shapes look right, flat; painter look UNVERIFIED). Camera shake and drifting clouds added. Model picker by free memory added (UNVERIFIED on phone). Hand-drawn wobble on character/prop outlines (checked by rendering). Scene fades ("Fade to") drawn as an editable top layer, shape path only. Laptop character look lock (`--ip-adapter`, first painted frame = character sheet), dry-run tested only. Same-body beings split into separate characters; ~150 more words (stand-in bodies). Quality checks: colour continuity, background flicker, parts kept (verifier); auto-repair fixes colour drift and backdrop flicker before the checks and reports each repair; auto camera pushes in on feelings. Tail follow-through (spring settle). Own bodies for elephant, snake, octopus. Fix: "moves across" with no side now travels (was frozen). Time of day: night (moon, stars), sunset/dawn (orange sky, low sun). Beach/desert (sand, sea strip) and snow (white) grounds. Happy animals wag their tails. Eye contact (pupils look at the other character). Fix: each person's hair/clothes read only their own words (boy no longer got the girl's hair); split people get different clothes colours. Mouth shapes follow quoted words (letters, no audio). Laptop painter: optional LCM-LoRA (4-8 steps) and SD 1.5 style LoRA, dry-run tested only. Painter told per frame what each face does (talking/mouth shut/blink/feeling); fades baked into painted frames.
 
+Session log 2026-12-09 (all on `feature/in-app-diagnostics`; app tests 292 run, 0 failed locally at `947393d`; CI success on `5259ee3`, `5459654`, `61d796e`, `947393d`; `19bbfa7` and `71a79b3` were cancelled by later pushes; `6889753` and `dc0791c` not individually confirmed):
+- `27ce324` quality checks (colour steady, background steady, parts kept). `5259ee3` auto-repair (`GeneratedAnimationVerifier.repair`, shown in Start status) and auto camera (feeling = push-in).
+- `19bbfa7` tail follow-through (spring settle); own bodies for elephant, snake, octopus.
+- `71a79b3` fix: "moves across" with no side stood still, now travels left to right.
+- `6889753` night (moon, stars) and sunset/dawn (low sun) skies. `5459654` beach, desert and snow grounds, sea strip.
+- `dc0791c` happy animals wag tails. `61d796e` eye contact (`gaze` joint); each person's hair and clothes read only their own words (`lookText`); split people get different clothes colours.
+- `947393d` mouth shapes follow quoted words (`mouthShapes`, no audio); laptop painter `--lcm-lora` (4-8 steps) and `--style-lora file:weight`; `tools/test_sflip_painter_server.py`.
+- Research (web search, 2026-12-09) of outside projects: results and licence status in `docs/SETUP_STEP_BY_STEP.md` Part 10. Nothing imported.
+- `docs/SETUP_STEP_BY_STEP.md` written: full setup and use guide with links.
+- All rendered checks (elephant, snake, octopus, night, sunset, beach, snow, boy and girl) are of Sflip's own shape drawing on the build machine; the painted look is UNVERIFIED.
+
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 
 Not verified / open gaps toward milestone 1 and the boards:
@@ -62,7 +86,9 @@ Not verified / open gaps toward milestone 1 and the boards:
 - Painting on the CMF Phone 1 and on the laptop RTX 3050 Ti: UNVERIFIED (needs the owner's model file and hardware).
 - Backdrop props limited (tree, house, rock); no flowers, mountains, rivers, interiors beyond one template; lighting limited (night and sunset skies only).
 - Brush streaks horizontal only.
-- Task 3 (two-pass cast planning), Task 4 (camera/parallax), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base, model inventory audit: not started.
+- Not done: painted look with no laptop (character-sheet parts), squash-and-stretch and anticipation, hair/ear follow-through, run and fly cycles beyond the current ones, close-up or wide-shot choice by Sflip beyond the feeling push-in, painted-frame flicker check, phone-side painter swap (stable-diffusion.cpp / LiteRT NeuroPilot), character cut-out (U²-Net / ormbg), "move across" with no side is left to right only.
+- Task 3 (two-pass cast planning), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base beyond word lessons, model inventory audit: not started. Task 4 (camera/parallax): camera moves, shake, push-in on feelings done; no shot planner.
+- Every laptop feature (LCM-LoRA, style LoRA, IP-Adapter, ControlNet, Ollama reader) is checked only with `--dry-run`, helper unit tests and a fake laptop. Real GPU runs: UNVERIFIED.
 
 Local build notes (session-only, never commit): Maven Central 429s were worked around with an `--init-script` mirroring Central to Google's mirror; each build patches the KinetiFrame submodule (clean with `git -C KinetiFrame checkout -- . && git -C KinetiFrame clean -fdq`) and leaves `app/build`.
 

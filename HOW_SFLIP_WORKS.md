@@ -6,6 +6,8 @@ only tested in CI/Robolectric and not on the phone, it says **UNVERIFIED**.
 
 Rules from the owner live in `CLAUDE.md` (branch, no FlipaClip, no cloud art, audio policy, reply style).
 
+**New here? Follow `docs/SETUP_STEP_BY_STEP.md` first** (install, first animation, laptop painter, optional models, troubleshooting, all links).
+
 ---
 
 ## 1. What happens when you press Start
@@ -243,10 +245,9 @@ Run builds, tests and CI waits in the background and keep working while they run
 
 ## 8. Known gaps (be honest)
 
-- Painted characters and multi-scene painting: partial; laptop key-pose painting not started.
-- Camera moves come from camera words only; Sflip does not choose shots by itself yet. Camera shake not built.
-- Lip-sync is a syllable-rate flap, not phonemes. Every eyed being gets a mouth wedge on a `jaw` joint, so animals talk with a moving mouth too.
-- Pose lock without `--controlnet` relies on img2img strength 0.55: limbs can drift. ControlNet path is
-  untested on real hardware (UNVERIFIED). Character look per scene comes from the reader; no per-character
-  reference image yet.
+- Painted characters and multi-scene painting: partial; the laptop repaints each drawn frame's sketch, but with no laptop only the backdrop is painted and characters are shapes.
+- Camera: moves come from camera words, shake, and an automatic slow push-in on feelings. Sflip does not plan shots (wide opening, close-ups) by itself yet.
+- Lip-sync: mouth shapes follow the letters of quoted speech (no audio, not real phonemes). Without quotes it is a steady flap. Every eyed being has a `jaw`, so animals talk too.
+- Not done yet: painted look with no laptop, squash-and-stretch/anticipation, hair/ear follow-through, painted-frame flicker check, phone-side painter swap, character cut-out.
+- Pose lock without `--controlnet` relies on img2img strength 0.55: limbs can drift. ControlNet, IP-Adapter, LCM-LoRA, style LoRA and the Ollama reader are untested on real hardware (UNVERIFIED).
 - Phone run of the whole Start -> canvas -> playback: **UNVERIFIED**.
