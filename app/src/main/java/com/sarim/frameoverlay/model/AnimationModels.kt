@@ -66,4 +66,6 @@ data class AnimationProject(
     val layerNames: Map<Int, String> = emptyMap(),
     /** Frame -> how black the screen is (0..1) for scene fades; drawn as an editable top layer. */
     val fades: Map<Int, Float> = emptyMap(),
+    /** Frame -> what each face is doing ("Girl: talking, mouth open, sad face"), told to the painter so it paints faces to the script. */
+    val faceNotes: Map<Int, String> = emptyMap(),
 )

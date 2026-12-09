@@ -178,7 +178,7 @@ object KinetiFrameProjectImporter {
                     var prev: Bitmap? = null
                     var prevFrame: AnimationFrame? = null
                     var prevBg: Int? = null
-                    computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] }.forEach { run ->
+                    computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] && project.fades[a] == project.fades[b] }.forEach { run ->
                         val frame = project.frames[run.startFrame]
                         val bgIndex = scenes.firstOrNull { run.startFrame in it.second }?.first
                         val backdrop = bgIndex?.let { fitted.getValue(it) }
@@ -215,7 +215,7 @@ object KinetiFrameProjectImporter {
                             painted
                         }
                         overlay?.recycle()
-                        frameCache.putFrame("main", run.startFrame, coverCrop(finished, width, height))
+                        frameCache.putFrame("main", run.startFrame, finishPainted(finished, project.fades[run.startFrame]).let { done -> coverCrop(done, width, height).also { done.recycle() } })
                         prev?.recycle()
                         prev = finished.takeIf { it !== painted }
                         prevFrame = frame
@@ -1011,6 +1011,13 @@ object KinetiFrameProjectImporter {
     }
 
     /** Every non-background layer of [frame] drawn onto one transparent bitmap. */
+    /** A painted frame made ready for the timeline: the scene fade (if any) darkens it. Returns a new bitmap. */
+    internal fun finishPainted(painted: Bitmap, fade: Float?): Bitmap {
+        val out = painted.copy(Bitmap.Config.ARGB_8888, true)
+        if (fade != null && fade > 0f) Canvas(out).drawColor(android.graphics.Color.argb((fade.coerceIn(0f, 1f) * 255).toInt(), 0, 0, 0))
+        return out
+    }
+
     internal fun characterOverlay(frame: AnimationFrame, bgIndex: Int, layerCount: Int, w: Int, h: Int): Bitmap =
         layersOverlay(frame, (1..layerCount).filter { it != bgIndex }, w, h)
 

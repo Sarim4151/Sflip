@@ -16,6 +16,7 @@ import com.sarim.frameoverlay.model.FillTarget
 import com.sarim.frameoverlay.model.NormalizedStroke
 import com.sarim.frameoverlay.model.StrokeLayer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -99,6 +100,7 @@ object NativeScriptDrawingCompiler {
         val stageHeightPx = plan.stage.heightPx.toFloat()
 
         val frames = ArrayList<AnimationFrame>(plan.totalFrames)
+        val faceNotes = HashMap<Int, String>()
         var totalDrawingPoints = 0L
         orderedScenes.forEachIndexed { sceneIndex, scene ->
             val sceneSubjectIds = if (scene.subjectIds.isNotEmpty()) {
@@ -147,6 +149,7 @@ object NativeScriptDrawingCompiler {
                         it.subjectId == subject.id && effectiveFrameIndex >= it.startFrame
                     }
                     val pose = evaluatePose(activeActions, effectiveFrameIndex)
+                    faceNote(subject, pose)?.let { note -> faceNotes.merge(frameIndex, note) { a, b -> "$a; $b" } }
                     val joints = jointsBySubjectId.getValue(subject.id)
                     val sortedParts = sortedPartsBySubjectId.getValue(subject.id)
                     val layerIndex = layerBySubjectId.getValue(subject.id)
@@ -277,6 +280,7 @@ object NativeScriptDrawingCompiler {
             frames = frames,
             layerNames = layerNames,
             fades = fadeFrames(orderedScenes),
+            faceNotes = faceNotes,
         )
         AnimationProjectQualityGate.requireValid(project)
         SflipDiagnostics.log("compiler", "succeeded", mapOf("frames" to project.frames.size, "layers" to project.layerNames.size, "strokes" to project.frames.sumOf { it.backgroundStrokes.size + it.foregroundStrokes.size }, "fills" to project.frames.sumOf { it.backgroundFills.size + it.foregroundFills.size }, "points" to totalDrawingPoints))
@@ -413,6 +417,27 @@ object NativeScriptDrawingCompiler {
      * straight-edged primitives and polygons ([smoothOverride] == false or legacy <=4-vertex closed parts).
      */
     private const val FADE_FRAMES = 8
+
+    /** What one being's face does in this pose, for the painter: mouth (talking or shut), eyes (open or blinking), feeling. */
+    internal fun faceNote(subject: com.sarim.frameoverlay.model.AnimationSubjectPlan, pose: Map<String, AnimationTransform2D>): String? {
+        val joints = subject.drawingBlueprint?.joints?.map { it.id }.orEmpty()
+        if ("eyes" !in joints) return null
+        val feeling = subject.continuityLocks.firstOrNull { it.startsWith("expression:") }?.removePrefix("expression:")
+        val parts = buildList {
+            if ("jaw" in joints) add(if (abs(pose["jaw"]?.rotationDegrees ?: 0f) > 8f) "talking, mouth open" else "mouth closed")
+            add(if ((pose["eyes"]?.scaleY ?: 1f) < 0.5f) "eyes closed, blinking" else "eyes open")
+            feeling?.let { add(FEELING_LOOK[it] ?: "$it face") }
+        }
+        return "${subject.name}: ${parts.joinToString(", ")}"
+    }
+
+    private val FEELING_LOOK = mapOf(
+        "sad" to "sad face, brows raised in the middle, downturned mouth",
+        "angry" to "angry face, brows pulled down, frowning",
+        "scared" to "scared face, wide eyes, small open mouth",
+        "happy" to "happy face, big smile",
+        "surprised" to "surprised face, wide eyes, round open mouth",
+    )
 
     /** Scenes marked "fade": the last frames go to black, the next scene's first frames come back. */
     internal fun fadeFrames(scenes: List<com.sarim.frameoverlay.model.AnimationScenePlan>): Map<Int, Float> {

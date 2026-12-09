@@ -575,4 +575,14 @@ class ArticulatedRigLibraryTest {
             assertTrue("$script -> ${p!!.subjects.map { it.name }}", p.subjects.any { it.name.equals(name, ignoreCase = true) || it.name.contains(name, ignoreCase = true) })
         }
     }
+
+    @Test
+    fun thePainterIsToldWhenAFaceTalksBlinksAndWhatItFeels() {
+        val project = NativeScriptDrawingCompiler.compile(plan("A sad girl says \"I lost my kite\" near a tree."))
+        val notes = project.faceNotes.values
+        assertTrue(notes.take(3).toString(), notes.any { "Girl: talking, mouth open" in it } && notes.any { "Girl: mouth closed" in it })
+        assertTrue("feeling is in every note", notes.all { "sad face" in it })
+        val long = NativeScriptDrawingCompiler.compile(plan("A boy stands near a tree for 6 seconds."))
+        assertTrue("blinks are told too", long.faceNotes.values.any { "eyes closed, blinking" in it } && long.faceNotes.values.any { "eyes open" in it })
+    }
 }

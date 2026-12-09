@@ -116,10 +116,10 @@ object StoryBackdropPainter {
             val sketch = java.io.ByteArrayOutputStream().use { out -> guide.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }
             val request = ArtworkGenerationRequest(
                 purpose = ArtworkGenerationPurpose.ANIMATION_KEY_CEL,
-                prompt = briefFor(text)?.let { b ->
-                    // The painter reads about 60 words: the place, then what each character looks like.
+                // Faces come first: the painter reads only about 60 words, and eyes/mouth must follow the script every frame.
+                prompt = (project.faceNotes[frameIndex]?.let { "faces painted as: $it. " } ?: "") + (briefFor(text)?.let { b ->
                     "storybook animation frame, ${b.scene.take(120)}. " + b.cast.take(3).joinToString(". ") { (n, look) -> "$n: ${look.take(80)}" }
-                } ?: ("storybook animation frame" + (if (cast.isNotEmpty()) " of $cast" else "") + ": ${text.trim().take(300)}"),
+                } ?: ("storybook animation frame" + (if (cast.isNotEmpty()) " of $cast" else "") + ": ${text.trim().take(300)}")),
                 widthPx = guide.width,
                 heightPx = guide.height,
                 seed = seed,

@@ -244,4 +244,16 @@ class LaptopPainterTest {
         val backdrop = runCatching { StoryBackdropPainter.paint(context, "A boy waves.", project("Park • background", "Boy • subject")) }.exceptionOrNull()!!
         assertTrue(backdrop.message!!, backdrop.message!!.contains("Background painting failed"))
     }
+
+    @Test
+    fun fadesDarkenPaintedFramesAndThePainterIsToldWhatEachFaceDoes() = runBlocking {
+        val painted = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF33AA33.toInt()) }
+        assertEquals(android.graphics.Color.BLACK, KinetiFrameProjectImporter.finishPainted(painted, 1f).getPixel(5, 5))
+        assertEquals("no fade leaves the paint as it is", 0xFF33AA33.toInt(), KinetiFrameProjectImporter.finishPainted(painted, null).getPixel(5, 5))
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF00FF00.toInt()) }
+        val talking = project("Park • background", "Boy • subject").copy(faceNotes = mapOf(0 to "Boy: talking, mouth open, eyes open, sad face"))
+        StoryBackdropPainter.framePainter(context, "A boy cries and says hello.", talking)!!(sketch, 0)
+        assertTrue(org.json.JSONObject(lastJob).getString("prompt").startsWith("faces painted as: Boy: talking, mouth open, eyes open, sad face."))
+    }
 }
