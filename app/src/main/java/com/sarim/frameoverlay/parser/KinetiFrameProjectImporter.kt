@@ -178,6 +178,8 @@ object KinetiFrameProjectImporter {
                     var prev: Bitmap? = null
                     var prevFrame: AnimationFrame? = null
                     var prevBg: Int? = null
+                    var flickerFrames = 0
+                    var worstJump = 0f
                     computeIdenticalRuns(project.frames.indices.toList()) { a, b -> project.frames[a] == project.frames[b] && project.fades[a] == project.fades[b] }.forEach { run ->
                         val frame = project.frames[run.startFrame]
                         val bgIndex = scenes.firstOrNull { run.startFrame in it.second }?.first
@@ -215,6 +217,12 @@ object KinetiFrameProjectImporter {
                             painted
                         }
                         overlay?.recycle()
+                        // Flicker check: a frame in the same scene whose whole picture jumps (not just the characters) is flagged.
+                        prev?.takeIf { prevBg == bgIndex && !finished.isRecycled && it.width == finished.width && it.height == finished.height }?.let {
+                            val jump = meanPixelDifference(it, finished)
+                            worstJump = maxOf(worstJump, jump)
+                            if (jump > FLICKER_JUMP) flickerFrames++
+                        }
                         frameCache.putFrame("main", run.startFrame, finishPainted(finished, project.fades[run.startFrame]).let { done -> coverCrop(done, width, height).also { done.recycle() } })
                         prev?.recycle()
                         prev = finished.takeIf { it !== painted }
@@ -229,6 +237,7 @@ object KinetiFrameProjectImporter {
                         onProgress(run.endFrameInclusive + 1, totalFrameCount)
                     }
                     prev?.recycle()
+                    SflipDiagnostics.log("importer", "painted_flicker_check", mapOf("flickerFrames" to flickerFrames, "worstMeanJump" to worstJump))
                 } else if (!hasExplicitLayers) {
                     project.frames.forEachIndexed { frameIndex, frame ->
                         val bitmap = withContext(Dispatchers.Default) {
@@ -1061,6 +1070,24 @@ object KinetiFrameProjectImporter {
         blendInto(out, pixels(painted), featherMask(movingNow, radius))
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, w, 0, 0, w, h) }
     }
+
+    /** Mean per-channel difference (0..255) between two same-size bitmaps, sampled on every 7th pixel. */
+    internal fun meanPixelDifference(a: Bitmap, b: Bitmap): Float {
+        val pa = pixels(a)
+        val pb = pixels(b)
+        var sum = 0L
+        var n = 0
+        var i = 0
+        while (i < pa.size) {
+            val x = pa[i]; val y = pb[i]
+            sum += kotlin.math.abs(((x shr 16) and 0xFF) - ((y shr 16) and 0xFF)) + kotlin.math.abs(((x shr 8) and 0xFF) - ((y shr 8) and 0xFF)) + kotlin.math.abs((x and 0xFF) - (y and 0xFF))
+            n += 3
+            i += 7
+        }
+        return if (n == 0) 0f else sum.toFloat() / n
+    }
+
+    private const val FLICKER_JUMP = 6f
 
     private fun pixels(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
 

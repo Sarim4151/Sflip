@@ -4,7 +4,7 @@ import android.graphics.Color
 
 /**
  * Deterministic gouache surface for polygon fills: opaque base colour modulated by pigment
- * mottling, horizontal brush streaks, paper grain, top-left form light and darker pooled edges.
+ * mottling, brush streaks that follow the shape (along tall shapes, across wide ones, diagonal otherwise), paper grain, top-left form light and darker pooled edges.
  * The texture is anchored to each shape's bounding box, so it travels with the shape and a held
  * shape renders identical pixels on every frame (no flicker, verifier's held-frame dedupe intact).
  */
@@ -14,12 +14,38 @@ internal object GouachePaint {
 
     /** Signed brightness offsets per texel, built once (~1 MB). */
     private val texture: FloatArray by lazy { buildTexture() }
+    /** Horizontal streak field; other directions read it through a swap or shear of (x, y). */
+    private val streaks: FloatArray by lazy { FloatArray(TILE * TILE) { i -> valueNoise(i and MASK, i / TILE, 128, 8, 37) * 0.022f } }
 
-    class Span(val minX: Int, val maxX: Int, val minY: Int, val maxY: Int, val seed: Int, val skyLike: Boolean)
+    class Span(val minX: Int, val maxX: Int, val minY: Int, val maxY: Int, val seed: Int, val skyLike: Boolean, val stroke: Int = ACROSS)
+
+    const val ACROSS = 0
+    const val ALONG = 1
+    const val DIAGONAL_DOWN = 2
+    const val DIAGONAL_UP = 3
 
     fun span(minX: Int, maxX: Int, minY: Int, maxY: Int, color: Int, skyLike: Boolean): Span {
         val h = mix(color * 0x9E3779B1.toInt())
-        return Span(minX, maxX, minY, maxY, h, skyLike)
+        val w = maxX - minX
+        val ht = maxY - minY
+        val stroke = when {
+            skyLike || w > ht * 2 -> ACROSS
+            ht > w * 1.6f -> ALONG
+            (h ushr 8) and 1 == 0 -> DIAGONAL_DOWN
+            else -> DIAGONAL_UP
+        }
+        return Span(minX, maxX, minY, maxY, h, skyLike, stroke)
+    }
+
+    internal fun streakAt(px: Int, py: Int, stroke: Int): Float {
+        val x = px and MASK
+        val y = py and MASK
+        return when (stroke) {
+            ALONG -> streaks[x * TILE + y]
+            DIAGONAL_DOWN -> streaks[((y + x) and MASK) * TILE + x]
+            DIAGONAL_UP -> streaks[((y - x) and MASK) * TILE + x]
+            else -> streaks[y * TILE + x]
+        }
     }
 
     /** Fills row[left..right] at pixel row [y] with painted [color]. */
@@ -29,7 +55,8 @@ internal object GouachePaint {
         val v = (y - s.minY) / h
         // Sky gets lighter toward the horizon; solid forms are lit from the top.
         val rowLight = if (s.skyLike) 0.08f * (v - 0.5f) else 0.09f * (0.5f - v)
-        val ty = ((y - s.minY + (s.seed ushr 16)) and MASK) * TILE
+        val sy = y - s.minY + (s.seed ushr 16)
+        val ty = (sy and MASK) * TILE
         val ox = s.seed and 0xFFFF
         val rim = ((right - left) * 0.08f).coerceIn(2f, 14f)
         val r0 = Color.red(color)
@@ -37,7 +64,7 @@ internal object GouachePaint {
         val b0 = Color.blue(color)
         for (x in left..right) {
             val u = (x - s.minX) / w
-            var f = 1f + rowLight + 0.035f * (0.5f - u) + texture[ty + ((x - s.minX + ox) and MASK)] * grain
+            var f = 1f + rowLight + 0.035f * (0.5f - u) + (texture[ty + ((x - s.minX + ox) and MASK)] + streakAt(x - s.minX + ox, sy, s.stroke)) * grain
             val edge = minOf(x - left, right - x)
             if (!s.skyLike && edge < rim) f -= 0.07f * grain * (1f - edge / rim)
             row[x] = Color.rgb(
@@ -53,10 +80,8 @@ internal object GouachePaint {
         for (y in 0 until TILE) for (x in 0 until TILE) {
             val mottle = valueNoise(x, y, 256, 256, 5) * 0.03f + valueNoise(x, y, 128, 128, 11) * 0.045f +
                 valueNoise(x, y, 32, 32, 23) * 0.03f
-            // shortcut: streaks are horizontal only; rotate per material if diagonal strokes are wanted.
-            val streak = valueNoise(x, y, 128, 8, 37) * 0.018f
             val grain = ((mix(x * 73856093 xor y * 19349663) and 0xFF) / 255f - 0.5f) * 0.025f
-            t[y * TILE + x] = mottle + streak + grain
+            t[y * TILE + x] = mottle + grain
         }
         return t
     }

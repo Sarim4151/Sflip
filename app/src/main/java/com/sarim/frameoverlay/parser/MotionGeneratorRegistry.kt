@@ -282,6 +282,9 @@ object MotionGeneratorRegistry {
     const val CAPE_TRAIL = 1500f
     const val CAPE_MAX = 16f
     const val TAIL_STIFFNESS = 0.22f
+    /** Hair/ear sway: degrees per stage-height moved in one frame (a jump bounces them), capped. */
+    const val HAIR_BOUNCE = 600f
+    const val SWAY_MAX = 14f
     const val TAIL_DAMPING = 0.78f
     /** Atoms turn once every 2 s at 24 fps. */
     const val SPIN_DEGREES_PER_FRAME = 7.5f
@@ -345,15 +348,23 @@ object MotionGeneratorRegistry {
         val byFrame = LinkedHashMap<Int, SampledStagePose>(samples.size)
         samples.forEach { sample -> byFrame[sample.frameIndex] = sample }
         var lastX: Float? = null
+        var lastY: Float? = null
         var capeAngle = 0f
         var tailAngle = 0f
         var tailVel = 0f
+        var swayAngle = 0f
+        var swayVel = 0f
         return byFrame.values.sortedBy { it.frameIndex }.map { sample ->
             val transforms = LinkedHashMap<String, AnimationTransform2D>()
             // Follow-through: the cape eases toward trailing behind the travel direction, and settles back when the body stops.
             val dx = lastX?.let { sample.x - it } ?: 0f
             lastX = sample.x
             capeAngle += ((dx * CAPE_TRAIL).coerceIn(-CAPE_MAX, CAPE_MAX) - capeAngle) * 0.3f
+            // Hair and ears: a spring pulled toward trailing the travel, so they lag on starts and overshoot on stops.
+            val dy = sample.y - (lastY ?: sample.y)
+            lastY = sample.y
+            swayVel = swayVel * TAIL_DAMPING + ((dx * CAPE_TRAIL + dy * HAIR_BOUNCE).coerceIn(-SWAY_MAX, SWAY_MAX) - swayAngle) * TAIL_STIFFNESS
+            swayAngle += swayVel
             transforms["root"] = AnimationTransform2D(
                 x = (sample.x - blueprint.anchorX) / blueprint.scaleX,
                 y = (sample.y - blueprint.anchorY) / blueprint.scaleY,
@@ -386,6 +397,12 @@ object MotionGeneratorRegistry {
                 tailVel = tailVel * TAIL_DAMPING - tailAngle * TAIL_STIFFNESS
                 tailAngle += tailVel
                 transforms["tail"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = tailAngle)
+            }
+            if (abs(swayAngle) > 0.05f) {
+                // Hanging parts (pivot on top) trail with +angle; upright ears (pivot at the base) with -angle.
+                listOf("hair" to 1f, "flop_ear" to 1f, "ears" to -1f).forEach { (id, sign) ->
+                    if (id in validJointIds && id !in transforms) transforms[id] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = swayAngle * sign)
+                }
             }
             if ("cape" in validJointIds && abs(capeAngle) > 0.05f) {
                 transforms["cape"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = capeAngle)

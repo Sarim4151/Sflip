@@ -184,7 +184,7 @@ class ArticulatedRigLibraryTest {
         fun parts(script: String) = blueprintWith(plan(script), "left_shin").second.parts
         val girl = parts("A girl waves at a dog.")
         listOf("left_eye", "right_eye", "left_pupil", "right_pupil", "left_brow", "left_cheek", "back_hair").forEach { id ->
-            assertTrue("missing $id", girl.any { it.id == id && it.jointId in setOf("head", "eyes", "gaze") })
+            assertTrue("missing $id", girl.any { it.id == id && it.jointId in setOf("head", "eyes", "gaze", "hair") })
         }
         val girlHairBottom = girl.first { it.id == "back_hair" }.points.maxOf { it.y }
         val boyHairBottom = parts("A boy walks from the left to the right across a grey floor.").first { it.id == "back_hair" }.points.maxOf { it.y }
@@ -723,5 +723,58 @@ class ArticulatedRigLibraryTest {
         val girl = p.subjects.first { it.name == "Girl" }
         val jaw = p.actions.first { it.subjectId == girl.id }.keyPoses.mapNotNull { it.jointTransforms["jaw"] }
         assertTrue("story speech rounds the mouth on the o sounds", jaw.any { it.scaleX < 0.85f })
+    }
+
+    @Test
+    fun longHairAndEarsSwayAfterTheBodyStops() {
+        for ((script, joint) in listOf("A girl walks to a tree." to "hair", "A dog walks to a tree." to "flop_ear", "A rabbit walks to a tree." to "ears")) {
+            val bp = plan(script).subjects.first { s -> s.drawingBlueprint!!.joints.any { it.id == joint } }.drawingBlueprint!!
+            assertTrue("$script: a part rides $joint", bp.parts.any { it.jointId == joint })
+            val samples = (0 until 40).map { i -> SampledStagePose(i, 0.2f + 0.006f * minOf(i, 15), 0.6f) }
+            val sway = MotionGeneratorRegistry.toKeyPosePlans(samples, bp).map { it.jointTransforms[joint]?.rotationDegrees ?: 0f }
+            assertTrue("$script: sways while moving", sway.take(15).any { abs(it) > 3f })
+            assertTrue("$script: overshoots after the stop", sway.drop(15).any { it * sway[14] < 0f })
+            assertTrue("$script: settles", abs(sway.last()) < 0.5f)
+        }
+    }
+
+    @Test
+    fun richerBackdropsFollowTheStoryWords() {
+        fun bg(script: String) = plan(script).subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts.map { it.id }
+        val valley = bg("A girl walks through the valley.")
+        assertTrue("mountain_range" in valley && valley.count { it.startsWith("snow_cap_") } == 4)
+        assertTrue(bg("A rabbit hops in the meadow.").count { it.startsWith("flower_head_") } == 7)
+        assertTrue("bed_frame" in bg("A boy sits in the bedroom."))
+        assertTrue("counter" in bg("A cat walks in the kitchen."))
+        assertTrue("bookshelf" in bg("A girl walks in the library."))
+        assertTrue(bg("A fox walks to a tree.").none { it == "mountain_range" || it.startsWith("flower_") })
+    }
+
+    @Test
+    fun firstShotOpensWithASettleUnlessTheCameraIsFixed() {
+        assertEquals("opening shot", plan("A dog walks to a tree.").shots.first().cameraIntent)
+        assertEquals(CameraIntentKind.FIXED, CameraIntentKind.parseOrNull(plan("A dog walks to a tree. Fixed camera.").shots.first().cameraIntent))
+        val p = plan("A dog walks to a tree.")
+        val report = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
+        assertTrue(report.failures.toString(), report.passed)
+    }
+
+    @Test
+    fun brushStreaksFollowTheShape() {
+        assertEquals(GouachePaint.ALONG, GouachePaint.span(0, 20, 0, 100, 0x336699, false).stroke)
+        assertEquals(GouachePaint.ACROSS, GouachePaint.span(0, 100, 0, 20, 0x336699, false).stroke)
+        assertEquals(GouachePaint.ACROSS, GouachePaint.span(0, 20, 0, 100, 0x336699, true).stroke)
+        assertTrue(GouachePaint.span(0, 50, 0, 50, 0x336699, false).stroke in setOf(GouachePaint.DIAGONAL_DOWN, GouachePaint.DIAGONAL_UP))
+        assertEquals(GouachePaint.streakAt(7, 300, GouachePaint.ACROSS), GouachePaint.streakAt(300, 7, GouachePaint.ALONG), 0f)
+        assertEquals(GouachePaint.streakAt(5, 10, GouachePaint.DIAGONAL_DOWN), GouachePaint.streakAt(6, 9, GouachePaint.DIAGONAL_DOWN) + 0f, 0.02f)
+    }
+
+    @Test
+    fun flickerCheckSeesAJumpingPictureButNotAnIdenticalOne() {
+        val a = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }
+        val b = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }
+        val c = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF6699CC.toInt()) }
+        assertEquals(0f, KinetiFrameProjectImporter.meanPixelDifference(a, b), 0f)
+        assertTrue(KinetiFrameProjectImporter.meanPixelDifference(a, c) > 6f)
     }
 }

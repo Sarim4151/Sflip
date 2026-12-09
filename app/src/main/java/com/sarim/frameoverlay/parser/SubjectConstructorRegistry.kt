@@ -686,6 +686,8 @@ object SubjectConstructorRegistry {
             AnimationDrawingJointPlan("eyes", "head", 0.50f, 0.197f),
             // Pupils ride their own joint inside the eyes so they can look toward another character.
             AnimationDrawingJointPlan("gaze", "eyes", 0.50f, 0.197f),
+            // Long hair hangs from the crown and sways behind the head (follow-through).
+            AnimationDrawingJointPlan("hair", "head", 0.50f, 0.09f),
             // Two-joint limbs: shoulder -> elbow, hip -> knee. Upper bones keep legacy IDs.
             AnimationDrawingJointPlan("left_arm", "torso", 0.36f, 0.36f),
             AnimationDrawingJointPlan("left_forearm", "left_arm", 0.31f, 0.465f),
@@ -1041,7 +1043,7 @@ object SubjectConstructorRegistry {
         } else {
             ellipsePoints(0.50f, 0.165f, 0.15f, 0.12f, 18)
         }
-        return AnimationDrawingPartPlan("back_hair", "head", points, true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.09f), 10, true)
+        return AnimationDrawingPartPlan("back_hair", if (long) "hair" else "head", points, true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.09f), 10, true)
     }
 
     private fun buildAnimal(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {
@@ -1220,6 +1222,7 @@ object SubjectConstructorRegistry {
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.65f),
                     AnimationDrawingJointPlan("head", "root", 0.70f, 0.48f),
+                    AnimationDrawingJointPlan("ears", "head", 0.70f, 0.37f),
                     AnimationDrawingJointPlan("back_leg", "root", 0.34f, 0.74f),
                     AnimationDrawingJointPlan("front_leg", "root", 0.62f, 0.74f),
                 )
@@ -1228,8 +1231,8 @@ object SubjectConstructorRegistry {
                     AnimationDrawingPartPlan("back_leg", "back_leg", ellipsePoints(0.36f, 0.84f, 0.12f, 0.10f, 12), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.36f, 0.84f), 1, true),
                     AnimationDrawingPartPlan("front_leg", "front_leg", capsule(0.58f, 0.72f, 0.68f, 0.94f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.63f, 0.83f), 2, false),
                     AnimationDrawingPartPlan("body", "root", ellipsePoints(0.46f, 0.66f, 0.24f, 0.18f, 18), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.46f, 0.66f), 3, true),
-                    AnimationDrawingPartPlan("ear_l", "head", ellipsePoints(0.66f, 0.22f, 0.05f, 0.17f, 12), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.66f, 0.22f), 4, true),
-                    AnimationDrawingPartPlan("ear_r", "head", ellipsePoints(0.74f, 0.22f, 0.05f, 0.17f, 12), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.74f, 0.22f), 5, true),
+                    AnimationDrawingPartPlan("ear_l", "ears", ellipsePoints(0.66f, 0.22f, 0.05f, 0.17f, 12), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.66f, 0.22f), 4, true),
+                    AnimationDrawingPartPlan("ear_r", "ears", ellipsePoints(0.74f, 0.22f, 0.05f, 0.17f, 12), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.74f, 0.22f), 5, true),
                     AnimationDrawingPartPlan("head", "head", ellipsePoints(0.71f, 0.48f, 0.13f, 0.12f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.71f, 0.48f), 6, true),
                     AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.76f, 0.45f), AnimationDrawingPoint(0.76f, 0.47f)), false, ColorRole.OUTLINE, null, null, 7, false),
                 )
@@ -1261,6 +1264,8 @@ object SubjectConstructorRegistry {
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.60f),
                     AnimationDrawingJointPlan("head", "root", 0.72f, 0.44f),
+                    // Ears sway after the head moves: a dog's flop ear hangs from its top, pointed ears stand on their base.
+                    if (isDog) AnimationDrawingJointPlan("flop_ear", "head", 0.68f, 0.31f) else AnimationDrawingJointPlan("ears", "head", 0.77f, 0.30f),
                     AnimationDrawingJointPlan("tail", "root", 0.22f, 0.52f),
                     AnimationDrawingJointPlan("back_leg", "root", 0.31f, 0.68f),
                     AnimationDrawingJointPlan("back_lower", "back_leg", 0.31f, 0.80f),
@@ -1286,10 +1291,10 @@ object SubjectConstructorRegistry {
                 if (isDog) {
                     parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.76f, 0.38f, 0.13f, 0.12f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.76f, 0.38f), 10, true)
                     parts += AnimationDrawingPartPlan("snout", "head", capsule(0.84f, 0.36f, 0.94f, 0.45f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.89f, 0.40f), 11, false)
-                    parts += AnimationDrawingPartPlan("ear_flop", "head", ellipsePoints(0.68f, 0.41f, 0.055f, 0.11f, 12), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.68f, 0.41f), 12, true)
+                    parts += AnimationDrawingPartPlan("ear_flop", "flop_ear", ellipsePoints(0.68f, 0.41f, 0.055f, 0.11f, 12), true, ColorRole.OUTLINE, ColorRole.HAIR, AnimationDrawingPoint(0.68f, 0.41f), 12, true)
                 } else {
-                    parts += AnimationDrawingPartPlan("ear_back", "head", listOf(AnimationDrawingPoint(0.68f, 0.30f), AnimationDrawingPoint(0.71f, 0.14f), AnimationDrawingPoint(0.77f, 0.28f), AnimationDrawingPoint(0.68f, 0.30f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.72f, 0.25f), 10, false)
-                    parts += AnimationDrawingPartPlan("ear_front", "head", listOf(AnimationDrawingPoint(0.76f, 0.29f), AnimationDrawingPoint(0.81f, 0.15f), AnimationDrawingPoint(0.85f, 0.30f), AnimationDrawingPoint(0.76f, 0.29f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.805f, 0.255f), 11, false)
+                    parts += AnimationDrawingPartPlan("ear_back", "ears", listOf(AnimationDrawingPoint(0.68f, 0.30f), AnimationDrawingPoint(0.71f, 0.14f), AnimationDrawingPoint(0.77f, 0.28f), AnimationDrawingPoint(0.68f, 0.30f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.72f, 0.25f), 10, false)
+                    parts += AnimationDrawingPartPlan("ear_front", "ears", listOf(AnimationDrawingPoint(0.76f, 0.29f), AnimationDrawingPoint(0.81f, 0.15f), AnimationDrawingPoint(0.85f, 0.30f), AnimationDrawingPoint(0.76f, 0.29f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.805f, 0.255f), 11, false)
                     parts += AnimationDrawingPartPlan("head", "head", ellipsePoints(0.77f, 0.38f, 0.13f, 0.13f, 16), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.77f, 0.38f), 12, true)
                 }
                 if (Regex("""\bdragons?\b""").containsMatchIn(desc)) {

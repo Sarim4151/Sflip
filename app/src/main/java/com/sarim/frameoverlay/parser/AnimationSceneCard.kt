@@ -1917,11 +1917,50 @@ object AnimationSceneCardPlanAssembler {
                 val y = groundY + (1f - groundY) * k / 4f
                 add("floorboard_$k", listOf(AnimationDrawingPoint(0f, y), AnimationDrawingPoint(1f, y)), null, ColorRole.WOOD, closed = false)
             }
+            // One furniture piece per room word, against the back wall on the left (the window stays clear).
+            val r = SubjectConstructorRegistry::rectanglePoints
+            when {
+                Regex("""\bkitchen\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                    add("counter", r(0.04f, groundY - 0.20f, 0.40f, groundY), ColorRole.WOOD, ColorRole.OUTLINE)
+                    add("counter_top", r(0.03f, groundY - 0.22f, 0.41f, groundY - 0.20f), ColorRole.STONE, ColorRole.OUTLINE)
+                }
+                Regex("""\bbedroom\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                    add("bed_frame", r(0.03f, groundY - 0.12f, 0.42f, groundY), ColorRole.WOOD, ColorRole.OUTLINE)
+                    add("bed_blanket", r(0.08f, groundY - 0.15f, 0.42f, groundY - 0.07f), ColorRole.RED, ColorRole.OUTLINE)
+                    add("pillow", SubjectConstructorRegistry.ellipsePoints(0.06f, groundY - 0.15f, 0.035f, 0.025f, 14), ColorRole.CLOUD, ColorRole.OUTLINE, smooth = true)
+                }
+                Regex("""\b(classroom|school)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ->
+                    add("blackboard", r(0.32f, 0.16f, 0.58f, 0.38f), ColorRole.SHADOW, ColorRole.WOOD)
+                Regex("""\b(library|study)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                    add("bookshelf", r(0.34f, 0.12f, 0.56f, groundY), ColorRole.WOOD, ColorRole.OUTLINE)
+                    (0 until 3).forEach { k ->
+                        val y = 0.16f + k * (groundY - 0.16f) / 3f
+                        add("books_$k", r(0.36f, y, 0.54f, y + (groundY - 0.16f) / 3f - 0.03f), listOf(ColorRole.RED, ColorRole.FOLIAGE, ColorRole.ACCENT)[k], ColorRole.OUTLINE)
+                    }
+                }
+            }
         } else {
             // Time of day from the story: night = moon and stars (no clouds); sunset/dawn = a low sun sinking behind the far hills.
             val night = Regex("""\b(night|midnight|moonlight|moonlit|starry)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
             if (Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) && !night) {
                 add("low_sun", SubjectConstructorRegistry.ellipsePoints(0.24f, groundY - 0.10f, 0.07f, 0.07f, 20), ColorRole.HIGHLIGHT, ColorRole.HIGHLIGHT, smooth = true)
+            }
+            if (Regex("""\b(mountains?|valley|alps|alpine|peaks?|highlands?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                // Far range behind the hills: sharp peaks, each with a white snow cap.
+                val peaks = listOf(0.12f to 0.30f, 0.34f to 0.36f, 0.58f to 0.27f, 0.82f to 0.33f)
+                val base = groundY - 0.06f
+                val outline = listOf(AnimationDrawingPoint(0f, base)) + peaks.flatMap { (x, h) ->
+                    listOf(AnimationDrawingPoint(x, base - h), AnimationDrawingPoint(x + 0.11f, base - h * 0.45f))
+                } + AnimationDrawingPoint(1f, base)
+                add("mountain_range", outline + AnimationDrawingPoint(0f, base), ColorRole.STONE, ColorRole.STONE)
+                peaks.forEachIndexed { i, _ ->
+                    // Cap follows the real slopes: a fifth of the way down each side, with a dip between.
+                    val peak = outline[1 + i * 2]
+                    fun down(o: AnimationDrawingPoint) = AnimationDrawingPoint(peak.x + (o.x - peak.x) * 0.2f, peak.y + (o.y - peak.y) * 0.2f)
+                    val l = down(outline[i * 2])
+                    val rt = down(outline[2 + i * 2])
+                    add("snow_cap_$i", listOf(peak, rt, AnimationDrawingPoint(peak.x, maxOf(l.y, rt.y) - 0.01f), l, peak), ColorRole.CLOUD, ColorRole.CLOUD)
+                }
             }
             ridge("far_hills", base = 0.10f, amp = 0.045f, freq = 1.3f, phase = 0.6f, fill = ColorRole.DISTANT_HILL)
             // Beach, desert and snow have no green hedge or grass; a beach gets a strip of sea on the horizon.
@@ -1949,6 +1988,15 @@ object AnimationSceneCardPlanAssembler {
                     AnimationDrawingPoint(x + 0.004f, y - 0.04f), AnimationDrawingPoint(x + 0.008f, y),
                     AnimationDrawingPoint(x + 0.02f, y - 0.028f),
                 ), null, ColorRole.FOLIAGE, closed = false)
+            }
+            if (!bare && !night && Regex("""\b(meadow|garden|park|field|spring|flowers?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                // Small flowers dotted through the near grass: a stem and a round painted head.
+                (0 until 7).forEach { i ->
+                    val x = 0.10f + i * 0.13f + (if (i % 2 == 0) -0.02f else 0.025f)
+                    val y = groundY + (1f - groundY) * (0.30f + 0.5f * ((i * 53) % 10) / 10f)
+                    add("flower_stem_$i", listOf(AnimationDrawingPoint(x, y), AnimationDrawingPoint(x + 0.003f, y - 0.035f)), null, ColorRole.FOLIAGE, closed = false)
+                    add("flower_head_$i", SubjectConstructorRegistry.ellipsePoints(x + 0.003f, y - 0.04f, 0.011f, 0.011f, 10), listOf(ColorRole.RED, ColorRole.ACCENT, ColorRole.HIGHLIGHT)[i % 3], ColorRole.OUTLINE, smooth = true)
+                }
             }
         }
         return parts

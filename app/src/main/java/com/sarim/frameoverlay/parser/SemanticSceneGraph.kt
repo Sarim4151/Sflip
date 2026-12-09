@@ -72,13 +72,16 @@ enum class CameraIntentKind {
     WIDE_SHOT,
     CLOSE_UP,
     FOLLOW,
-    SHAKE;
+    SHAKE,
+    /** Sflip's own opening: starts a little close, then eases back to the full scene and holds. */
+    OPENING;
 
     companion object {
         fun parseOrNull(raw: String?): CameraIntentKind? {
             if (raw.isNullOrBlank()) return null
             val lower = raw.trim().lowercase()
             return when {
+                "opening" in lower -> OPENING
                 "pan left" in lower || "pan_left" in lower -> PAN_LEFT
                 "pan right" in lower || "pan_right" in lower -> PAN_RIGHT
                 "zoom in" in lower || "zoom_in" in lower || "push in" in lower -> ZOOM_IN

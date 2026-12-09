@@ -404,6 +404,8 @@ object NativeScriptDrawingCompiler {
                 CameraIntentKind.FOLLOW -> Triple(-0.08f * t, 0f, 1f)
                 // Quick small jitter: about 25 sideways and 18 up-down wobbles over the shot.
                 CameraIntentKind.SHAKE -> Triple(0.012f * sin(t * 157f), 0.010f * cos(t * 113f), 1.03f)
+                // Never below 1 (no edges past the picture); still after the first quarter, so later frames stay held.
+                CameraIntentKind.OPENING -> Triple(0f, 0f, 1f + OPENING_ZOOM * (1f - MotionEasing.EASE_IN_OUT.evaluate((t / 0.25f).coerceAtMost(1f))))
             }
         }
         val effectiveZoom = 1f + (zoom - 1f) * parallaxWeight
@@ -417,6 +419,7 @@ object NativeScriptDrawingCompiler {
      * straight-edged primitives and polygons ([smoothOverride] == false or legacy <=4-vertex closed parts).
      */
     private const val FADE_FRAMES = 8
+    private const val OPENING_ZOOM = 0.10f
 
     /** What one being's face does in this pose, for the painter: mouth (talking or shut), eyes (open or blinking), feeling. */
     internal fun faceNote(subject: com.sarim.frameoverlay.model.AnimationSubjectPlan, pose: Map<String, AnimationTransform2D>): String? {
