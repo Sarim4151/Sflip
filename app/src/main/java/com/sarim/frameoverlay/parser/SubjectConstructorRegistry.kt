@@ -902,6 +902,35 @@ object SubjectConstructorRegistry {
                 part("tube", "root", pts(0.30f, 0.10f, 0.44f, 0.06f, 0.56f, 0.44f, 0.46f, 0.50f, 0.30f, 0.10f), ColorRole.METAL, AnimationDrawingPoint(0.43f, 0.28f), 3).copy(smooth = false),
                 part("eyepiece", "root", roundedRectanglePoints(0.26f, 0.02f, 0.44f, 0.10f, 0.3f, 3), ColorRole.OUTLINE, AnimationDrawingPoint(0.35f, 0.06f), 4),
             )
+            "sword" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("blade", "root", pts(0.46f, 0.04f, 0.54f, 0.04f, 0.56f, 0.66f, 0.44f, 0.66f), ColorRole.METAL, AnimationDrawingPoint(0.5f, 0.35f), 0).copy(smooth = false),
+                part("guard", "root", roundedRectanglePoints(0.28f, 0.66f, 0.72f, 0.72f, 0.3f, 3), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.69f), 1),
+                part("grip", "root", roundedRectanglePoints(0.46f, 0.72f, 0.54f, 0.92f, 0.4f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.82f), 2),
+                part("pommel", "root", ellipsePoints(0.5f, 0.95f, 0.05f, 0.04f, 8), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.95f), 3),
+            )
+            "book" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("cover", "root", roundedRectanglePoints(0.10f, 0.10f, 0.92f, 0.94f, 0.08f, 3), color, AnimationDrawingPoint(0.5f, 0.5f), 0),
+                part("pages", "root", roundedRectanglePoints(0.16f, 0.16f, 0.88f, 0.90f, 0.05f, 3), ColorRole.CLOUD, AnimationDrawingPoint(0.5f, 0.55f), 1),
+                part("spine", "root", pts(0.10f, 0.10f, 0.20f, 0.14f, 0.20f, 0.92f, 0.10f, 0.94f), ColorRole.SHADOW, AnimationDrawingPoint(0.15f, 0.5f), 2).copy(smooth = false),
+                part("title_line", "root", pts(0.34f, 0.40f, 0.76f, 0.40f), null, null, 3, closed = false),
+            )
+            "guitar" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("neck", "root", roundedRectanglePoints(0.46f, 0.02f, 0.54f, 0.52f, 0.3f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.28f), 0),
+                part("body_upper", "root", ellipsePoints(0.5f, 0.62f, 0.24f, 0.17f, 16), color, AnimationDrawingPoint(0.5f, 0.62f), 1),
+                part("body_lower", "root", ellipsePoints(0.5f, 0.80f, 0.32f, 0.17f, 16), color, AnimationDrawingPoint(0.5f, 0.82f), 2),
+                part("sound_hole", "root", ellipsePoints(0.5f, 0.72f, 0.07f, 0.05f, 10), ColorRole.OUTLINE, AnimationDrawingPoint(0.5f, 0.72f), 3),
+                part("strings", "root", pts(0.5f, 0.04f, 0.5f, 0.84f), null, null, 4, closed = false),
+            )
+            "phone" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("phone_body", "root", roundedRectanglePoints(0.26f, 0.04f, 0.74f, 0.96f, 0.15f, 4), ColorRole.OUTLINE, AnimationDrawingPoint(0.5f, 0.5f), 0),
+                part("screen", "root", roundedRectanglePoints(0.32f, 0.12f, 0.68f, 0.86f, 0.08f, 3), ColorRole.WATER, AnimationDrawingPoint(0.5f, 0.5f), 1),
+            )
+            "computer" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("monitor", "root", roundedRectanglePoints(0.06f, 0.06f, 0.94f, 0.66f, 0.06f, 3), ColorRole.STONE, AnimationDrawingPoint(0.5f, 0.36f), 0),
+                part("screen", "root", roundedRectanglePoints(0.12f, 0.12f, 0.88f, 0.60f, 0.04f, 3), ColorRole.WATER, AnimationDrawingPoint(0.5f, 0.36f), 1),
+                part("stand", "root", roundedRectanglePoints(0.42f, 0.66f, 0.58f, 0.82f, 0.2f, 3), ColorRole.STONE, AnimationDrawingPoint(0.5f, 0.74f), 2),
+                part("keyboard", "root", roundedRectanglePoints(0.14f, 0.84f, 0.86f, 0.96f, 0.3f, 3), ColorRole.SHADOW, AnimationDrawingPoint(0.5f, 0.9f), 3),
+            )
             "flask" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
                 part("glass", "root", pts(0.40f, 0.04f, 0.60f, 0.04f, 0.60f, 0.38f, 0.90f, 0.86f, 0.86f, 0.95f, 0.14f, 0.95f, 0.10f, 0.86f, 0.40f, 0.38f, 0.40f, 0.04f), ColorRole.CLOUD, AnimationDrawingPoint(0.5f, 0.3f), 0),
                 part("liquid", "root", pts(0.27f, 0.62f, 0.73f, 0.62f, 0.88f, 0.87f, 0.85f, 0.93f, 0.15f, 0.93f, 0.12f, 0.87f, 0.27f, 0.62f), color, AnimationDrawingPoint(0.5f, 0.8f), 1),
@@ -1244,6 +1273,9 @@ object SubjectConstructorRegistry {
             )
             return ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts, "rocket", 0.88f)
         }
+        vehicleByHint(descriptor, subject.color)?.let { (joints, parts, kind, secondary) ->
+            return ConstructedSubjectGeometry(subject.width, subject.height, joints, parts.mapIndexed { i, p -> p.copy(depthOrder = i) }, kind, 0.95f, secondary)
+        }
         val joints = listOf(
             AnimationDrawingJointPlan("root", null, 0.50f, 0.58f),
             AnimationDrawingJointPlan("rear_wheel", "root", 0.27f, 0.80f),
@@ -1267,6 +1299,67 @@ object SubjectConstructorRegistry {
             AnimationDrawingPartPlan("front_spoke", "front_wheel", listOf(AnimationDrawingPoint(0.73f, 0.69f), AnimationDrawingPoint(0.73f, 0.91f)), false, ColorRole.METAL, null, null, 6, false),
         )
         return ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "vehicle", 0.95f, listOf("rear_wheel", "front_wheel"))
+    }
+
+    private data class VehicleBody(val joints: List<AnimationDrawingJointPlan>, val parts: List<AnimationDrawingPartPlan>, val kind: String, val secondary: List<String>)
+
+    private fun poly(id: String, joint: String, fill: ColorRole?, seed: AnimationDrawingPoint?, smooth: Boolean, vararg xy: Float): AnimationDrawingPartPlan =
+        AnimationDrawingPartPlan(id, joint, xy.toList().chunked(2).map { (x, y) -> AnimationDrawingPoint(x, y) }.let { if (it.size < 4) it + it.first() else it }, true, ColorRole.OUTLINE, fill, seed, 0, smooth)
+
+    private fun line(id: String, joint: String, role: ColorRole, vararg xy: Float): AnimationDrawingPartPlan =
+        AnimationDrawingPartPlan(id, joint, xy.toList().chunked(2).map { (x, y) -> AnimationDrawingPoint(x, y) }, false, role, null, null, 0, false)
+
+    private fun wheel(id: String, joint: String, cx: Float, cy: Float, r: Float) = listOf(
+        AnimationDrawingPartPlan(id, joint, ellipsePoints(cx, cy, r, r * 1.5f, 16), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(cx, cy), 0, true),
+        line("${id}_spoke", joint, ColorRole.METAL, cx, cy - r * 1.5f, cx, cy + r * 1.5f),
+    )
+
+    /** Boats, ships, trains, bicycles, motorcycles, aeroplanes and helicopters, chosen by the story word's hint. */
+    private fun vehicleByHint(d: String, color: ColorRole): VehicleBody? {
+        fun has(w: String) = Regex("""\b($w)\b""").containsMatchIn(d)
+        val root = AnimationDrawingJointPlan("root", null, 0.50f, 0.58f)
+        val wheels = listOf(AnimationDrawingJointPlan("rear_wheel", "root", 0.27f, 0.80f), AnimationDrawingJointPlan("front_wheel", "root", 0.73f, 0.80f))
+        return when {
+            has("boat|ship|sailboat|canoe|yacht|ferry") -> {
+                val big = has("ship|ferry")
+                VehicleBody(listOf(root), listOf(
+                    poly("hull", "root", ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.78f), false, 0.04f, 0.66f, 0.96f, 0.66f, 0.80f, 0.92f, 0.20f, 0.92f),
+                    line("mast", "root", ColorRole.OUTLINE, 0.50f, 0.66f, 0.50f, 0.06f),
+                    if (big) poly("funnel", "root", ColorRole.RED, AnimationDrawingPoint(0.5f, 0.45f), false, 0.38f, 0.36f, 0.62f, 0.36f, 0.62f, 0.66f, 0.38f, 0.66f)
+                    else poly("sail", "root", ColorRole.CLOUD, AnimationDrawingPoint(0.62f, 0.38f), false, 0.52f, 0.10f, 0.52f, 0.62f, 0.90f, 0.62f),
+                    poly("cabin", "root", color, AnimationDrawingPoint(0.30f, 0.56f), false, 0.18f, 0.48f, 0.38f, 0.48f, 0.38f, 0.66f, 0.18f, 0.66f),
+                ), if (big) "ship" else "boat", emptyList())
+            }
+            has("train|locomotive") -> VehicleBody(listOf(root) + wheels, listOf(
+                poly("carriage", "root", ColorRole.WOOD, AnimationDrawingPoint(0.22f, 0.50f), false, 0.02f, 0.30f, 0.38f, 0.30f, 0.38f, 0.78f, 0.02f, 0.78f),
+                poly("boiler", "root", color, AnimationDrawingPoint(0.66f, 0.56f), true, 0.42f, 0.38f, 0.92f, 0.38f, 0.94f, 0.76f, 0.42f, 0.76f),
+                poly("cab", "root", color, AnimationDrawingPoint(0.50f, 0.30f), false, 0.42f, 0.14f, 0.58f, 0.14f, 0.58f, 0.38f, 0.42f, 0.38f),
+                poly("chimney", "root", ColorRole.SHADOW, AnimationDrawingPoint(0.82f, 0.28f), false, 0.76f, 0.16f, 0.88f, 0.16f, 0.86f, 0.38f, 0.78f, 0.38f),
+                poly("window", "root", ColorRole.SKY_BG, AnimationDrawingPoint(0.50f, 0.25f), false, 0.45f, 0.18f, 0.55f, 0.18f, 0.55f, 0.30f, 0.45f, 0.30f),
+            ) + wheel("rear_wheel", "rear_wheel", 0.27f, 0.80f, 0.08f) + wheel("front_wheel", "front_wheel", 0.73f, 0.80f, 0.08f), "train", listOf("rear_wheel", "front_wheel"))
+            has("bicycle|bike|motorcycle|scooter|motorbike") -> VehicleBody(listOf(root) + wheels.map { it.copy(bindY = 0.76f) }, listOf(
+                line("frame", "root", ColorRole.OUTLINE, 0.27f, 0.76f, 0.46f, 0.40f, 0.70f, 0.40f, 0.73f, 0.76f),
+                line("fork", "root", ColorRole.OUTLINE, 0.70f, 0.40f, 0.62f, 0.22f),
+                line("seat_post", "root", ColorRole.OUTLINE, 0.46f, 0.40f, 0.34f, 0.30f),
+                poly("seat", "root", color, AnimationDrawingPoint(0.34f, 0.29f), false, 0.28f, 0.28f, 0.42f, 0.28f, 0.40f, 0.32f, 0.30f, 0.32f),
+            ) + wheel("rear_wheel", "rear_wheel", 0.27f, 0.76f, 0.13f) + wheel("front_wheel", "front_wheel", 0.73f, 0.76f, 0.13f), "bicycle", listOf("rear_wheel", "front_wheel"))
+            has("airplane|aeroplane|plane|jet|aircraft") -> VehicleBody(listOf(root), listOf(
+                poly("tail_fin", "root", ColorRole.RED, AnimationDrawingPoint(0.16f, 0.30f), false, 0.06f, 0.18f, 0.22f, 0.44f, 0.08f, 0.50f),
+                poly("fuselage", "root", color, AnimationDrawingPoint(0.5f, 0.52f), true, 0.04f, 0.50f, 0.20f, 0.40f, 0.82f, 0.40f, 0.96f, 0.50f, 0.82f, 0.62f, 0.20f, 0.62f),
+                poly("wing", "root", ColorRole.STONE, AnimationDrawingPoint(0.50f, 0.58f), false, 0.38f, 0.52f, 0.62f, 0.52f, 0.46f, 0.86f, 0.34f, 0.86f),
+                poly("cockpit", "root", ColorRole.SKY_BG, AnimationDrawingPoint(0.82f, 0.46f), true, 0.74f, 0.42f, 0.90f, 0.43f, 0.92f, 0.50f, 0.74f, 0.50f),
+            ), "airplane", emptyList())
+            has("helicopter|chopper") -> VehicleBody(listOf(root, AnimationDrawingJointPlan("rotor", "root", 0.50f, 0.20f)), listOf(
+                poly("tail_boom", "root", color, AnimationDrawingPoint(0.14f, 0.52f), false, 0.02f, 0.46f, 0.34f, 0.50f, 0.34f, 0.58f, 0.02f, 0.54f),
+                poly("cabin", "root", color, AnimationDrawingPoint(0.56f, 0.56f), true, 0.30f, 0.50f, 0.50f, 0.34f, 0.80f, 0.40f, 0.90f, 0.62f, 0.76f, 0.78f, 0.32f, 0.78f),
+                poly("window", "root", ColorRole.SKY_BG, AnimationDrawingPoint(0.70f, 0.52f), true, 0.62f, 0.42f, 0.80f, 0.45f, 0.84f, 0.58f, 0.62f, 0.58f),
+                line("mast", "root", ColorRole.OUTLINE, 0.50f, 0.34f, 0.50f, 0.20f),
+                line("rotor_blades", "rotor", ColorRole.OUTLINE, 0.06f, 0.20f, 0.94f, 0.20f),
+                line("skid", "root", ColorRole.OUTLINE, 0.34f, 0.88f, 0.84f, 0.88f),
+                line("skid_leg", "root", ColorRole.OUTLINE, 0.46f, 0.78f, 0.46f, 0.88f),
+            ), "helicopter", listOf("rotor"))
+            else -> null
+        }
     }
 
     private fun buildFurniture(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {

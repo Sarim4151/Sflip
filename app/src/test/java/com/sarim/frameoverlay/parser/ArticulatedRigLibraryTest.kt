@@ -249,14 +249,14 @@ class ArticulatedRigLibraryTest {
     fun missesAreNotesAndOnlyApprovedLessonsChangeTheDrawing() {
         WordLessons.reset()
         try {
-            val script = "A helicopter flies up."
+            val script = "A waterfall flies up."
             assertTrue("unknown word is not drawn", DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f) == null)
-            assertEquals("the miss is noted", 1, WordLessons.misses["helicopter"])
+            assertEquals("the miss is noted", 1, WordLessons.misses["waterfall"])
             assertTrue("a note alone changes nothing", DeterministicSceneCardFallback.tryBuildPlan(script, 24, stage, 3f) == null)
-            WordLessons.approve("helicopter", "rocket")
+            WordLessons.approve("waterfall", "rocket")
             val learned = plan(script)
-            assertTrue("approved word is drawn, named by the story word, with a rocket body", learned.subjects.any { it.name == "Helicopter" })
-            assertTrue("miss list cleared", "helicopter" !in WordLessons.misses)
+            assertTrue("approved word is drawn, named by the story word, with a rocket body", learned.subjects.any { it.name == "Waterfall" })
+            assertTrue("miss list cleared", "waterfall" !in WordLessons.misses)
         } finally {
             WordLessons.reset()
         }
@@ -286,17 +286,17 @@ class ArticulatedRigLibraryTest {
     fun lessonsAreVersionedPromotedOnlyByVerifiedStoriesAndCanBeRolledBack() {
         WordLessons.reset()
         try {
-            WordLessons.approve("helicopter", "rocket")
+            WordLessons.approve("waterfall", "rocket")
             val v1 = WordLessons.version
-            assertEquals(WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["helicopter"]!!.status)
+            assertEquals(WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["waterfall"]!!.status)
             WordLessons.recordVerifiedStory("A cat walks to a tree.")
-            assertEquals("a story without the word promotes nothing", WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["helicopter"]!!.status)
-            WordLessons.recordVerifiedStory("A helicopter flies up.")
-            assertEquals(WordLessons.Status.VERIFIED, WordLessons.lessons["helicopter"]!!.status)
+            assertEquals("a story without the word promotes nothing", WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["waterfall"]!!.status)
+            WordLessons.recordVerifiedStory("A waterfall flies up.")
+            assertEquals(WordLessons.Status.VERIFIED, WordLessons.lessons["waterfall"]!!.status)
             WordLessons.approve("airplane", "rocket")
             WordLessons.rollback(v1)
             assertTrue("later lesson undone", "airplane" !in WordLessons.lessons)
-            assertEquals("earlier lesson kept, back to its state at v1", WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["helicopter"]!!.status)
+            assertEquals("earlier lesson kept, back to its state at v1", WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["waterfall"]!!.status)
             assertTrue("rollback is itself recorded", WordLessons.history.last().action == "rollback")
         } finally {
             WordLessons.reset()
@@ -427,6 +427,27 @@ class ArticulatedRigLibraryTest {
         val reason = LocalScriptBrain.memoryShortfall(1200 * mib, 965 * mib)
         assertNotNull("INT8 refused with 1.2 GB free", reason)
         assertTrue(reason!!, reason.contains("smaller model"))
+    }
+
+    @Test
+    fun vehiclesAndPropsThatWereRefusedAreNowDrawnAndMove() {
+        fun parts(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.map { it.id }
+        assertTrue("hull" in parts("A boat sails to the right.", "Boat"))
+        assertTrue("boiler" in parts("A train moves to the right.", "Train"))
+        assertTrue("front_wheel" in parts("A bicycle rides to the right.", "Bicycle"))
+        assertTrue("wing" in parts("An airplane flies up.", "Airplane"))
+        assertTrue("rotor_blades" in parts("A helicopter flies to the right.", "Helicopter"))
+        assertTrue("blade" in parts("A sword lies on the ground.", "Sword"))
+        assertTrue("pages" in parts("A girl picks up a book.", "Book"))
+        assertTrue("sound_hole" in parts("A boy walks to a guitar.", "Guitar"))
+        assertTrue("screen" in parts("A girl walks to a computer.", "Computer"))
+        val boat = plan("A boat sails to the right.")
+        val b = boat.subjects.first { it.name == "Boat" }
+        val xs = boat.actions.filter { it.subjectId == b.id }.flatMap { it.keyPoses }.map { it.jointTransforms.getValue("root").x }
+        assertTrue("boat moves", xs.max() - xs.min() > 0.1f)
+        val heli = plan("A helicopter flies to the right.")
+        val h = heli.subjects.first { it.name == "Helicopter" }
+        assertTrue("rotor blurs", heli.actions.filter { it.subjectId == h.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms["rotor"]?.scaleX }.distinct().size > 5)
     }
 
     @Test

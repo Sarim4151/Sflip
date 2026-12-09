@@ -127,7 +127,7 @@ enum class MotionKind {
                 Regex("""\b(rotate|rotates|rotating|spin|spins|spinning|tilt)\b""").containsMatchIn(lower) -> ROTATE
                 Regex("""\b(scale|scales|scaling|shrink|shrinks|shrinking|expand|zoom)\b""").containsMatchIn(lower) -> SCALE
                 Regex("""\b(slide|slides|sliding|glide|glides|gliding|skid|skids)\b""").containsMatchIn(lower) -> SLIDE
-                Regex("""\b(move|moves|moving|drive|drives|driving|travel|cross|drift|push|drag|shift|launch|launches|rise|rises|float|floats)\b""").containsMatchIn(lower) -> MOVE
+                Regex("""\b(move|moves|moving|drive|drives|driving|sail|sails|sailing|ride|rides|riding|cruise|cruises|steam|steams|speed|speeds|travel|cross|drift|push|drag|shift|launch|launches|rise|rises|float|floats)\b""").containsMatchIn(lower) -> MOVE
                 Regex("""\b(stop[_\s-]?and[_\s-]?hold|hold|holds|holding|stop|stops|stopped|rest|rests|resting|still|stationary|idle|motionless|wait|freeze|watch|watches|watching)\b""").containsMatchIn(lower) -> STOP_AND_HOLD
                 else -> MOVE
             }
@@ -336,6 +336,9 @@ object MotionGeneratorRegistry {
             }
             if ("helix" in validJointIds) { // DNA turns: width swings like a twisting ribbon
                 transforms["helix"] = AnimationTransform2D(x = 0f, y = 0f, scaleX = 0.3f + 0.7f * abs(kotlin.math.cos(sample.frameIndex * 0.08f)))
+            }
+            if ("rotor" in validJointIds) { // blades blur: width swings fast between full and thin
+                transforms["rotor"] = AnimationTransform2D(x = 0f, y = 0f, scaleX = 0.15f + 0.85f * abs(kotlin.math.cos(sample.frameIndex * 1.1f)))
             }
             if ("spin" in validJointIds) {
                 transforms["spin"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = (sample.frameIndex * SPIN_DEGREES_PER_FRAME) % 360f)

@@ -82,8 +82,11 @@ Rules the parser follows:
   painted backdrop does not move with the camera; characters and props do. "Camera shakes" = steady (not built).
 - **Goes to the Qwen model instead** (built-in parser steps aside): a scene over 800 characters, or any
   scene the built-in parser cannot build.
-- **Refused words** (built-in parser stops, the word is noted as a miss): airplane, helicopter, 
-   waterfall, bicycle, motorcycle, train, boat, ship, sword, guitar, violin, book, phone, computer.
+- **Refused words** (built-in parser stops, the word is noted as a miss): waterfall.
+- **Vehicles and objects**: boat/ship/canoe/yacht (hull, sail or funnel), train/locomotive (boiler, cab, spinning
+  wheels), bicycle/bike/motorcycle/scooter (spinning wheels), airplane/jet (wing, tail), helicopter (rotor that
+  blurs), sword/dagger, book/notebook/diary, guitar/violin/banjo, phone, computer/laptop/TV. Verbs sail, ride,
+  cruise, steam, speed, drive and fly move them.
 
 Longer or multi-scene stories: see `docs/SCRIPT_WRITING_GUIDE.md` (scene template for the model path).
 

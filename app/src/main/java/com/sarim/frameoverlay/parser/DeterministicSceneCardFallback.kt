@@ -44,7 +44,7 @@ object DeterministicSceneCardFallback {
         RegexOption.IGNORE_CASE,
     )
     private val unsupportedNounPattern = Regex(
-        """\b(airplane|helicopter|waterfall|bicycle|motorcycle|train|boat|ship|sword|guitar|violin|book|phone|computer)\b""",
+        """\b(waterfall)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val durationSecPattern = Regex("""\b(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b""", RegexOption.IGNORE_CASE)
@@ -112,6 +112,16 @@ object DeterministicSceneCardFallback {
         EntityTemplate("ellipse", Regex("""\b(?:ellipse|oval)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ELLIPSE, "ellipse", null, 0.24f, 0.14f, ColorRole.ACCENT),
         EntityTemplate("polygon", Regex("""\b(?:pentagon|hexagon|octagon|diamond|star|polygon)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.POLYGON, "polygon", null, 0.18f, 0.18f, ColorRole.ACCENT),
         EntityTemplate("rocket", Regex("""\brocket\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "rocket", "rocket", 0.14f, 0.30f, ColorRole.HIGHLIGHT),
+        EntityTemplate("boat", Regex("""\b(?:boat|boats|ship|ships|sailboat|canoe|yacht|ferry)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "boat", "boat", 0.26f, 0.2f, ColorRole.ACCENT, nameFromWord = true),
+        EntityTemplate("train", Regex("""\b(?:train|trains|locomotive)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "train", "train", 0.34f, 0.18f, ColorRole.RED, nameFromWord = true),
+        EntityTemplate("bicycle", Regex("""\b(?:bicycle|bicycles|bike|motorcycle|motorbike|scooter)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "bicycle", "bicycle", 0.18f, 0.16f, ColorRole.ACCENT, nameFromWord = true),
+        EntityTemplate("airplane", Regex("""\b(?:airplane|airplanes|aeroplane|plane|jet|aircraft)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "airplane", "airplane", 0.26f, 0.14f, ColorRole.HIGHLIGHT, nameFromWord = true),
+        EntityTemplate("helicopter", Regex("""\b(?:helicopter|helicopters|chopper)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "helicopter", "helicopter", 0.24f, 0.16f, ColorRole.RED, nameFromWord = true),
+        EntityTemplate("sword", Regex("""\b(?:sword|swords|blade|dagger|saber|sabre)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "sword", "sword", 0.04f, 0.2f, ColorRole.METAL, nameFromWord = true),
+        EntityTemplate("book", Regex("""\b(?:book|books|notebook|diary|journal)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "book", "book", 0.08f, 0.1f, ColorRole.RED, nameFromWord = true),
+        EntityTemplate("guitar", Regex("""\b(?:guitar|guitars|violin|violins|banjo|ukulele)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "guitar", "guitar", 0.08f, 0.2f, ColorRole.WOOD, nameFromWord = true),
+        EntityTemplate("phone", Regex("""\b(?:phone|phones|smartphone|mobile)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "phone", "phone", 0.04f, 0.1f, ColorRole.OUTLINE, nameFromWord = true),
+        EntityTemplate("computer", Regex("""\b(?:computer|computers|laptop|monitor|tv|television)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.BALL, "computer", "computer", 0.14f, 0.14f, ColorRole.STONE, nameFromWord = true),
         EntityTemplate("car", Regex("""\b(?:car|truck|bus|van|vehicle|taxi|jeep|tractor|ambulance|firetruck)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.VEHICLE, "car", "car", 0.24f, 0.15f, ColorRole.RED),
         EntityTemplate("butterfly", Regex("""\b(?:butterfly|moth|monarch)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "butterfly", "butterfly", 0.09f, 0.08f, ColorRole.ACCENT),
         EntityTemplate("bird", Regex("""\b(?:bird|sparrow|robin|crow|eagle|owl|pigeon|dove|parrot)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "bird", "bird", 0.12f, 0.11f, ColorRole.WATER),
