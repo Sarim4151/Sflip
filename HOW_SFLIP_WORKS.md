@@ -75,6 +75,7 @@ Rules the parser follows:
 - **Talking**: says / asks / shouts / replies / whispers / tells / talks / speaks. The speaker is the nearest
   person or animal named before the verb; only that person's mouth moves; the listener stands still.
 - **Every being** (people, animals, creatures, robots) has round eyes, blinks about every 3 s, and is named by
+- **Feelings on faces** (people and animals): words like cries/sad, angry, scared, happy/smiles colour the nearest being named before them (else the first). Sad = brows slant up inside + frown; angry = brows slant down inside; scared = wide eyes + open mouth; happy = smile. Other beings keep a neutral face. Two people of the same word family (boy + girl) share one drawing, so name them differently (boy + teacher).
   your word ("Fox", "Girl"). Animals can speak too (they gesture and nod; only people have a moving mouth).
 - **Camera words** work on the built-in parser: one sentence per scene such as "The camera zooms in.",
   "Pan left.", "Camera follows the fox.", "Close-up on the girl.", "Wide shot of the valley." becomes the

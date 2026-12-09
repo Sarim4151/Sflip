@@ -451,6 +451,23 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun feelingsShowOnTheFaceOfTheRightCharacter() {
+        fun brow(p: AnimationProductionPlan, who: String): List<AnimationDrawingPoint> =
+            p.subjects.first { it.name == who }.drawingBlueprint!!.parts.first { it.id == "left_brow" }.points
+        val sad = plan("A girl cries near a tree.")
+        val b = brow(sad, "Girl")
+        assertTrue("sad: inner brow end is higher than the outer", b.last().y < b.first().y)
+        val angry = brow(plan("A boy is angry near a tree."), "Boy")
+        assertTrue("angry: inner brow end is lower than the outer", angry.last().y > angry.first().y)
+        // Only the boy is angry; the girl keeps a neutral brow.
+        val both = plan("A boy is angry. A teacher walks to a tree.")
+        assertTrue(brow(both, "Boy").last().y > brow(both, "Boy").first().y)
+        assertTrue("teacher neutral", abs(brow(both, "Teacher").last().y - brow(both, "Teacher").first().y) < 0.01f)
+        val eye = { p: AnimationProductionPlan -> p.subjects.first { it.name == "Boy" }.drawingBlueprint!!.parts.first { it.id == "left_eye" }.points.let { pts -> pts.maxOf { it.y } - pts.minOf { it.y } } }
+        assertTrue("scared eyes are wider", eye(plan("A boy is scared near a tree.")) > eye(plan("A boy walks near a tree.")) * 1.15f)
+    }
+
+    @Test
     fun atomsSpinFireFlickersDnaTurnsAndFlasksAreGlass() {
         fun transforms(script: String, name: String, joint: String): List<com.sarim.frameoverlay.model.AnimationTransform2D> {
             val p = plan(script)

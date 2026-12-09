@@ -18,6 +18,31 @@ import kotlin.math.max
  * unrecognized subjects so Sflip never substitutes unrelated placeholder artwork.
  */
 object DeterministicSceneCardFallback {
+    private val emotionWords = listOf(
+        "happy" to Regex("""\b(happy|happily|laughs?|laughing|smiles?|smiling|joy\w*|excited|cheers?|cheerful|delighted|giggles?)\b""", RegexOption.IGNORE_CASE),
+        "sad" to Regex("""\b(sad|sadly|cries|crying|cry|weeps?|weeping|sobs?|unhappy|lonely|gloomy|heartbroken)\b""", RegexOption.IGNORE_CASE),
+        "angry" to Regex("""\b(angry|angrily|furious|mad|annoyed|grumpy|yells?|growls?|rage|enraged)\b""", RegexOption.IGNORE_CASE),
+        "scared" to Regex("""\b(scared|afraid|frightened|terrified|fear\w*|panics?|trembles?)\b""", RegexOption.IGNORE_CASE),
+        "surprised" to Regex("""\b(surprised|shocked|startled|gasps?|amazed|astonished)\b""", RegexOption.IGNORE_CASE),
+    )
+
+    /**
+     * Each emotion word colours the nearest being named before it (else the first being), e.g. "The girl walks.
+     * She cries." (the multi-scene planner has already turned "She" into the girl) or "The boy is angry."
+     */
+    private fun withEmotions(text: String, ordered: List<MentionedEntity>, subjects: List<AnimationSceneCardSubject>): List<AnimationSceneCardSubject> {
+        val beings = ordered.filter { it.template.shape == AnimationSceneCardShape.HUMAN || it.template.shape == AnimationSceneCardShape.ANIMAL }
+        if (beings.isEmpty()) return subjects
+        val chosen = HashMap<String, String>()
+        emotionWords.forEach { (emotion, regex) ->
+            regex.findAll(text).forEach { m ->
+                val owner = beings.filter { it.startIndex < m.range.first }.maxByOrNull { it.startIndex } ?: beings.first()
+                chosen[owner.template.key] = emotion
+            }
+        }
+        return subjects.map { s -> chosen[s.id]?.let { s.copy(expression = it) } ?: s }
+    }
+
     /** Weather layers: drawn as one effect layer that keeps falling for the whole shot. */
     private val WEATHER = setOf("rain", "snow", "leaves")
     private val cameraMovePattern = Regex(
@@ -620,7 +645,7 @@ object DeterministicSceneCardFallback {
                     durationSeconds = durationSec,
                     cameraIntent = cameraIntent,
                     background = AnimationSceneCardBackground(skyColor, groundColor, groundY),
-                    subjects = builtSubjects,
+                    subjects = withEmotions(text, ordered, builtSubjects),
                 ),
             ),
         )

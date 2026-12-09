@@ -674,6 +674,8 @@ object SubjectConstructorRegistry {
     }
 
     private fun buildHuman(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {
+        val feeling = (subject.expression ?: "").lowercase()
+        val eyeScale = if (feeling == "scared" || feeling == "surprised") 1.25f else 1f
         val joints = listOf(
             AnimationDrawingJointPlan("root", null, 0.50f, 0.55f),
             AnimationDrawingJointPlan("torso", "root", 0.50f, 0.55f),
@@ -739,9 +741,9 @@ object SubjectConstructorRegistry {
             ),
         ) + listOf(0.445f to "left", 0.555f to "right").flatMap { (ex, side) ->
             listOf(
-                AnimationDrawingPartPlan("${side}_eye", "eyes", ellipsePoints(ex, 0.195f, 0.03f, 0.032f, 14), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(ex, 0.195f), 12, true),
+                AnimationDrawingPartPlan("${side}_eye", "eyes", ellipsePoints(ex, 0.195f, 0.03f * eyeScale, 0.032f * eyeScale, 14), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(ex, 0.195f), 12, true),
                 AnimationDrawingPartPlan("${side}_pupil", "eyes", ellipsePoints(ex + 0.004f, 0.199f, 0.017f, 0.02f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex + 0.004f, 0.199f), 12, true),
-                AnimationDrawingPartPlan("${side}_brow", "head", listOf(AnimationDrawingPoint(ex - 0.025f, 0.155f), AnimationDrawingPoint(ex, 0.148f), AnimationDrawingPoint(ex + 0.025f, 0.153f)), false, ColorRole.HAIR, null, null, 12, true),
+                AnimationDrawingPartPlan("${side}_brow", "head", browPoints(ex, side == "left", feeling), false, ColorRole.HAIR, null, null, 12, true),
                 AnimationDrawingPartPlan("${side}_cheek", "head", ellipsePoints(ex + (if (side == "left") -0.03f else 0.03f), 0.235f, 0.02f, 0.011f, 10), true, ColorRole.ACCENT, ColorRole.ACCENT, AnimationDrawingPoint(ex + (if (side == "left") -0.03f else 0.03f), 0.235f), 12, true),
             )
         } + outfit.beard() + listOf(
@@ -1687,15 +1689,31 @@ object SubjectConstructorRegistry {
         return pts + pts.first()
     }
 
+    /** Brow line (outer, middle, inner) for the feeling: angry = inner ends down, sad = inner ends up, scared/surprised = raised. */
+    private fun browPoints(ex: Float, isLeft: Boolean, feeling: String): List<AnimationDrawingPoint> {
+        val (outer, mid, inner) = when (feeling) {
+            "angry" -> Triple(0.142f, 0.152f, 0.168f)
+            "sad" -> Triple(0.165f, 0.153f, 0.138f)
+            "scared", "surprised" -> Triple(0.138f, 0.126f, 0.138f)
+            "happy" -> Triple(0.150f, 0.142f, 0.150f)
+            else -> Triple(0.155f, 0.148f, 0.153f)
+        }
+        val o = if (isLeft) ex - 0.025f else ex + 0.025f
+        val i = if (isLeft) ex + 0.025f else ex - 0.025f
+        return listOf(AnimationDrawingPoint(o, outer), AnimationDrawingPoint(ex, mid), AnimationDrawingPoint(i, inner))
+    }
+
     private fun buildHumanMouthPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
         val expr = (subject.expression ?: "${subject.description} ${subject.styleHint.orEmpty()}").lowercase()
         return when {
-            Regex("""\b(surprised|shocked|startled|gasp|amazed)\b""").containsMatchIn(expr) ->
+            Regex("""\b(surprised|shocked|startled|gasp|amazed|scared)\b""").containsMatchIn(expr) ->
                 AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.032f, 0.028f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 14, true)
             Regex("""\b(talking|speaking|chatting|shouting)\b""").containsMatchIn(expr) ->
                 AnimationDrawingPartPlan("mouth", "head", ellipsePoints(0.50f, 0.25f, 0.042f, 0.020f, 10), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.25f), 14, true)
             Regex("""\b(sad|frown|worried|angry)\b""").containsMatchIn(expr) ->
                 AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.26f), AnimationDrawingPoint(0.50f, 0.242f), AnimationDrawingPoint(0.54f, 0.26f)), false, ColorRole.OUTLINE, null, null, 14, true)
+            Regex("""\bhappy\b""").containsMatchIn(expr) ->
+                AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.45f, 0.24f), AnimationDrawingPoint(0.50f, 0.272f), AnimationDrawingPoint(0.55f, 0.24f)), false, ColorRole.OUTLINE, null, null, 14, true)
             else ->
                 AnimationDrawingPartPlan("mouth", "head", listOf(AnimationDrawingPoint(0.46f, 0.245f), AnimationDrawingPoint(0.50f, 0.26f), AnimationDrawingPoint(0.54f, 0.245f)), false, ColorRole.OUTLINE, null, null, 14, true)
         }

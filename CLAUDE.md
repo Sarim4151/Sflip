@@ -52,6 +52,7 @@ Done:
 - Phone-directed, laptop-painted: one painted backdrop per scene (per background layer); each painted frame uses its scene's words; painted frames cached by sketch+prompt+seed+style, so a cut-off Start resumes; Ollama reader deterministic (temperature 0, seed); laptop `/health` reports pose lock (img2img or optional `--controlnet`) and story-reader readiness, shown on "Save and test laptop". Tests: per-scene backdrops, resume without repaint, laptop-off error. ControlNet and all laptop/phone runs: UNVERIFIED.
 - 24 fps: moving characters drawn anew every frame (checked: walk/jump/talk = 24 different frames per second); still characters and backgrounds drawn once and held. Painted frames: only moving characters take new paint, still ones keep their first painting (`repaintMovingOnly`).
 - Animals talk with a moving mouth (every eyed being gets a `jaw` + mouth wedge); capes trail when moving (follow-through) and hang still otherwise; atoms spin; new words fire/flame/torch (flickers), flask/beaker/test tube/potion, DNA/gene/chromosome (turns). Fix: "X stands/sleeps/lies in Y" no longer walks X. "X sits" = real sitting pose (people and four-legged animals). Camera words on the built-in parser become the shot's camera move. New words: explosion/blast/supernova/fireworks, lightning/thunderbolt (flicker), microscope/telescope. Reaching (up/forward) and falling snow/leaves (effect layer) added. Vehicles/objects now drawn (boat, ship, train, bicycle, motorcycle, airplane, helicopter, sword, book, guitar, phone, computer). Model memory gate: script model loads only with enough free RAM (NOT_ENOUGH_MEMORY reported); painter and script model never both in RAM.
+- Feelings on faces (sad/angry/scared/happy change brows, eyes, mouth of the right being), parser-only; UNVERIFIED on phone. Open: groups ("three birds"), camera shake, scene transitions, drifting clouds, model picker, painted characters.
 
 Existing Start path (MainActivity): plan (deterministic or local model) → `NativeScriptDrawingCompiler.compile` → `GeneratedAnimationVerifier` → `KinetiFrameProjectImporter.importProject` (raster cels per layer) → `NativeEditorActivity`.
 
@@ -61,7 +62,7 @@ Not verified / open gaps toward milestone 1 and the boards:
 - Painting on the CMF Phone 1 and on the laptop RTX 3050 Ti: UNVERIFIED (needs the owner's model file and hardware).
 - Backdrop props limited (tree, house, rock); no flowers, mountains, rivers, interiors beyond one template; no lighting/time-of-day.
 - Brush streaks horizontal only.
-- Falling leaves, sit/reach actions, Task 3 (two-pass cast planning), Task 4 (camera/parallax), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base, model inventory audit: not started.
+- Task 3 (two-pass cast planning), Task 4 (camera/parallax), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base, model inventory audit: not started.
 
 Local build notes (session-only, never commit): Maven Central 429s were worked around with an `--init-script` mirroring Central to Google's mirror; each build patches the KinetiFrame submodule (clean with `git -C KinetiFrame checkout -- . && git -C KinetiFrame clean -fdq`) and leaves `app/build`.
 
