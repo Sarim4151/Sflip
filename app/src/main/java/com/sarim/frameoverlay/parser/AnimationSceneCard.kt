@@ -1874,7 +1874,7 @@ object AnimationSceneCardPlanAssembler {
         return subjects.map { byId.getValue(it.id) }
     }
     internal val stormWords = Regex("""\b(rain|rains|raining|rainy|storm|storms|stormy|thunder|thunderstorm|overcast|cloudy|drizzle)\b""", RegexOption.IGNORE_CASE)
-    private val indoorWords = Regex("""\b(room|kitchen|bedroom|classroom|indoors?|inside|hall(?:way)?|office|living\s+room|library)\b""", RegexOption.IGNORE_CASE)
+    internal val indoorWords = Regex("""\b(room|kitchen|bedroom|classroom|indoors?|inside|hall(?:way)?|office|living\s+room|library)\b""", RegexOption.IGNORE_CASE)
 
     /**
      * Rich, deterministic depth for the scene backdrop: outdoors gets far hills (atmospheric),

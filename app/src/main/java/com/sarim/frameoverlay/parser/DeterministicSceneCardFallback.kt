@@ -381,7 +381,8 @@ object DeterministicSceneCardFallback {
         }
 
         val ordered = foundEntities.sortedBy { it.startIndex }
-        val isIndoor = Regex("""\b(room|indoor|indoors|hallway|inside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        // Same room words as the backdrop builder, so a kitchen gets a wall and a floor, not sky and grass.
+        val isIndoor = AnimationSceneCardPlanAssembler.indoorWords.containsMatchIn(text)
         val hasRoad = Regex("""\b(road|street|highway)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasGreenField = Regex("""\b(green\s+field|field|meadow|grass|lawn|park|forest|woods|jungle|garden|orchard|grove|farm)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val sandy = Regex("""\b(beach|desert|sand|sandy|dunes?|shore|seaside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)

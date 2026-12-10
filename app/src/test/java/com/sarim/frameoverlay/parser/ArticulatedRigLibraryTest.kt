@@ -816,4 +816,13 @@ class ArticulatedRigLibraryTest {
         assertTrue(bg.filter { it.id.startsWith("cloud_") }.all { it.fillRole == ColorRole.SHADOW } && bg.count { it.id.startsWith("cloud_") } == 9)
         assertEquals(ColorRole.SKY_BG, plan("A boy walks home.").subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts.first { it.id == "sky" }.fillRole)
     }
+
+    @Test
+    fun roomWordsGiveAWallAndFloorNotSkyAndGrass() {
+        for (script in listOf("A cat walks in the kitchen.", "A boy sits in the bedroom.", "A girl walks in the library.")) {
+            val bg = plan(script).subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts
+            assertEquals(script, ColorRole.HIGHLIGHT, bg.first { it.id == "sky" }.fillRole)
+            assertTrue(script, bg.first { it.id == "ground" }.fillRole != ColorRole.GROUND_PROP)
+        }
+    }
 }
