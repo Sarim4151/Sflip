@@ -1873,6 +1873,7 @@ object AnimationSceneCardPlanAssembler {
         }
         return subjects.map { byId.getValue(it.id) }
     }
+    internal val stormWords = Regex("""\b(rain|rains|raining|rainy|storm|storms|stormy|thunder|thunderstorm|overcast|cloudy|drizzle)\b""", RegexOption.IGNORE_CASE)
     private val indoorWords = Regex("""\b(room|kitchen|bedroom|classroom|indoors?|inside|hall(?:way)?|office|living\s+room|library)\b""", RegexOption.IGNORE_CASE)
 
     /**
@@ -1975,9 +1976,13 @@ object AnimationSceneCardPlanAssembler {
                     add("star_$i", SubjectConstructorRegistry.ellipsePoints(x, y, 0.004f, 0.004f, 8), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
                 }
             }
-            if (!night) listOf(Triple(0.20f, 0.13f, 1f), Triple(0.76f, 0.09f, 0.8f)).forEachIndexed { c, (cx, cy, k) ->
+            // Rain and storms: heavier, lower grey clouds (three banks instead of two white puffs).
+            val storm = stormWords.containsMatchIn(text)
+            val banks = if (storm) listOf(Triple(0.18f, 0.12f, 1.5f), Triple(0.52f, 0.08f, 1.3f), Triple(0.84f, 0.13f, 1.4f)) else listOf(Triple(0.20f, 0.13f, 1f), Triple(0.76f, 0.09f, 0.8f))
+            val cloudRole = if (storm) ColorRole.SHADOW else ColorRole.CLOUD
+            if (!night) banks.forEachIndexed { c, (cx, cy, k) ->
                 listOf(Triple(-0.045f, 0.012f, 0.05f), Triple(0f, -0.006f, 0.06f), Triple(0.05f, 0.012f, 0.045f)).forEachIndexed { i, (dx, dy, r) ->
-                    add("cloud_${c}_$i", SubjectConstructorRegistry.ellipsePoints(cx + dx * k, (cy + dy * k).coerceAtLeast(0.03f), r * k, r * k * 0.55f, 18), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
+                    add("cloud_${c}_$i", SubjectConstructorRegistry.ellipsePoints(cx + dx * k, (cy + dy * k).coerceAtLeast(0.03f), r * k, r * k * 0.55f, 18), cloudRole, cloudRole, smooth = true)
                 }
             }
             if (!bare) (0 until 9).forEach { i ->

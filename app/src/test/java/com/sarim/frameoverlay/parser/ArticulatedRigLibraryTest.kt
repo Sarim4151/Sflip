@@ -786,4 +786,34 @@ class ArticulatedRigLibraryTest {
         val angles = p.actions.filter { it.subjectId == dragon.id }.flatMap { a -> a.keyPoses.mapNotNull { it.jointTransforms["wings"]?.rotationDegrees } }
         assertTrue("wings flap both ways", angles.any { it > 10f } && angles.any { it < -10f })
     }
+
+    @Test
+    fun pondWaterShimmers() {
+        val p = plan("A duck walks to the pond.")
+        val pond = p.subjects.first { s -> s.drawingBlueprint!!.joints.any { it.id == "ripples" } }
+        val xs = p.actions.filter { it.subjectId == pond.id }.flatMap { a -> a.keyPoses.mapNotNull { it.jointTransforms["ripples"]?.x } }
+        assertTrue("ripples drift", xs.distinct().size > 5)
+        val report = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
+        assertTrue(report.failures.toString(), report.passed)
+    }
+
+    @Test
+    fun runningAnimalsGallopAndWalkingAnimalsUseADiagonalGait() {
+        val ids = listOf("front_leg", "front_leg_far", "back_leg", "back_leg_far")
+        val phases = (0 until 24).map { it * 0.26f }
+        fun sameSide(swing: Float) = phases.count { p ->
+            val g = ArticulatedPoseLibrary.gait(ids, p, 1f, swing, 0f, 0f, 0f)
+            (g.getValue("front_leg") * g.getValue("front_leg_far")) > 0f
+        }
+        assertTrue("walk: front legs mostly opposite", sameSide(22f) < 4)
+        assertTrue("run: front legs mostly together", sameSide(36f) > 18)
+    }
+
+    @Test
+    fun rainyStoriesGetAGreySkyAndDarkClouds() {
+        val bg = plan("A boy walks home in the rain.").subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts
+        assertEquals(ColorRole.STONE, bg.first { it.id == "sky" }.fillRole)
+        assertTrue(bg.filter { it.id.startsWith("cloud_") }.all { it.fillRole == ColorRole.SHADOW } && bg.count { it.id.startsWith("cloud_") } == 9)
+        assertEquals(ColorRole.SKY_BG, plan("A boy walks home.").subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts.first { it.id == "sky" }.fillRole)
+    }
 }

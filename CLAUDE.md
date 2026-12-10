@@ -75,7 +75,7 @@ Session log 2026-12-09 (all on `feature/in-app-diagnostics`; app tests 292 run, 
 - `dc0791c` happy animals wag tails. `61d796e` eye contact (`gaze` joint); each person's hair and clothes read only their own words (`lookText`); split people get different clothes colours.
 - `947393d` mouth shapes follow quoted words (`mouthShapes`, no audio); laptop painter `--lcm-lora` (4-8 steps) and `--style-lora file:weight`; `tools/test_sflip_painter_server.py`.
 - Last pass (UNVERIFIED on phone): hair/ear follow-through (`hair`, `flop_ear`, `ears` joints), opening-shot camera (`OPENING`), backdrops with mountains+snow caps, meadow flowers and kitchen/bedroom/classroom/library furniture, brush streak direction per shape, painted-frame flicker check (logged). Squash/stretch/anticipation already existed for jumps.
-- Dragon wings beat together on a `wings` joint while it travels (UNVERIFIED on phone).
+- Dragon wings beat together on a `wings` joint while it travels (UNVERIFIED on phone). Pond/lake/river ripples drift and shimmer (`ripples` joint). Running four-legged animals gallop (`GALLOP_SWING`). Rainy/stormy skies: grey sky, dark cloud banks.
 - Research (web search, 2026-12-09) of outside projects: results and licence status in `docs/SETUP_STEP_BY_STEP.md` Part 10. Nothing imported.
 - `docs/SETUP_STEP_BY_STEP.md` written: full setup and use guide with links.
 - All rendered checks (elephant, snake, octopus, night, sunset, beach, snow, boy and girl) are of Sflip's own shape drawing on the build machine; the painted look is UNVERIFIED.
@@ -86,8 +86,7 @@ Not verified / open gaps toward milestone 1 and the boards:
 - Phone: import time with painted fills, Start → canvas → playback on CMF Phone 1 are UNVERIFIED (no device evidence).
 - Painted characters not done: the painter paints backdrops only; characters are still native shapes. One painting per scene (multi-scene) not done.
 - Painting on the CMF Phone 1 and on the laptop RTX 3050 Ti: UNVERIFIED (needs the owner's model file and hardware).
-- Backdrop props limited (tree, house, rock); no flowers, mountains, rivers, interiors beyond one template; lighting limited (night and sunset skies only).
-- Brush streaks horizontal only.
+- Backdrops: mountains, meadow flowers, beach sea strip and four room types exist; rivers are props only; lighting limited (night and sunset skies only).
 - Not done: painted look with no laptop (character-sheet parts), run and fly cycles beyond the current ones, flicker repair (the check only logs), phone-side painter swap (stable-diffusion.cpp / LiteRT NeuroPilot), character cut-out (U²-Net / ormbg), "move across" with no side is left to right only.
 - Task 3 (two-pass cast planning), Task 5 (AssetBank reuse + beat tweaks), System 1 knowledge base beyond word lessons, model inventory audit: not started. Task 4 (camera/parallax): camera moves, shake, push-in on feelings done; no shot planner.
 - Every laptop feature (LCM-LoRA, style LoRA, IP-Adapter, ControlNet, Ollama reader) is checked only with `--dry-run`, helper unit tests and a fake laptop. Real GPU runs: UNVERIFIED.

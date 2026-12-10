@@ -39,6 +39,9 @@ internal object ArticulatedPoseLibrary {
     const val BACK_LOWER_FAR = "back_lower_far"
     const val TAIL = "tail"
 
+    /** Stride swing (degrees) from which four-legged animals gallop instead of walking. */
+    const val GALLOP_SWING = 30f
+    const val GALLOP_FAR_LAG = 0.35f
     /** Side-on beasts (dragons) beat both wings together on one hinge. */
     const val WINGS = "wings"
     const val LEFT_WING = "left_wing"
@@ -83,16 +86,21 @@ internal object ArticulatedPoseLibrary {
         if (RIGHT_ARM in ids) put(RIGHT_ARM, sinP * armSwingDeg)
         if (LEFT_FOREARM in ids) put(LEFT_FOREARM, -s * (elbowBaseDeg + armSwingDeg * 0.8f * max(0f, s * sinP)))
         if (RIGHT_FOREARM in ids) put(RIGHT_FOREARM, -s * (elbowBaseDeg + armSwingDeg * 0.8f * max(0f, -s * sinP)))
-        // Quadruped diagonal gait: near-front pairs with far-back.
+        // Quadruped: walking is a diagonal gait (near-front pairs with far-back); running is a gallop
+        // (both fronts reach together, both hinds push together, far leg a beat behind its partner).
+        val gallop = legSwingDeg >= GALLOP_SWING
+        val farLag = if (gallop) GALLOP_FAR_LAG else PI.toFloat()
+        val sinFar = sin(phase - farLag)
+        val cosFar = cos(phase - farLag)
         if (FRONT_LEG in ids) put(FRONT_LEG, sinP * legSwingDeg)
         if (BACK_LEG in ids) put(BACK_LEG, -sinP * legSwingDeg)
-        if (FRONT_LEG_FAR in ids) put(FRONT_LEG_FAR, -sinP * legSwingDeg)
-        if (BACK_LEG_FAR in ids) put(BACK_LEG_FAR, sinP * legSwingDeg)
+        if (FRONT_LEG_FAR in ids) put(FRONT_LEG_FAR, sinFar * legSwingDeg)
+        if (BACK_LEG_FAR in ids) put(BACK_LEG_FAR, -sinFar * legSwingDeg)
         if (FRONT_LOWER in ids) put(FRONT_LOWER, s * kneeFlexDeg * (max(0f, -cosP) + 0.10f))
-        if (FRONT_LOWER_FAR in ids) put(FRONT_LOWER_FAR, s * kneeFlexDeg * (max(0f, cosP) + 0.10f))
+        if (FRONT_LOWER_FAR in ids) put(FRONT_LOWER_FAR, s * kneeFlexDeg * (max(0f, -cosFar) + 0.10f))
         // Hind hocks fold the other way, giving the characteristic dog-leg silhouette.
         if (BACK_LOWER in ids) put(BACK_LOWER, -s * kneeFlexDeg * (max(0f, cosP) + 0.10f))
-        if (BACK_LOWER_FAR in ids) put(BACK_LOWER_FAR, -s * kneeFlexDeg * (max(0f, -cosP) + 0.10f))
+        if (BACK_LOWER_FAR in ids) put(BACK_LOWER_FAR, -s * kneeFlexDeg * (max(0f, cosFar) + 0.10f))
         // Secondary motion: tail follow-through lags the stride; head counter-bobs.
         if (TAIL in ids) put(TAIL, sin(phase * 1.4f) * 16f)
         if (HEAD in ids) put(HEAD, sin(phase * 2f) * 2.5f)

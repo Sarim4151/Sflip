@@ -417,6 +417,10 @@ object MotionGeneratorRegistry {
             if ("rotor" in validJointIds) { // blades blur: width swings fast between full and thin
                 transforms["rotor"] = AnimationTransform2D(x = 0f, y = 0f, scaleX = 0.15f + 0.85f * abs(kotlin.math.cos(sample.frameIndex * 1.1f)))
             }
+            if ("ripples" in validJointIds) { // water: ripples drift side to side and stretch, slow and out of step
+                val f = sample.frameIndex.toFloat()
+                transforms["ripples"] = AnimationTransform2D(x = sin(f * 0.11f) * 0.03f, y = 0f, scaleX = 1f + sin(f * 0.17f) * 0.10f)
+            }
             if ("spin" in validJointIds) {
                 transforms["spin"] = AnimationTransform2D(x = 0f, y = 0f, rotationDegrees = (sample.frameIndex * SPIN_DEGREES_PER_FRAME) % 360f)
             }

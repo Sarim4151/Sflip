@@ -1620,17 +1620,19 @@ object SubjectConstructorRegistry {
                         true, ColorRole.OUTLINE, waterColor, AnimationDrawingPoint(0.50f, 0.70f), 0, true,
                     ),
                     AnimationDrawingPartPlan(
-                        "ripple_1", "root",
+                        "ripple_1", "ripples",
                         listOf(AnimationDrawingPoint(0.18f, 0.62f), AnimationDrawingPoint(0.36f, 0.58f), AnimationDrawingPoint(0.52f, 0.62f)),
                         false, ColorRole.HIGHLIGHT, null, null, 1, true,
                     ),
                     AnimationDrawingPartPlan(
-                        "ripple_2", "root",
+                        "ripple_2", "ripples",
                         listOf(AnimationDrawingPoint(0.54f, 0.76f), AnimationDrawingPoint(0.70f, 0.72f), AnimationDrawingPoint(0.84f, 0.76f)),
                         false, ColorRole.HIGHLIGHT, null, null, 2, true,
                     ),
                 )
-                ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts, "water", 0.94f)
+                // Ripples ride their own joint so the water surface drifts and shimmers (environmental motion).
+                val joints = rootOnly() + AnimationDrawingJointPlan("ripples", "root", 0.50f, 0.68f)
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "water", 0.94f)
             }
             Regex("""\b(branch|bough|limb|twig|perch)\b""").containsMatchIn(descriptor) -> {
                 val parts = listOf(
