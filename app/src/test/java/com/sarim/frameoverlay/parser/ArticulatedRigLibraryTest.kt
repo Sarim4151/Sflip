@@ -825,4 +825,15 @@ class ArticulatedRigLibraryTest {
             assertTrue(script, bg.first { it.id == "ground" }.fillRole != ColorRole.GROUND_PROP)
         }
     }
+
+    @Test
+    fun eachBeingOnlyDoesItsOwnVerbs() {
+        fun acts(script: String) = plan(script).let { p -> p.actions.associate { a -> p.subjects.first { it.id == a.subjectId }.name to a.actionName } }
+        val a = acts("The rabbit enters the forest. It sees a blue bird. The bird flies toward the river.")
+        assertTrue(a.toString(), a["Rabbit"] != "fly" && a["Bird"] == "fly")
+        val b = acts("A girl picks up a ball. She throws it to the dog.")
+        assertTrue(b.toString(), b["Dog"] == "stop_and_hold")
+        assertEquals("", DeterministicSceneCardFallback.ownSentences("A cat sees a dog.", "dog", listOf("cat", "dog")))
+        assertEquals("A dog chases a cat.", DeterministicSceneCardFallback.ownSentences("A dog chases a cat.", "cat", listOf("dog", "cat")))
+    }
 }

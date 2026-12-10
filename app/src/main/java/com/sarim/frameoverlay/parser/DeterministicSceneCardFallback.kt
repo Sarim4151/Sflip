@@ -551,6 +551,8 @@ object DeterministicSceneCardFallback {
             builtSubjects += sub
         }
 
+        // Each actor reads only its own sentences (he/she/it/they = the last actor), so one being's verb never moves another.
+        val actorWords = nonSupport.filter { !it.template.isSkyProp }.map { it.matchedWord }
         // Place sky props (clouds, sun, moon) and active actors.
         nonSupport.forEachIndexed { idx, ent ->
             val tmpl = ent.template
@@ -613,7 +615,8 @@ object DeterministicSceneCardFallback {
 
             // Active actor or watching bystander.
             val restY = restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
-            val isWatcher = Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
+            val ownText = ownSentences(text, ent.matchedWord, actorWords)
+            val isWatcher = ownText.isBlank() || Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(text)
 
             if (isWatcher) {
@@ -645,13 +648,13 @@ object DeterministicSceneCardFallback {
             val fromProp = propsByKey.values.firstOrNull { prop ->
                 val hint = prop.styleHint ?: prop.id
                 Regex("""\bfrom\s+(?:a\s+|an\s+|the\s+)?(?:${Regex.escape(prop.id)}|${Regex.escape(hint)}|roof|rooftop)\b""", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(text) && (prop.id != "house" || Regex("""\bfrom\s+(?:a\s+|an\s+|the\s+)?(?:house|roof|rooftop)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text))
+                    .containsMatchIn(ownText) && (prop.id != "house" || Regex("""\bfrom\s+(?:a\s+|an\s+|the\s+)?(?:house|roof|rooftop)\b""", RegexOption.IGNORE_CASE).containsMatchIn(ownText))
             }
             val toProp = propsByKey.values.firstOrNull { prop ->
                 val hint = prop.styleHint ?: prop.id
                 val pattern = if (prop.id == "house") "(?:house|roof|rooftop|building)" else "(?:${Regex.escape(prop.id)}|${Regex.escape(hint)})"
                 Regex("""\b(?:to|toward|towards|beside|near|onto|on)\s+(?:a\s+|an\s+|the\s+)?$pattern\b""", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(text) && prop.id != fromProp?.id
+                    .containsMatchIn(ownText) && prop.id != fromProp?.id
             }
 
             val startPos = if (fromProp != null) {
@@ -662,10 +665,10 @@ object DeterministicSceneCardFallback {
                 SpatialLayoutSolver.ResolvedPlacement(sx, restY)
             }
 
-            val bounces = extractBounceCount(text)
+            val bounces = extractBounceCount(ownText)
             val actorActions = buildMultiSubjectActorActions(
-                text = text,
-                lower = lower,
+                text = ownText,
+                lower = ownText.lowercase(),
                 tmpl = tmpl,
                 startX = startPos.x,
                 startY = startPos.y,
@@ -676,7 +679,7 @@ object DeterministicSceneCardFallback {
                 doorProp = propsByKey["door"],
                 bounces = bounces,
             )
-            val kind = MotionKind.infer(text)
+            val kind = MotionKind.infer(ownText)
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = displayName(tmpl, ent.matchedWord),
@@ -926,6 +929,29 @@ object DeterministicSceneCardFallback {
         } else {
             listOf(AnimationSceneCardAction(verb, 0.0f, 1.0f, fromX = startX, fromY = restY, toX = destX, toY = restY))
         }
+    }
+
+    private val sentencePattern = Regex("""[^.!?\n]+[.!?]?""")
+    private val pronounStart = Regex("""^\s*(?:(?:then|and|later|next|so|now|suddenly|soon)\s*,?\s*)?(?:he|she|it|they)\b""", RegexOption.IGNORE_CASE)
+    /** Words right before a mention that make it the object of someone else's action ("sees a blue bird", "to the dog"). */
+    private val objectBefore = Regex("""\b(?:to|at|toward|towards|with|over|near|behind|beside|into|onto|from|sees?|saw|spots?|watch(?:es)?|finds?|found|meets?|greets?|hugs?|pets?|feeds?|helps?|calls?|hears?|throws?|gives?)\s+(?:(?:a|an|the|his|her|its|their|some)\s+)?(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The sentences [word] does something in: it is named outside an object phrase, or the sentence opens with a
+     * pronoun and [word] was the last actor. Empty when [word] is only ever the object (it then stands still).
+     */
+    internal fun ownSentences(text: String, word: String, actorWords: List<String>): String {
+        var last: String? = null
+        val out = mutableListOf<String>()
+        sentencePattern.findAll(text).map { it.value.trim() }.filter { it.isNotEmpty() }.forEach { sentence ->
+            val doers = actorWords.filter { w ->
+                Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE).findAll(sentence).any { m -> !objectBefore.containsMatchIn(sentence.substring(0, m.range.first)) }
+            }.sortedBy { w -> Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE).find(sentence)!!.range.first }
+            val owners = if (doers.isEmpty() && pronounStart.containsMatchIn(sentence)) listOfNotNull(last) else doers
+            if (owners.any { it.equals(word, ignoreCase = true) }) out += sentence
+            doers.firstOrNull()?.let { last = it }
+        }
+        return out.joinToString(" ")
     }
 
     private fun restYFor(shape: AnimationSceneCardShape, height: Float, groundY: Float): Float {
