@@ -1261,7 +1261,7 @@ object SubjectConstructorRegistry {
                 // Cat / dog / fox stylized quadruped (floppy ears + snout for dog, pointed ears for cat/fox).
                 val isDog = Regex("""\b(dog|puppy|hound)\b""").containsMatchIn(desc)
                 // Four legs, each a two-bone chain (hip/shoulder -> knee/hock). Near legs keep legacy IDs.
-                val joints = listOf(
+                val joints = mutableListOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.60f),
                     AnimationDrawingJointPlan("head", "root", 0.72f, 0.44f),
                     // Ears sway after the head moves: a dog's flop ear hangs from its top, pointed ears stand on their base.
@@ -1299,11 +1299,12 @@ object SubjectConstructorRegistry {
                 }
                 if (Regex("""\bdragons?\b""").containsMatchIn(desc)) {
                     // Dragon: the quadruped rig plus two bat wings on the back and a spiked tail tip; pointed ears read as horns.
-                    parts.add(0, AnimationDrawingPartPlan("wing_far", "root", listOf(
+                    joints += AnimationDrawingJointPlan("wings", "root", 0.45f, 0.50f)
+                    parts.add(0, AnimationDrawingPartPlan("wing_far", "wings", listOf(
                         AnimationDrawingPoint(0.40f, 0.50f), AnimationDrawingPoint(0.30f, 0.12f), AnimationDrawingPoint(0.40f, 0.20f),
                         AnimationDrawingPoint(0.48f, 0.14f), AnimationDrawingPoint(0.52f, 0.30f), AnimationDrawingPoint(0.56f, 0.48f), AnimationDrawingPoint(0.40f, 0.50f),
                     ), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.45f, 0.36f), 0, false))
-                    parts += AnimationDrawingPartPlan("wing", "root", listOf(
+                    parts += AnimationDrawingPartPlan("wing", "wings", listOf(
                         AnimationDrawingPoint(0.36f, 0.52f), AnimationDrawingPoint(0.18f, 0.06f), AnimationDrawingPoint(0.32f, 0.16f),
                         AnimationDrawingPoint(0.42f, 0.06f), AnimationDrawingPoint(0.48f, 0.26f), AnimationDrawingPoint(0.54f, 0.50f), AnimationDrawingPoint(0.36f, 0.52f),
                     ), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.40f, 0.34f), 13, false)
@@ -1318,7 +1319,7 @@ object SubjectConstructorRegistry {
                     listOf(
                         "front_leg", "back_leg", "tail", "head",
                         "front_lower", "back_lower", "front_leg_far", "back_leg_far", "front_lower_far", "back_lower_far",
-                    ),
+                    ) + if (joints.any { it.id == "wings" }) listOf("wings") else emptyList(),
                 )
             }
         }

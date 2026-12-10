@@ -39,6 +39,8 @@ internal object ArticulatedPoseLibrary {
     const val BACK_LOWER_FAR = "back_lower_far"
     const val TAIL = "tail"
 
+    /** Side-on beasts (dragons) beat both wings together on one hinge. */
+    const val WINGS = "wings"
     const val LEFT_WING = "left_wing"
     const val RIGHT_WING = "right_wing"
     const val LEFT_WINGTIP = "left_wingtip"
@@ -100,6 +102,7 @@ internal object ArticulatedPoseLibrary {
     fun wingFlap(ids: Collection<String>, flapPhase: Float, amplitudeDeg: Float): Map<String, Float> = buildMap {
         val flap = sin(flapPhase) * amplitudeDeg
         val tip = sin(flapPhase - 0.9f) * amplitudeDeg * 0.65f
+        if (WINGS in ids) put(WINGS, flap)
         if (LEFT_WING in ids) put(LEFT_WING, -flap)
         if (RIGHT_WING in ids) put(RIGHT_WING, flap)
         if (LEFT_WINGTIP in ids) put(LEFT_WINGTIP, -tip)

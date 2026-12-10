@@ -75,6 +75,7 @@ Session log 2026-12-09 (all on `feature/in-app-diagnostics`; app tests 292 run, 
 - `dc0791c` happy animals wag tails. `61d796e` eye contact (`gaze` joint); each person's hair and clothes read only their own words (`lookText`); split people get different clothes colours.
 - `947393d` mouth shapes follow quoted words (`mouthShapes`, no audio); laptop painter `--lcm-lora` (4-8 steps) and `--style-lora file:weight`; `tools/test_sflip_painter_server.py`.
 - Last pass (UNVERIFIED on phone): hair/ear follow-through (`hair`, `flop_ear`, `ears` joints), opening-shot camera (`OPENING`), backdrops with mountains+snow caps, meadow flowers and kitchen/bedroom/classroom/library furniture, brush streak direction per shape, painted-frame flicker check (logged). Squash/stretch/anticipation already existed for jumps.
+- Dragon wings beat together on a `wings` joint while it travels (UNVERIFIED on phone).
 - Research (web search, 2026-12-09) of outside projects: results and licence status in `docs/SETUP_STEP_BY_STEP.md` Part 10. Nothing imported.
 - `docs/SETUP_STEP_BY_STEP.md` written: full setup and use guide with links.
 - All rendered checks (elephant, snake, octopus, night, sunset, beach, snow, boy and girl) are of Sflip's own shape drawing on the build machine; the painted look is UNVERIFIED.

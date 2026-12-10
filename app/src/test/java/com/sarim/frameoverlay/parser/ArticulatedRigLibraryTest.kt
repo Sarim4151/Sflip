@@ -777,4 +777,13 @@ class ArticulatedRigLibraryTest {
         assertEquals(0f, KinetiFrameProjectImporter.meanPixelDifference(a, b), 0f)
         assertTrue(KinetiFrameProjectImporter.meanPixelDifference(a, c) > 6f)
     }
+
+    @Test
+    fun aFlyingDragonBeatsItsWings() {
+        val p = plan("A dragon flies from the left to the right over a house.")
+        val dragon = p.subjects.first { it.name == "Dragon" }
+        assertTrue(dragon.drawingBlueprint!!.parts.filter { it.id.startsWith("wing") }.all { it.jointId == "wings" })
+        val angles = p.actions.filter { it.subjectId == dragon.id }.flatMap { a -> a.keyPoses.mapNotNull { it.jointTransforms["wings"]?.rotationDegrees } }
+        assertTrue("wings flap both ways", angles.any { it > 10f } && angles.any { it < -10f })
+    }
 }

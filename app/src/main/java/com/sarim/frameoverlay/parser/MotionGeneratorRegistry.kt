@@ -1021,7 +1021,7 @@ object MotionGeneratorRegistry {
                 val arc = 4f * rawT * (1f - rawT)
                 val flapPhase = rawT * 10f * PI.toFloat()
                 // Wings always articulate (legacy behaviour); wingtips lag each stroke when the rig has them.
-                val wingIds = spec.secondaryJointIds + listOf(ArticulatedPoseLibrary.LEFT_WING, ArticulatedPoseLibrary.RIGHT_WING)
+                val wingIds = spec.secondaryJointIds + listOf(ArticulatedPoseLibrary.LEFT_WING, ArticulatedPoseLibrary.RIGHT_WING, ArticulatedPoseLibrary.WINGS)
                 val sec = if (landed) emptyMap() else ArticulatedPoseLibrary.wingFlap(wingIds, flapPhase, 34f)
                 // Each downstroke lifts the body slightly.
                 val strokeLift = if (landed) 0f else sin(flapPhase) * 0.006f
@@ -1728,6 +1728,8 @@ object MotionGeneratorRegistry {
                 "right_arm" -> result[jointId] = sin(stridePhase) * 16f
                 "tail" -> result[jointId] = sin(stridePhase * 1.5f) * 12f
                 "canopy" -> result[jointId] = sin(progress * 2f * PI.toFloat()) * 4f
+                // Wings beat while the body travels (a walking dragon folds them with a gentle sway).
+                ArticulatedPoseLibrary.WINGS -> result[jointId] = ArticulatedPoseLibrary.wingFlap(listOf(jointId), progress * 10f * PI.toFloat(), 34f)[jointId] ?: 0f
             }
         }
         return result
