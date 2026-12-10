@@ -1,6 +1,8 @@
 package com.sarim.frameoverlay.parser
 
 import com.sarim.frameoverlay.model.AnimationActionPlan
+import com.sarim.frameoverlay.model.AnimationCameraKeyframePlan
+import com.sarim.frameoverlay.model.AnimationSpatialRelationPlan
 import com.sarim.frameoverlay.model.AnimationDrawingBlueprint
 import com.sarim.frameoverlay.model.AnimationDrawingJointPlan
 import com.sarim.frameoverlay.model.AnimationDrawingLayerRole
@@ -56,7 +58,8 @@ object AnimationProductionPlanJsonParser {
         }.getOrDefault(false)
     }
 
-    fun parse(jsonText: String): AnimationProductionPlan {
+    /** Decode syntactically valid JSON without applying production-plan semantic validation. */
+    fun decode(jsonText: String): AnimationProductionPlan {
         val root = JSONObject(jsonText.trim())
         val schemaVersion = when {
             root.has("schemaVersion") -> root.getInt("schemaVersion")
@@ -82,6 +85,9 @@ object AnimationProductionPlanJsonParser {
                 startFrame = obj.optInt("startFrame", -1),
                 endFrameExclusive = obj.optInt("endFrameExclusive", -1),
                 subjectIds = parseStringArray(obj.optJSONArray("subjectIds")),
+                spatialRelations = parseArray(obj.optJSONArray("spatialRelations")) { relation ->
+                    AnimationSpatialRelationPlan(relation.optString("subjectId", ""), relation.optString("targetId", ""), relation.optString("relation", ""))
+                },
             )
         }
         val shots = parseArray(root.optJSONArray("shots")) { obj ->
@@ -92,6 +98,9 @@ object AnimationProductionPlanJsonParser {
                 endFrameExclusive = obj.optInt("endFrameExclusive", -1),
                 description = obj.optString("description", ""),
                 cameraIntent = obj.optNullableString("cameraIntent"),
+                cameraKeyframes = parseArray(obj.optJSONArray("cameraKeyframes")) { key ->
+                    AnimationCameraKeyframePlan(key.optDouble("progress", Double.NaN).toFloat(), key.optDouble("panX", 0.0).toFloat(), key.optDouble("panY", 0.0).toFloat(), key.optDouble("zoom", 1.0).toFloat())
+                },
             )
         }
         val subjects = parseArray(root.optJSONArray("subjects")) { obj ->
@@ -208,6 +217,12 @@ object AnimationProductionPlanJsonParser {
             actions = actions,
             audioClips = audioClips,
         )
+        return plan
+    }
+
+    /** Parse and fail closed unless the decoded plan satisfies the production schema. */
+    fun parse(jsonText: String): AnimationProductionPlan {
+        val plan = decode(jsonText)
         AnimationProductionPlanValidator.requireValid(plan)
         return plan
     }
@@ -231,6 +246,7 @@ object AnimationProductionPlanJsonParser {
                         .put("startFrame", it.startFrame)
                         .put("endFrameExclusive", it.endFrameExclusive)
                         .put("subjectIds", JSONArray(it.subjectIds))
+                        .put("spatialRelations", JSONArray().apply { it.spatialRelations.forEach { relation -> put(JSONObject().put("subjectId", relation.subjectId).put("targetId", relation.targetId).put("relation", relation.relation)) } })
                 )
             }
         })
@@ -244,6 +260,7 @@ object AnimationProductionPlanJsonParser {
                         .put("endFrameExclusive", it.endFrameExclusive)
                         .put("description", it.description)
                         .put("cameraIntent", it.cameraIntent ?: JSONObject.NULL)
+                        .put("cameraKeyframes", JSONArray().apply { it.cameraKeyframes.forEach { key -> put(JSONObject().put("progress", key.progress).put("panX", key.panX).put("panY", key.panY).put("zoom", key.zoom)) } })
                 )
             }
         })
@@ -416,6 +433,7 @@ object AnimationProductionPlanJsonParser {
                 fillSeed = part.optJSONObject("fillSeed")?.let { seed -> AnimationDrawingPoint(
                     seed.optDouble("x", Double.NaN).toFloat(), seed.optDouble("y", Double.NaN).toFloat()) },
                 depthOrder = part.optInt("depthOrder", 0),
+                smooth = if (part.has("smooth") && !part.isNull("smooth")) part.getBoolean("smooth") else null,
             )
         }
         return AnimationDrawingBlueprint(
@@ -445,7 +463,8 @@ object AnimationProductionPlanJsonParser {
                 .put("closed", part.closed).put("strokeRole", part.strokeRole.name)
                 .put("fillRole", part.fillRole?.name ?: JSONObject.NULL)
                 .put("fillSeed", part.fillSeed?.let { JSONObject().put("x", it.x.toDouble()).put("y", it.y.toDouble()) } ?: JSONObject.NULL)
-                .put("depthOrder", part.depthOrder)) } })
+                .put("depthOrder", part.depthOrder)
+                .apply { if (part.smooth != null) put("smooth", part.smooth) }) } })
     }
 
     private fun parseColorRole(raw: String): ColorRole = runCatching {

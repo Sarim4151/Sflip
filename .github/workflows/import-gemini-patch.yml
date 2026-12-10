@@ -1,0 +1,123 @@
+name: Import Gemini Sflip patch
+
+on:
+  push:
+    branches: [ "feature/in-app-diagnostics" ]
+    paths:
+      - "Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sflip-gemini-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import-patch:
+    if: github.ref == 'refs/heads/feature/in-app-diagnostics'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the selected feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/in-app-diagnostics
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify branch, baseline, and uploaded archive
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXPECTED_BASE="9013ef386ad54acebf717fae979347d5a8784f45"
+          ARCHIVE="Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
+          test "$(git branch --show-current)" = "feature/in-app-diagnostics"
+          git merge-base --is-ancestor "$EXPECTED_BASE" HEAD
+          test -f "$ARCHIVE"
+          test "$(stat -c '%s' "$ARCHIVE")" -le 15728640
+          git diff --quiet
+          git diff --cached --quiet
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+
+      - name: Validate ZIP and apply only the approved Kotlin patch
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.verify.outputs.archive }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys, zipfile
+          archive = os.environ["ARCHIVE"]
+          expected_patch = "Sflip-feature-in-app-diagnostics/sflip-fixes.patch"
+          allowed = {
+              "app/src/main/java/com/sarim/frameoverlay/MainActivity.kt",
+              "app/src/main/java/com/sarim/frameoverlay/model/AnimationModels.kt",
+              "app/src/main/java/com/sarim/frameoverlay/model/AnimationProductionPlan.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/AnimationProductionPlanJsonParser.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/AnimationSceneCard.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/DeterministicSceneCardFallback.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/GeneratedAnimationVerifier.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/KinetiFrameProjectImporter.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/LocalScriptBrain.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/MotionGeneratorRegistry.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/NativeScriptDrawingCompiler.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/SemanticSceneGraph.kt",
+              "app/src/main/java/com/sarim/frameoverlay/parser/SubjectConstructorRegistry.kt",
+              "app/src/test/java/com/sarim/frameoverlay/parser/ScriptToAnimationRegressionTest.kt",
+          }
+          if not zipfile.is_zipfile(archive):
+              sys.exit("Rejected: uploaded file is not a valid ZIP archive")
+          with zipfile.ZipFile(archive) as z:
+              infos = z.infolist()
+              if len(infos) > 5000 or sum(i.file_size for i in infos) > 30 * 1024 * 1024:
+                  sys.exit("Rejected: ZIP exceeds safe entry or expanded-size limits")
+              if z.testzip() is not None:
+                  sys.exit("Rejected: ZIP CRC check failed")
+              if expected_patch not in z.namelist():
+                  sys.exit("Rejected: expected patch file is missing")
+              raw = z.read(expected_patch)
+          if len(raw) > 2 * 1024 * 1024:
+              sys.exit("Rejected: patch exceeds 2 MiB")
+          patch = raw.decode("utf-8")
+          if "\x00" in patch or "GIT binary patch" in patch:
+              sys.exit("Rejected: binary or invalid patch content")
+          found = []
+          for line in patch.splitlines():
+              if line.startswith("diff --git "):
+                  m = re.fullmatch(r"diff --git a/([^ ]+) b/([^ ]+)", line)
+                  if not m or m.group(1) != m.group(2):
+                      sys.exit("Rejected: rename or malformed diff header")
+                  path = m.group(1)
+                  if path not in allowed:
+                      sys.exit("Rejected: patch touches a path outside the explicit Kotlin allow-list: " + path)
+                  found.append(path)
+              if line.startswith(("deleted file mode ", "rename from ", "rename to ", "copy from ", "copy to ")):
+                  sys.exit("Rejected: deletions, renames, and copies are not permitted")
+          if len(found) != len(set(found)) or set(found) != allowed:
+              sys.exit("Rejected: patch does not contain exactly the 14 reviewed Kotlin paths")
+          out = os.path.join(os.environ["RUNNER_TEMP"], "gemini-reviewed.patch")
+          with open(out, "wb") as f:
+              f.write(raw)
+          print("ZIP validated; patch contains exactly 14 allow-listed Kotlin files.")
+          PY
+          git apply --check "$RUNNER_TEMP/gemini-reviewed.patch"
+          git apply --index "$RUNNER_TEMP/gemini-reviewed.patch"
+
+      - name: Commit patch and remove uploaded ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rm -- "Sflip-feature-in-app-diagnostics-gemini-fixed.zip"
+          git diff --cached --check
+          git diff --cached --stat
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "feat: import reviewed Gemini scene-generation patch"
+          git push origin HEAD:refs/heads/feature/in-app-diagnostics
+
+      - name: Dispatch the normal build and JVM test workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method POST repos/Sarim4151/Sflip/actions/workflows/build-apk.yml/dispatches -f ref=feature/in-app-diagnostics

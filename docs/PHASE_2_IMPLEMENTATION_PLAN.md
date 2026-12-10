@@ -3,7 +3,7 @@
 **Repository:** `Sarim4151/Sflip` (`main`)  
 **Target Device:** CMF Phone 1 (MediaTek Dimensity 7300, Mali-G615 MC2, MediaTek NPU 655, 6 GB RAM, Android 16)  
 **Pinned KinetiFrame Submodule:** `397376bbcb2431b4493fd7748c3f4f9cf65103eb`  
-**Scope:** Native Android 2D Animation Studio (FlipaClip paused; no 3D/motion-graphics; no narration/TTS; **no AI image generation**)
+**Scope:** Native Android 2D Animation Studio (FlipaClip automation permanently removed; no 3D/motion-graphics; no narration/TTS; **no AI image generation**)
 
 ---
 

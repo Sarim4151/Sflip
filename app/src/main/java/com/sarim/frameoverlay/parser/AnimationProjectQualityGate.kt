@@ -6,7 +6,7 @@ import com.sarim.frameoverlay.model.FillTarget
 
 /**
  * Structural safety and drawing-quality gate for model-produced projects.
- * It rejects malformed geometry before it reaches the FlipaClip automation queue.
+ * It rejects malformed geometry before it reaches Sflip's native in-app studio import pipeline.
  */
 object AnimationProjectQualityGate {
     private const val MAX_FRAMES = 12_000

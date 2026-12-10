@@ -7,7 +7,7 @@
 **Pinned KinetiFrame revision:** `397376bbcb2431b4493fd7748c3f4f9cf65103eb`  
 **Upstream version lineage:** KinetiFrame 0.1.1 release line; the Sflip pin is the later merge commit for PR #103, not the exact `v0.1.1` tag object. The immutable submodule SHA above is authoritative.  
 **Target:** Nothing CMF Phone 1, Android 16, MediaTek Dimensity 7300, Mali-G615 MC2, MediaTek NPU 655, 6 GB RAM.  
-**Product:** Native Android 2D animation studio; FlipaClip companion automation paused.
+**Product:** Native Android 2D animation studio; FlipaClip automation permanently removed.
 
 ## Evidence labels
 
