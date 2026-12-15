@@ -9,6 +9,16 @@ plugins {
 
 apply(from = "gradle/sflip-audio-policy.gradle.kts")
 
+// Robolectric fetches Android SDK jars at test time, outside Gradle's dependency cache. Google's Maven
+// Central mirror avoids shared-egress HTTP 429s without skipping tests; set here so the KinetiFrame
+// modules' tests (their build files live in the submodule) use it too, not only :app.
+subprojects {
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.dependency.repo.url", "https://maven-central-eu.storage-download.googleapis.com/maven2/")
+        systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+    }
+}
+
 tasks.register("verify") {
     group = "verification"
     description = "Runs unit tests across Sflip and the embedded KinetiFrame editor."

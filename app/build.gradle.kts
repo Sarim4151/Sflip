@@ -60,15 +60,6 @@ android {
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all {
-            // Robolectric fetches Android SDK jars at test time, outside Gradle's dependency cache.
-            // Google's Maven Central mirror avoids shared-egress HTTP 429s without skipping tests.
-            it.systemProperty(
-                "robolectric.dependency.repo.url",
-                "https://maven-central-eu.storage-download.googleapis.com/maven2/",
-            )
-            it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
-        }
     }
     packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES") }
 }
@@ -97,7 +88,9 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
     // Text-only on-device script understanding; model weights are user-selected and stay outside the APK.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    // On-device painting model runtime (Stable Diffusion 1.5 converted for MediaPipe); weights are user-installed, never in the APK.
+    implementation("com.google.mediapipe:tasks-vision-image-generator:0.10.26.1")
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(platform(libs.androidx.compose.bom))

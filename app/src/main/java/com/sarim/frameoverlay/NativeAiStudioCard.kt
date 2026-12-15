@@ -106,7 +106,7 @@ internal fun NativeAiStudioCard(
             CloudGeminiImageProvider({ keyVault.getApiKey(ArtworkGenerationProviderKind.CLOUD_GEMINI) }, consentStore),
             CloudOpenAiImageProvider({ keyVault.getApiKey(ArtworkGenerationProviderKind.CLOUD_OPENAI) }, consentStore),
             CloudOpenRouterImageProvider({ keyVault.getApiKey(ArtworkGenerationProviderKind.CLOUD_OPENROUTER) }, consentStore),
-            LocalOnDeviceGenerationProvider(),
+            LocalOnDeviceGenerationProvider(context),
             ProceduralAtmosphereProvider(),
         ),
     )

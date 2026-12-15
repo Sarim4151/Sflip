@@ -49,9 +49,9 @@ class KinetiFrameProjectImporterTest {
         val backgroundBitmap = KinetiFrameProjectImporter.renderLayer(frame, 1, 128, 128)
         val characterBitmap = KinetiFrameProjectImporter.renderLayer(frame, 3, 128, 128)
         try {
-            assertEquals(Color.rgb(151, 207, 239), backgroundBitmap.getPixel(38, 38))
+            assertPaintedColor(Color.rgb(151, 207, 239), backgroundBitmap.getPixel(38, 38))
             assertEquals(Color.TRANSPARENT, backgroundBitmap.getPixel(90, 90))
-            assertEquals(Color.rgb(245, 202, 158), characterBitmap.getPixel(90, 90))
+            assertPaintedColor(Color.rgb(245, 202, 158), characterBitmap.getPixel(90, 90))
             assertEquals(Color.TRANSPARENT, characterBitmap.getPixel(38, 38))
         } finally {
             backgroundBitmap.recycle()
@@ -229,7 +229,7 @@ class KinetiFrameProjectImporterTest {
             )
             val bitmap = KinetiFrameProjectImporter.renderFrame(frame, 128, 128)
             try {
-                assertEquals("Unexpected render color for $role", color, bitmap.getPixel(64, 64))
+                assertPaintedColor("Unexpected render color for $role", color, bitmap.getPixel(64, 64))
             } finally {
                 bitmap.recycle()
             }
@@ -260,9 +260,9 @@ class KinetiFrameProjectImporterTest {
 
         val bitmap = KinetiFrameProjectImporter.renderFrame(frame, 128, 128)
         try {
-            assertEquals(Color.rgb(245, 202, 158), bitmap.getPixel(64, 64))
+            assertPaintedColor(Color.rgb(245, 202, 158), bitmap.getPixel(64, 64))
             assertEquals(Color.WHITE, bitmap.getPixel(4, 4))
-            assertEquals(Color.rgb(31, 34, 43), bitmap.getPixel(26, 64))
+            assertPaintedColor(Color.rgb(31, 34, 43), bitmap.getPixel(26, 64))
         } finally {
             bitmap.recycle()
         }

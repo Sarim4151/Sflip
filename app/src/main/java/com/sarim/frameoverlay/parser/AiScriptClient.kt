@@ -88,7 +88,7 @@ object AiScriptClient {
 
     internal fun buildAnimePrompt(script: String, framesPerScene: Int, fps: Int = 24): String = buildString {
         val resolvedFps = fps.coerceIn(1, 60)
-        appendLine("Act as a skilled 2D anime animation director and clean vector-line artist. Convert the script into editable FlipaClip strokes and fills, not stick figures or generic geometric placeholders.")
+        appendLine("Act as a skilled 2D anime animation director and clean vector-line artist. Convert the script into editable native KinetiFrame strokes and fills, not stick figures or generic geometric placeholders.")
         appendLine(CharacterBible.buildConsistencyPromptSummary())
         appendLine("Return ONLY valid JSON with no markdown fences, matching this schema:")
         appendLine("{\"name\":\"Anime Animation\",\"fps\":$resolvedFps,\"frames\":[{\"sceneIndex\":0,\"sceneTitle\":\"Scene 1\",\"backgroundStrokes\":[{\"layerIndex\":1,\"durationMs\":200,\"colorRole\":\"OUTLINE\",\"points\":[{\"x\":0.05,\"y\":0.05},{\"x\":0.95,\"y\":0.05},{\"x\":0.95,\"y\":0.75},{\"x\":0.05,\"y\":0.75},{\"x\":0.05,\"y\":0.05}]}],\"backgroundFills\":[{\"layerIndex\":1,\"x\":0.5,\"y\":0.2,\"colorRole\":\"SKY_BG\"}],\"foregroundStrokes\":[{\"layerIndex\":3,\"durationMs\":200,\"colorRole\":\"OUTLINE\",\"points\":[{\"x\":0.4,\"y\":0.5},{\"x\":0.5,\"y\":0.5},{\"x\":0.5,\"y\":0.6},{\"x\":0.4,\"y\":0.6},{\"x\":0.4,\"y\":0.5}]}],\"foregroundFills\":[{\"layerIndex\":3,\"x\":0.45,\"y\":0.55,\"colorRole\":\"CHARACTER\"}]}]}")
@@ -106,7 +106,7 @@ object AiScriptClient {
         appendLine("- Compose each shot intentionally with foreground/midground/background separation, readable silhouettes, safe margins and clear subject focus. Use close-ups for emotion and full-body framing for actions.")
         appendLine("- Use explicit 1-based layerIndex on every stroke and fill: 1=Background, 2=Midground/props, 3=Character, 4=Foreground overlap, 5=Effects. Keep each semantic layer identity stable in every frame.")
         appendLine("- Assign backgrounds, props, character parts, foreground overlaps and effects to separate numbered layers when present. layerIndex must be an integer from 1 to 128; do not put all artwork on layers 1 and 2.")
-        appendLine("- The legacy backgroundStrokes/foregroundStrokes arrays classify drawing groups; layerIndex selects the actual FlipaClip layer. Put fills on the same layer as their enclosing contours.")
+        appendLine("- The legacy backgroundStrokes/foregroundStrokes arrays classify drawing groups; layerIndex selects the actual KinetiFrame layer. Put fills on the same layer as their enclosing contours.")
         appendLine("- Do not add unrequested characters, props, text, watermarks or scene changes. Every visible element must serve the script.")
         appendLine("- Coordinates must be floats between 0.03 and 0.97; every stroke needs at least two ordered points.")
         appendLine("- Allowed colorRole values: OUTLINE, SKY_BG, GROUND_PROP, CHARACTER, ACCENT. Use consistent roles for the same material across all frames.")

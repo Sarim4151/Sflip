@@ -133,7 +133,7 @@ object ImageToStrokesConverter {
             }
         }
 
-        // Keep top 45 longest strokes for clean, fast FlipaClip drawing
+        // Keep top 45 longest strokes for clean, fast native studio drawing
         return rawChains
             .sortedByDescending { it.size }
             .take(45)

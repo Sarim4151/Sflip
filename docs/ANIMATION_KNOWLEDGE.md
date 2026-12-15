@@ -117,7 +117,7 @@ Track separately:
 - Rendering/playback status.
 - Automated continuity findings and confidence.
 - Human visual-review status and reviewer decision.
-- Physical-device/FlipaClip validation status.
+- Physical-device validation status.
 
 If semantic visual review is not implemented, report `NOT_IMPLEMENTED` or manual review required. Never claim an image is verified merely because a render completed.
 

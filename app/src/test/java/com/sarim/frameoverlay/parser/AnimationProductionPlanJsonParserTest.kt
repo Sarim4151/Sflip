@@ -106,6 +106,41 @@ class AnimationProductionPlanJsonParserTest {
     }
 
     @Test
+    fun decodeSeparatesValidJsonSyntaxFromInvalidSceneSchema() {
+        val modelJson = """
+            {
+              "schemaVersion": 1,
+              "id": "local_script_plan",
+              "name": "Script Animation",
+              "fps": 24,
+              "stage": {"widthPx": 1920, "heightPx": 1080},
+              "totalFrames": 12,
+              "scenes": [{
+                "sceneId": "scene_001",
+                "shotId": "shot_001",
+                "duration": 1.0,
+                "shots": []
+              }]
+            }
+        """.trimIndent()
+
+        val decoded = AnimationProductionPlanJsonParser.decode(modelJson)
+        assertEquals("", decoded.scenes.single().id)
+        assertEquals("", decoded.scenes.single().title)
+        assertEquals(-1, decoded.scenes.single().startFrame)
+        assertEquals(-1, decoded.scenes.single().endFrameExclusive)
+
+        try {
+            AnimationProductionPlanJsonParser.parse(modelJson)
+            fail("Expected schema validation to reject the model's alternate scene fields.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("BLANK_SCENE_ID"))
+            assertTrue(expected.message.orEmpty().contains("BLANK_SCENE_TITLE"))
+            assertTrue(expected.message.orEmpty().contains("INVALID_FRAME_RANGE"))
+        }
+    }
+
+    @Test
     fun distinguishesLegacyVectorProjectJsonFromProductionPlanJson() {
         val legacyVectorJson = """{"name":"Legacy","fps":24,"frames":[]}"""
         assertFalse(AnimationProductionPlanJsonParser.isProductionPlanJson(legacyVectorJson))
