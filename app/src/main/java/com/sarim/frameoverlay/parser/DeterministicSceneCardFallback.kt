@@ -3,6 +3,7 @@ package com.sarim.frameoverlay.parser
 import com.sarim.frameoverlay.model.AnimationProductionPlan
 import com.sarim.frameoverlay.model.AnimationStage
 import com.sarim.frameoverlay.model.ColorRole
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -80,6 +81,127 @@ object DeterministicSceneCardFallback {
     /** Words that name a being already mentioned rather than a new one ("the girl ... the child"). */
     private val GENERIC_BEING_WORDS = setOf("person", "human", "character", "figure", "child", "kid", "creature", "beast", "animal")
     private fun singular(w: String) = w.removeSuffix("es").removeSuffix("s")
+
+    /**
+     * Real heights in metres (top of the head, roof or crown), matched on the story's own word. One scene uses one
+     * scale, so an elephant towers over a man, a mouse is a speck beside a cat, a giant dwarfs a boy and a castle rises
+     * behind a knight. Seed knowledge for the built-in parser: unlisted words keep their drawing size (people: adult).
+     */
+    private val realHeights: List<Pair<Regex, Float>> = listOf(
+        "bab(?:y|ies)|infants?|newborns?" to 0.6f,
+        "toddlers?" to 0.9f,
+        "boys?|girls?|kids?|child|children|sons?|daughters?|students?|pupils?|grand(?:son|daughter)s?|aliens?|martians?" to 1.3f,
+        "brothers?|sisters?" to 1.45f,
+        "grand(?:pa|ma|father|mother)s?" to 1.65f,
+        "fair(?:y|ies)|pix(?:ie|ies)|sprites?" to 0.15f,
+        "gremlins?|imps?" to 0.45f,
+        "gnomes?|leprechauns?" to 0.6f,
+        "goblins?|elf|elves|droids?" to 1.1f,
+        "dwarfs?|dwarves" to 1.3f,
+        "genies?|djinni?|minotaurs?|werewol(?:f|ves)" to 2.3f,
+        "golems?|ogres?|trolls?" to 2.8f,
+        "cyclops|cyclopes|hydras?|dragons?" to 4f,
+        "giants?|dinosaurs?|dinos?|t-rex" to 5f,
+        "titans?|krakens?|giant\\s+squids?|leviathans?" to 8f,
+        // Animals, head height when standing.
+        "butterfl(?:y|ies)|moths?|monarchs?|bees?|bumblebees?|ladybugs?|ladybirds?|dragonfl(?:y|ies)|beetles?|firefl(?:y|ies)|caterpillars?|ants?|spiders?|mosquito(?:e?s)?|grasshoppers?|wasps?|hornets?|scorpions?|crickets?|worms?|shrimps?|starfish|snails?" to 0.04f,
+        "mouse|mice|hamsters?|moles?|frogs?|toads?|geckos?|lizards?|goldfish|seahorses?|hummingbirds?" to 0.07f,
+        "rats?|chipmunks?|hedgehogs?|crabs?|lobsters?|chameleons?|chicks?|ducklings?|turtles?|eels?" to 0.14f,
+        "birds?|sparrows?|robins?|finch(?:es)?|canar(?:y|ies)|bluebirds?|swallows?|kingfishers?|bats?|quails?" to 0.17f,
+        "squirrels?|iguanas?|ferrets?|kittens?|tortoises?|woodpeckers?|puffins?" to 0.25f,
+        "cats?|crows?|pigeons?|doves?|magpies?|raccoons?|otters?|beavers?|skunks?|badgers?|meerkats?|o?possums?|armadillos?|rabbits?|bunn(?:y|ies)|hares?|puppies|puppy|fish(?:es)?|trout|tuna|carp|koi|salmon|stingrays?|jellyfish" to 0.33f,
+        "parrots?|owls?|ducks?|hens?|chickens?|seagulls?|gulls?|falcons?|hawks?|pheasants?|toucans?|fox(?:es)?|jackals?|piglets?|lambs?" to 0.48f,
+        "dogs?|ravens?|roosters?|monkeys?|lemurs?|sloths?|koalas?|lynx(?:es)?|coyotes?|squids?|snakes?|serpents?|cobras?|pythons?|crocodiles?|alligators?|dolphins?|seals?" to 0.65f,
+        "hounds?|geese|goose|penguins?|dodos?|eagles?|vultures?|albatross(?:es)?|turkeys?|pigs?|goats?|pandas?|wolf|wolves|leopards?|cheetahs?|panthers?|jaguars?|phoenix(?:es)?|firebirds?" to 0.85f,
+        "sheep|swans?|peacocks?|storks?|herons?|chimps?|chimpanzees?|orangutans?|lions?|lionesses|tigers?|walrus(?:es)?|sea\\s+lions?|octopus(?:es)?|octopi|sharks?|manatees?|antelopes?|gazelles?" to 1.15f,
+        "bears?|flamingos?|pelicans?|cranes?|deer|reindeer|pon(?:y|ies)|donkeys?|mules?" to 1.4f,
+        "gorillas?|apes?|kangaroos?|emus?|cows?|bulls?|ox(?:en)?|zebras?|hippos?|hippopotamus(?:es)?|ghosts?|phantoms?|spectres?|specters?|wraiths?|poltergeists?" to 1.65f,
+        "buffalo(?:e?s)?|bison|yaks?|rhinos?|rhinoceros(?:es)?|llamas?|cerberus|three[\\s-]headed\\s+dogs?|orcas?" to 1.9f,
+        "horses?|elks?|moose|camels?|pegasus|winged\\s+horses?|flying\\s+horses?|unicorns?|centaurs?|griffins?|gryphons?|griffons?|hippogriffs?|monsters?|creatures?|beasts?|demons?|yetis?|bigfoot" to 2.3f,
+        "ostrich(?:es)?|sphinx(?:es)?" to 2.5f,
+        "elephants?" to 3.2f,
+        "whales?" to 4f,
+        "giraffes?" to 5.2f,
+        // Vehicles on land or water (planes, helicopters and rockets keep their size: they are seen far off).
+        "bicycles?|bikes?|scooters?|motorcycles?|motorbikes?|sleds?|canoes?|kayaks?|rafts?" to 1.1f,
+        "cars?|taxis?|limos?|carts?|sleighs?" to 1.5f,
+        "jeeps?|vans?|vehicles?|wagons?|boats?" to 2f,
+        "carriages?|tanks?|ambulances?|tractors?" to 2.7f,
+        "bus(?:es)?|trucks?|firetrucks?|bulldozers?|diggers?" to 3.3f,
+        "trains?|locomotives?" to 4.2f,
+        "ships?|ferr(?:y|ies)|yachts?|submarines?|sailboats?" to 10f,
+        // Buildings, plants, furniture and things.
+        "igloos?|tents?" to 2.2f,
+        "huts?|garages?|cabins?" to 3.5f,
+        "cottages?|shops?|stores?|caf[eé]s?|restaurants?|baker(?:y|ies)|markets?|houses?|farmhouses?|roofs?|rooftops?|bridges?" to 7f,
+        "barns?|schools?|stations?|librar(?:y|ies)|mansions?|labs?|laborator(?:y|ies)|forts?|buildings?|factor(?:y|ies)|windmills?|museums?|temples?|hospitals?|offices?|church(?:es)?|apartments?|hotels?|lighthouses?|towers?|palaces?|fortress(?:es)?|stadiums?|castles?|cathedrals?|pyramids?|cit(?:y|ies)|skyscrapers?" to 25f,
+        "trees?|forests?|woods|jungles?|groves?|pines?|oaks?|palms?|birch(?:es)?|willows?|maples?|bamboo|orchards?" to 9f,
+        "bush(?:es)?|shrubs?|hedges?|saplings?|cact(?:us|i|uses)|sunflowers?|boulders?" to 1.5f,
+        "flowers?|plants?|roses?|tulips?|lil(?:y|ies)|blossoms?|orchids?|ferns?|lotus(?:es)?|weeds?|vines?|dais(?:y|ies)" to 0.4f,
+        "mushrooms?|pebbles?|apples?|eggs?|cookies?|coins?|donuts?|doughnuts?|phones?|smartphones?|mobiles?|tablets?" to 0.1f,
+        "stones?|books?|notebooks?|diar(?:y|ies)|journals?|maps?|letters?|scrolls?|newspapers?|magazines?|cards?|envelopes?|balls?|candles?|flasks?|beakers?|test\\s+tubes?|potions?|vials?|bottles?|radios?|clocks?|daggers?|knives|knife|wands?|hammers?" to 0.28f,
+        "rocks?|balloons?|melons?|watermelons?|globes?|pumpkins?|pizzas?|computers?|monitors?|laptops?|microscopes?|magnifying\\s+glass|crates?|cardboard\\s+box|packages?|parcels?|gifts?|baskets?|buckets?|suitcases?|backpacks?|treasure\\s+chests?|chests?|drums?|torch(?:es)?|lanterns?" to 0.5f,
+        "beds?|tvs?|televisions?|violins?|ukuleles?|flutes?|trumpets?|saxophones?|stools?|shields?" to 0.65f,
+        "tables?|desks?|bench(?:es)?|altars?|workbench(?:es)?|counters?|sofas?|couch(?:es)?|hammocks?|chairs?|seats?|swords?|sabres?|sabers?|blades?|axes?|barrels?|fires?|flames?|campfires?|guitars?|banjos?|harps?" to 0.9f,
+        "pianos?|telescopes?|windows?" to 1.25f,
+        "thrones?|spears?|bonfires?" to 1.8f,
+        "doors?" to 2.1f,
+    ).map { (words, metres) -> Regex("""(?:$words)""", RegexOption.IGNORE_CASE) to metres }
+
+    /** Size words right before the noun ("a huge dog", "a tiny dragon", "a baby elephant") scale its real height. */
+    private val sizeWords = listOf(
+        Regex("""\b(?:giant|huge|enormous|gigantic|colossal|massive|towering)\s+(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE) to 3f,
+        Regex("""\b(?:big|large)\s+(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE) to 1.3f,
+        Regex("""\bsmall\s+(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE) to 0.75f,
+        Regex("""\b(?:tiny|teeny|miniature|wee)\s+(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE) to 0.35f,
+        Regex("""\bbaby\s+$""", RegexOption.IGNORE_CASE) to 0.4f,
+    )
+
+    private fun realHeightOf(ent: MentionedEntity, text: String): Float? {
+        val word = ent.matchedWord
+        if (Regex("""fair(?:y|ies)\s+god(?:mother|father)s?""", RegexOption.IGNORE_CASE).containsMatchIn(text.substring(ent.startIndex).take(30))) return 1.65f
+        val metres = realHeights.firstOrNull { it.first.matches(word) }?.second
+            ?: 1.75f.takeIf { ent.template.shape == AnimationSceneCardShape.HUMAN } ?: return null
+        val before = text.substring(max(0, ent.startIndex - 24), ent.startIndex)
+        val factor = sizeWords.firstOrNull { it.first.containsMatchIn(before) }?.second ?: 1f
+        // "giant panda" and "giant tortoise" are kinds of animal, not size words; a giant spider is at least person-sized.
+        return when {
+            factor == 3f && Regex("""pandas?|tortoises?|squids?""", RegexOption.IGNORE_CASE).matches(word) -> metres
+            factor == 3f -> max(metres * 3f, 1.5f)
+            else -> metres * factor
+        }
+    }
+
+    /**
+     * Gives every mention its true size at one scale for the scene. The tallest being keeps a readable size (never
+     * smaller than its usual drawing, never taller than [MAX_BEING_H]); everything else follows its real height, tiny
+     * things stay visible ([MIN_H]), and buildings, trees and big vehicles are capped to the frame.
+     */
+    private fun trueSizes(ents: List<MentionedEntity>, text: String): List<MentionedEntity> {
+        fun isBeing(e: MentionedEntity) = e.template.shape == AnimationSceneCardShape.HUMAN || e.template.shape == AnimationSceneCardShape.ANIMAL
+        val metres = ents.associateWith { realHeightOf(it, text) }
+        val tallest = ents.filter { isBeing(it) && metres[it] != null }.maxByOrNull { metres[it]!! } ?: return ents
+        val tallM = metres[tallest]!!
+        val perMetre = max(tallest.template.defaultHeight, tallM * PERSON_H / PERSON_M).coerceAtMost(MAX_BEING_H) / tallM
+        return ents.map { e ->
+            val m = metres[e] ?: return@map e
+            val h = (m * perMetre).coerceIn(MIN_H, if (isBeing(e)) MAX_BEING_H else MAX_PIECE_H)
+            val w = e.template.defaultWidth * h / e.template.defaultHeight
+            // Too wide for the stage: shrink both, keeping the drawing's proportions.
+            val fit = (MAX_W / w).coerceAtMost(1f)
+            e.copy(template = e.template.copy(defaultWidth = w * fit, defaultHeight = h * fit))
+        }
+    }
+
+    /** Keeps a subject of width [w] inside the frame. */
+    private fun inFrame(x: Float, w: Float) = x.coerceIn(w * 0.5f + 0.02f, 0.98f - w * 0.5f)
+
+    private const val PERSON_H = 0.34f
+    private const val PERSON_M = 1.75f
+    private const val MIN_H = 0.045f
+    private const val MAX_BEING_H = 0.5f
+    private const val MAX_PIECE_H = 0.62f
+    private const val MAX_W = 0.72f
 
     /** Weather layers: drawn as one effect layer that keeps falling for the whole shot. */
     private val WEATHER = setOf("rain", "snow", "leaves")
@@ -440,7 +562,7 @@ object DeterministicSceneCardFallback {
         val heldBy = heldThings(text, foundEntities)
         val heldWords = heldBy.values.flatten().map { singular(it) }.toSet()
         fun held(ent: MentionedEntity) = heldBy[ent.matchedWord]?.let { items -> " holding " + items.joinToString(" and ") { "a $it" } }.orEmpty()
-        val ordered = foundEntities.filter { it.template.shape == AnimationSceneCardShape.HUMAN || singular(it.matchedWord) !in heldWords }.sortedBy { it.startIndex }
+        val ordered = trueSizes(foundEntities.filter { it.template.shape == AnimationSceneCardShape.HUMAN || singular(it.matchedWord) !in heldWords }.sortedBy { it.startIndex }, text)
         // Same room words as the backdrop builder, so a kitchen gets a wall and a floor, not sky and grass.
         val isIndoor = AnimationSceneCardPlanAssembler.indoorWords.containsMatchIn(text)
         val hasRoad = Regex("""\b(road|street|highway)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
@@ -617,6 +739,22 @@ object DeterministicSceneCardFallback {
         // Each actor reads only its own sentences (he/she/it/they = the last actor), so one being's verb never moves another.
         val actorWords = nonSupport.filter { !it.template.isSkyProp }.map { it.matchedWord }
         val beingWords = nonSupport.filter { it.template.shape in setOf(AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.ANIMAL, AnimationSceneCardShape.VEHICLE) }.map { it.matchedWord }
+        // A being that only gets acted on, or watches, sits, sleeps..., stays where it is.
+        fun staysPut(word: String, own: String) = (own.isBlank() && word in beingWords) || Regex("""\b${Regex.escape(word)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(text)
+        // A being others walk, run or fly to, and that stays put itself, waits on the right; the mover stops beside it.
+        val goals = nonSupport.filter { e ->
+            e.matchedWord in beingWords && goesTo(e.matchedWord, text) && staysPut(e.matchedWord, ownSentences(text, e.matchedWord, actorWords, beingWords))
+        }.associate { it.matchedWord to (inFrame(0.74f, it.template.defaultWidth) to it.template.defaultWidth) }
+        // Start spots: a being steps right past anyone already standing there, so a small one never starts inside a big one.
+        val placed = mutableListOf<Pair<Float, Float>>()
+        fun spot(x: Float, w: Float): Float {
+            var at = inFrame(x, w)
+            repeat(placed.size) {
+                placed.firstOrNull { (px, half) -> abs(at - px) < half + w / 2 + 0.02f }?.let { (px, half) -> at = px + half + w / 2 + 0.03f }
+            }
+            return inFrame(at, w).also { placed += it to w / 2 }
+        }
         // Place sky props (clouds, sun, moon) and active actors.
         nonSupport.forEachIndexed { idx, ent ->
             val tmpl = ent.template
@@ -689,11 +827,10 @@ object DeterministicSceneCardFallback {
             val restY = restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
             val ownText = ownSentences(text, ent.matchedWord, actorWords, beingWords)
             // A being that only gets acted on watches; a thing (ball, book) just stays where it is (still a pick-up target).
-            val isWatcher = (ownText.isBlank() && ent.matchedWord in beingWords) || Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
-                .containsMatchIn(text)
+            val isWatcher = staysPut(ent.matchedWord, ownText)
 
             if (isWatcher) {
-                val wx = if (propsByKey.values.any { it.x < 0.35f }) 0.48f else 0.30f
+                val wx = spot(goals[ent.matchedWord]?.first ?: if (propsByKey.values.any { it.x < 0.35f }) 0.48f else 0.30f, tmpl.defaultWidth)
                 builtSubjects += AnimationSceneCardSubject(
                     id = tmpl.key,
                     name = displayName(tmpl, ent.matchedWord),
@@ -736,9 +873,12 @@ object DeterministicSceneCardFallback {
             } else {
                 val sx = if (Regex("""\bfrom\s+(?:the\s+)?right\b""").containsMatchIn(lower)) 0.82f
                 else (0.18f + idx * 0.14f).coerceAtMost(0.45f)
-                SpatialLayoutSolver.ResolvedPlacement(sx, restY)
+                SpatialLayoutSolver.ResolvedPlacement(spot(sx, tmpl.defaultWidth), restY)
             }
 
+            // Where this being stops when it goes to a waiting being: just to its left.
+            fun besideGoal(t: String) = goals.entries.firstOrNull { (w, _) -> w != ent.matchedWord && goesTo(w, t) }
+                ?.let { (_, goal) -> goal.first - (goal.second + tmpl.defaultWidth) / 2 - 0.02f }
             val bounces = extractBounceCount(ownText)
             val ownSteps = sentencePattern.findAll(ownText).map { it.value.trim() }.filter { motionVerb.containsMatchIn(it) }.toList()
             val onlyActedOn = ownText.isBlank() && tmpl.key !in WEATHER
@@ -755,7 +895,7 @@ object DeterministicSceneCardFallback {
                     val acts = if (onlyStops) listOf(AnimationSceneCardAction("stop_and_hold", 0f, 1f, fromX = sx, fromY = restY, toX = sx, toY = restY)) else buildMultiSubjectActorActions(
                         text = step, lower = step.lowercase(), tmpl = tmpl, startX = sx, startY = restY, restY = restY, groundY = groundY,
                         fromProp = if (k == 0) fromProp else null, toProp = toPropIn(step), doorProp = propsByKey["door"], bounces = extractBounceCount(step),
-                        word = ent.matchedWord,
+                        word = ent.matchedWord, goalX = besideGoal(step),
                     )
                     acts.lastOrNull { it.toX != null }?.toX?.let { sx = it }
                     acts.map { a -> a.copy(startProgress = (k + a.startProgress) / n, endProgress = (k + a.endProgress) / n) }
@@ -773,6 +913,7 @@ object DeterministicSceneCardFallback {
                 doorProp = propsByKey["door"],
                 bounces = bounces,
                 word = ent.matchedWord,
+                goalX = besideGoal(ownText),
             )
             val kind = if (onlyActedOn) MotionKind.STOP_AND_HOLD else MotionKind.infer(ownText)
             builtSubjects += AnimationSceneCardSubject(
@@ -909,6 +1050,7 @@ object DeterministicSceneCardFallback {
         doorProp: AnimationSceneCardSubject?,
         bounces: Int?,
         word: String,
+        goalX: Float? = null,
     ): List<AnimationSceneCardAction> {
         // Test A pattern: ball falls from table and bounces N times on floor, then stops.
         if (Regex("""\b(bounce|bounces|bouncing|rebound)\b""").containsMatchIn(lower) &&
@@ -1032,7 +1174,9 @@ object DeterministicSceneCardFallback {
             startX
         } else if (toProp != null) {
             SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, toProp, SpatialRelation.BESIDE, groundY).x
-        } else if (motionConstraints.explicitHorizontalDirection < 0) 0.20f else 0.78f
+        } else if (goalX != null) {
+            goalX
+        } else inFrame(if (motionConstraints.explicitHorizontalDirection < 0) 0.20f else 0.78f, tmpl.defaultWidth)
         val verb = when {
             Regex("""\b(chase|chases|chasing|pursue|follows?)\b""").containsMatchIn(lower) -> "chase"
             // Fliers that are not plain birds (eagle, phoenix, pegasus, fairy, dragon, superhero) take off, beat their wings and land.
@@ -1054,6 +1198,14 @@ object DeterministicSceneCardFallback {
         } else {
             listOf(AnimationSceneCardAction(verb, 0.0f, 1.0f, fromX = startX, fromY = restY, toX = destX, toY = restY))
         }
+    }
+
+    private val goVerb = Regex("""\b(walks?|walked|runs?|ran|flies|fly|flew|goes|go|went|comes?|came|hurries|rushes|races|hops?|jumps?|leaps?|swims?|crawls?|gallops?|trots?|moves?|wanders?|marches|dashes|sprints?|skips?|returns?|rides?|drives?|sails?)\b""", RegexOption.IGNORE_CASE)
+
+    /** True when a sentence of [t] travels to [word] ("runs to his mother", "flies toward the girl"). */
+    private fun goesTo(word: String, t: String) = sentencePattern.findAll(t).any { s ->
+        goVerb.containsMatchIn(s.value) &&
+            Regex("""\b(?:to|toward|towards)\s+(?:a\s+|an\s+|the\s+|his\s+|her\s+|its\s+|their\s+)?${Regex.escape(word)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(s.value)
     }
 
     /** Words that say something goes somewhere, for verbs the parser has no motion for ("the boat sails", "flies home"). */

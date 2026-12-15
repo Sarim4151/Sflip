@@ -1043,4 +1043,39 @@ class ArticulatedRigLibraryTest {
         assertTrue("torch_flame" !in witch.subjects.first { it.name == "Prince" }.drawingBlueprint!!.parts.map { it.id })
         assertTrue(plan("A sword lies on the ground.").subjects.any { it.name == "Sword" })
     }
+
+    @Test
+    fun aSceneKeepsTrueSizes() {
+        fun subjects(script: String) = DeterministicSceneCardFallback.tryBuildCard(script, 24, 3f)!!.scenes[0].subjects
+        fun ratio(script: String, big: String, small: String): Float {
+            val s = subjects(script)
+            return s.first { it.name == big }.height / s.first { it.name == small }.height
+        }
+        assertTrue("elephant beside a man", ratio("A man walks to an elephant.", "Elephant", "Man") in 1.6f..2.1f)
+        assertTrue("giant dwarfs a boy", ratio("A giant talks to a boy.", "Giant", "Boy") >= 3f)
+        assertTrue("giraffe over a girl", ratio("A girl waves to a giraffe.", "Giraffe", "Girl") >= 2.5f)
+        assertTrue("cat over a mouse", ratio("A cat chases a mouse.", "Cat", "Mouse") >= 2.5f)
+        assertTrue("girl over a fairy", ratio("A fairy flies to a girl.", "Girl", "Fairy") >= 5f)
+        assertTrue("dragon over a knight", ratio("A knight walks to a dragon.", "Dragon", "Knight") >= 2f)
+        assertTrue("castle behind a knight", ratio("A knight walks to the castle.", "Castle", "Knight") >= 1.6f)
+        assertTrue("mother over her son", ratio("A boy runs to his mother.", "Mother", "Boy") in 1.2f..1.5f)
+        assertTrue("a huge dog is bigger than a dog", ratio("A girl walks a huge dog.", "Dog", "Girl") > ratio("A girl walks a dog.", "Dog", "Girl"))
+        // Whoever is tallest keeps its usual readable size; a being alone is unchanged.
+        assertEquals(0.34f, subjects("A man walks to a dog.").first { it.name == "Man" }.height, 0.001f)
+        assertEquals(0.18f, subjects("A dog runs to the right.").first { it.name == "Dog" }.height, 0.001f)
+        // Big and small stand on the same ground line, inside the frame.
+        val scene = subjects("A man walks to an elephant.")
+        val feet = scene.filter { it.name == "Man" || it.name == "Elephant" }.map { it.y + (SubjectConstructorRegistry.bottomLocalYFor(it.shape) - 0.5f) * it.height }
+        assertEquals(feet[0], feet[1], 0.01f)
+        scene.forEach { assertTrue("${it.name} inside the frame", it.x - it.width / 2 >= 0f && it.x + it.width / 2 <= 1f) }
+        // "walks to an elephant" stops just beside it, and a small being never starts inside a big one.
+        val man = scene.first { it.name == "Man" }
+        val elephant = scene.first { it.name == "Elephant" }
+        val stop = man.actions.last { it.toX != null }.toX!!
+        assertTrue("man stops beside the elephant ($stop)", stop + man.width / 2 <= elephant.x - elephant.width / 2 + 0.01f && stop > elephant.x - elephant.width / 2 - 0.15f)
+        val wave = subjects("A girl waves to a giraffe.")
+        val (girl, giraffe) = wave.first { it.name == "Girl" } to wave.first { it.name == "Giraffe" }
+        assertTrue("girl not hidden behind the giraffe", abs(girl.x - giraffe.x) >= (girl.width + giraffe.width) / 2)
+        plan("A man walks to an elephant.")
+    }
 }
