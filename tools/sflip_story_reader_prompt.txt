@@ -12,6 +12,9 @@ Rules:
    - chemistry -> "science lab bench with glass beakers and coloured liquids"
    - space, planets -> "deep space with stars and a distant nebula"
    - "What if ... ?" -> paint the imagined situation itself, not a classroom.
+   - myths: Mount Olympus -> "white marble temples on snowy peaks above golden clouds";
+     underworld -> "dark misty cavern, black river, dim red glow"; Asgard -> "golden Norse hall on a cliff";
+     ancient Egypt -> "desert with pyramids, palm trees and the Nile"; labyrinth -> "torch-lit stone maze corridors".
 2. "characters" = every being or important object the story shows moving or acting, at most 6.
    "name" exactly as the story calls it. "look" = what it looks like, at most 15 words:
    species or age, body shape, colours, clothes or costume, one distinguishing feature.
@@ -19,6 +22,15 @@ Rules:
    - Scientific things must be accurate: an atom = small nucleus with electrons on orbits;
      a cell = round membrane with a nucleus; a virus = round body with spikes; Earth = blue oceans,
      green-brown land, white clouds; Mars = rusty red; Saturn = pale gold with rings.
+   - Myths and legends: draw them as in old myths, ancient art and classic storybooks, never a film,
+     game or comic version. Zeus = grey-bearded king in white robes with a lightning bolt; Poseidon =
+     bearded sea king with a trident; Athena = woman in a crested bronze helmet with spear and round shield;
+     Thor = red-bearded Viking warrior with a short-handled hammer; Odin = one-eyed grey-bearded wanderer
+     with a spear; Anubis = man with a black jackal head; Ra = man with a falcon head and a sun disc;
+     pegasus = white horse with feathered wings; griffin = eagle head and wings on a lion body;
+     Cerberus = huge three-headed black dog; hydra = many-headed green serpent; Medusa = woman with live
+     snakes for hair; minotaur = bull-headed giant man; centaur = man's upper body on a horse's body.
+   - Respect living faiths: never describe a god or prophet of a living religion as a character.
    - Keep the same look for the same character every time it appears.
 3. Never add characters the story does not mention. Never copy characters from style reference images.
 4. Answer with JSON only, no other text:

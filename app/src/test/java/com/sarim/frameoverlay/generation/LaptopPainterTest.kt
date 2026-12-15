@@ -246,6 +246,24 @@ class LaptopPainterTest {
     }
 
     @Test
+    fun mythBeingsAndPlacesArePaintedWithTheirClassicLook() = runBlocking {
+        assertTrue(MythLexicon.look("Ra")!!.contains("falcon"))
+        assertNull("ordinary beings get no myth look", MythLexicon.look("Rabbit"))
+        assertEquals(listOf("Zeus (grey-bearded king of the gods in white robes holding a lightning bolt)", "Boy"), MythLexicon.withLooks(listOf("Zeus", "Boy")))
+        assertEquals("", MythLexicon.setting("A fox walks to a tree."))
+        LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+        describeDown = true
+        val story = "Cerberus guards the gate of the underworld."
+        val proj = project("Underworld • background", "Cerberus • subject")
+        StoryBackdropPainter.paint(context, story, proj)
+        assertTrue(lastJob, org.json.JSONObject(lastJob).getString("prompt").contains("the underworld: dark misty cavern"))
+        val sketch = Bitmap.createBitmap(128, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF445566.toInt()) }
+        StoryBackdropPainter.framePainter(context, story, proj)!!(sketch, 0)
+        val job = org.json.JSONObject(lastJob)
+        assertTrue(lastJob, job.getString("prompt").contains("Cerberus (huge three-headed black dog)") && job.getString("negative").contains("comic book style"))
+    }
+
+    @Test
     fun fadesDarkenPaintedFramesAndThePainterIsToldWhatEachFaceDoes() = runBlocking {
         val painted = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF33AA33.toInt()) }
         assertEquals(android.graphics.Color.BLACK, KinetiFrameProjectImporter.finishPainted(painted, 1f).getPixel(5, 5))

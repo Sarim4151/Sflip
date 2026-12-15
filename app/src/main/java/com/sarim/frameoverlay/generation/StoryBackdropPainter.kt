@@ -76,7 +76,8 @@ object StoryBackdropPainter {
 
     private suspend fun paintScene(context: Context, provider: LocalOnDeviceGenerationProvider, script: String, cast: List<String>): Pair<Bitmap, String> {
         val (brief, briefWarning) = readStory(context, script)
-        val setting = brief?.scene?.take(200) ?: withoutCast(script, cast).take(300)
+        // Myth places first: the painter reads only about 60 words.
+        val setting = brief?.scene?.take(200) ?: listOf(MythLexicon.setting(script), withoutCast(script, cast).take(300)).filter { it.isNotEmpty() }.joinToString(". ")
         val request = ArtworkGenerationRequest(
             purpose = ArtworkGenerationPurpose.ENVIRONMENT_LAYER,
             prompt = "empty storybook scenery, wide establishing shot, no people, no animals, setting of: $setting",
@@ -109,7 +110,10 @@ object StoryBackdropPainter {
         if (project.frames.size > KinetiFrameProjectImporter.MAX_HOLD_EXPOSURE_FRAMES) return null // too long to import as painted frames
         val router = ArtworkGenerationRouter(context, listOf(LocalOnDeviceGenerationProvider(context)))
         val seed = script.trim().hashCode().toLong()
-        val cast = castNames(project).joinToString(", ")
+        val names = castNames(project)
+        // With no story reader, myth beings carry their classic look ("Cerberus (huge three-headed black dog)").
+        val cast = MythLexicon.withLooks(names).joinToString(", ")
+        val mythCast = names.any { MythLexicon.look(it) != null }
         val scenes = scenes(script, project)
         return { guide, frameIndex ->
             val text = scenes.firstOrNull { frameIndex in it.second }?.third ?: script
@@ -122,6 +126,7 @@ object StoryBackdropPainter {
                 } ?: ("storybook animation frame" + (if (cast.isNotEmpty()) " of $cast" else "") + ": ${text.trim().take(300)}")),
                 widthPx = guide.width,
                 heightPx = guide.height,
+                negativePrompt = MythLexicon.NEGATIVE.takeIf { mythCast },
                 seed = seed,
                 styleProfile = SflipStyle.load(context).id,
                 // Same key for the whole story: the laptop keeps its first painted frame as the characters' look.

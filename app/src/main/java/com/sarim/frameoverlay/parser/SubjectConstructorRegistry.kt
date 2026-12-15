@@ -1810,6 +1810,88 @@ object SubjectConstructorRegistry {
         return ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts, "furniture", 0.95f)
     }
 
+    // Matched on the subject's name only, so "a house near the bridge" stays a house.
+    private val landmarkWords = Regex("""\b(castles?|palaces?|fortress(?:es)?|forts?|citadels?|temples?|museums?|parthenon|pyramids?|towers?|city|cities|skyscrapers?|bridges?)\b""")
+
+    /** Castles, temples, pyramids, towers, city skylines and bridges each get their own silhouette instead of a house. */
+    private fun buildLandmark(subject: AnimationSceneCardSubject): ConstructedSubjectGeometry {
+        val name = subject.name.lowercase()
+        val c = subject.color
+        fun has(words: String) = Regex("""\b($words)\b""").containsMatchIn(name)
+        fun pt(x: Float, y: Float) = AnimationDrawingPoint(x, y)
+        fun rect(id: String, fill: ColorRole, l: Float, t: Float, r: Float, b: Float) = poly(id, "root", fill, pt((l + r) / 2f, (t + b) / 2f), false, l, t, r, t, r, b, l, b)
+        val parts = mutableListOf<AnimationDrawingPartPlan>()
+        when {
+            has("castles?|palaces?|fortress(?:es)?|forts?|citadels?") -> {
+                val roof = if (has("palaces?")) ColorRole.ACCENT else ColorRole.RED
+                parts += rect("left_tower", c, 0.06f, 0.24f, 0.28f, 0.95f)
+                parts += rect("right_tower", c, 0.72f, 0.24f, 0.94f, 0.95f)
+                parts += rect("keep_wall", c, 0.26f, 0.42f, 0.74f, 0.95f)
+                listOf(0.29f, 0.41f, 0.53f, 0.65f).forEachIndexed { i, x -> parts += rect("merlon_$i", c, x, 0.36f, x + 0.06f, 0.42f) }
+                parts += poly("left_roof", "root", roof, pt(0.17f, 0.19f), false, 0.03f, 0.25f, 0.17f, 0.07f, 0.31f, 0.25f)
+                parts += poly("right_roof", "root", roof, pt(0.83f, 0.19f), false, 0.69f, 0.25f, 0.83f, 0.07f, 0.97f, 0.25f)
+                parts += line("flag_pole", "root", ColorRole.OUTLINE, 0.83f, 0.07f, 0.83f, 0.0f)
+                parts += poly("flag", "root", ColorRole.RED, pt(0.86f, 0.025f), false, 0.83f, 0.0f, 0.92f, 0.025f, 0.83f, 0.05f)
+                parts += rect("left_window", ColorRole.SHADOW, 0.15f, 0.42f, 0.19f, 0.52f)
+                parts += rect("right_window", ColorRole.SHADOW, 0.81f, 0.42f, 0.85f, 0.52f)
+                parts += poly("gate", "root", ColorRole.SHADOW, pt(0.50f, 0.84f), false, 0.42f, 0.95f, 0.42f, 0.74f, 0.45f, 0.68f, 0.50f, 0.66f, 0.55f, 0.68f, 0.58f, 0.74f, 0.58f, 0.95f)
+            }
+            has("temples?|museums?|parthenon") -> {
+                // White marble unless the story gave a colour (STONE is the template default).
+                val marble = if (c == ColorRole.STONE) ColorRole.CLOUD else c
+                parts += rect("base_step", marble, 0.04f, 0.88f, 0.96f, 0.95f)
+                parts += rect("upper_step", marble, 0.08f, 0.82f, 0.92f, 0.88f)
+                parts += rect("cella", ColorRole.SHADOW, 0.14f, 0.40f, 0.86f, 0.82f)
+                listOf(0.13f, 0.30f, 0.47f, 0.64f, 0.81f).forEachIndexed { i, x -> parts += rect("column_$i", marble, x, 0.40f, x + 0.06f, 0.82f) }
+                parts += rect("beam", marble, 0.08f, 0.32f, 0.92f, 0.40f)
+                parts += poly("pediment", "root", marble, pt(0.50f, 0.26f), false, 0.06f, 0.32f, 0.50f, 0.12f, 0.94f, 0.32f)
+            }
+            has("pyramids?") -> {
+                // Sunlit sandstone face and a shaded face.
+                val lit = if (c == ColorRole.STONE) ColorRole.HIGHLIGHT else c
+                val shade = if (c == ColorRole.STONE) ColorRole.ACCENT else ColorRole.SHADOW
+                val many = has("pyramids")
+                if (many) {
+                    parts += poly("small_pyramid_lit", "root", lit, pt(0.17f, 0.82f), false, 0.02f, 0.95f, 0.22f, 0.50f, 0.27f, 0.95f)
+                    parts += poly("small_pyramid_shade", "root", shade, pt(0.30f, 0.84f), false, 0.22f, 0.50f, 0.42f, 0.95f, 0.27f, 0.95f)
+                }
+                val (l, apex, r) = if (many) Triple(0.30f, 0.64f, 0.98f) else Triple(0.04f, 0.50f, 0.96f)
+                val split = apex + (r - apex) * 0.25f
+                parts += poly("pyramid_lit", "root", lit, pt((l + apex + split) / 3f, 0.68f), false, l, 0.95f, apex, 0.12f, split, 0.95f)
+                parts += poly("pyramid_shade", "root", shade, pt((apex + r + split) / 3f, 0.68f), false, apex, 0.12f, r, 0.95f, split, 0.95f)
+            }
+            has("towers?") -> {
+                parts += rect("tower_body", c, 0.34f, 0.22f, 0.66f, 0.95f)
+                parts += poly("tower_roof", "root", ColorRole.RED, pt(0.50f, 0.15f), false, 0.28f, 0.23f, 0.50f, 0.0f, 0.72f, 0.23f)
+                parts += rect("tower_window", ColorRole.SHADOW, 0.46f, 0.36f, 0.54f, 0.48f)
+                parts += poly("tower_door", "root", ColorRole.WOOD, pt(0.50f, 0.89f), false, 0.44f, 0.95f, 0.44f, 0.84f, 0.47f, 0.80f, 0.53f, 0.80f, 0.56f, 0.84f, 0.56f, 0.95f)
+            }
+            has("city|cities|skyscrapers?") -> {
+                // Skyline of five blocks, each with two columns of lit windows.
+                listOf(Triple(0.02f, 0.22f, 0.42f), Triple(0.20f, 0.42f, 0.12f), Triple(0.44f, 0.62f, 0.30f), Triple(0.62f, 0.84f, 0.04f), Triple(0.82f, 0.98f, 0.48f)).forEachIndexed { i, (l, r, top) ->
+                    parts += rect("block_$i", if (i % 2 == 0) c else ColorRole.METAL, l, top, r, 0.95f)
+                    var y = top + 0.06f
+                    var k = 0
+                    while (y < 0.84f && k < 6) {
+                        parts += rect("window_${i}_$k", ColorRole.HIGHLIGHT, l + (r - l) * 0.2f, y, l + (r - l) * 0.4f, y + 0.04f)
+                        parts += rect("window_${i}_${k + 1}", ColorRole.HIGHLIGHT, l + (r - l) * 0.6f, y, l + (r - l) * 0.8f, y + 0.04f)
+                        y += 0.12f
+                        k += 2
+                    }
+                }
+            }
+            else -> {
+                // Bridge: a deck with an arch underneath and a railing on top.
+                val arch = (0..8).map { k -> val t = k / 8f; pt(0.86f - 0.72f * t, 0.95f - 0.39f * sin(PI.toFloat() * t)) }
+                parts += AnimationDrawingPartPlan("bridge_deck", "root", listOf(pt(0f, 0.40f), pt(1f, 0.40f), pt(1f, 0.95f)) + arch + pt(0f, 0.95f), true, ColorRole.OUTLINE, c, pt(0.06f, 0.70f), 0, false)
+                parts += line("rail", "root", ColorRole.OUTLINE, 0.0f, 0.30f, 1.0f, 0.30f)
+                listOf(0.08f, 0.30f, 0.50f, 0.70f, 0.92f).forEachIndexed { i, x -> parts += line("post_$i", "root", ColorRole.OUTLINE, x, 0.30f, x, 0.40f) }
+            }
+        }
+        // "building" keeps the verifier's environment-object mapping for every landmark.
+        return ConstructedSubjectGeometry(subject.width, subject.height, rootOnly(), parts.mapIndexed { i, p -> p.copy(depthOrder = i) }, "building", 0.95f)
+    }
+
     private fun buildEnvironmentObject(subject: AnimationSceneCardSubject, stage: AnimationStage): ConstructedSubjectGeometry {
         val descriptor = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
         return when {
@@ -1866,6 +1948,7 @@ object SubjectConstructorRegistry {
                 val (w, h) = pixelEqualDimensions(subject.width, subject.height, stage)
                 ConstructedSubjectGeometry(w, h, rootOnly(), listOf(AnimationDrawingPartPlan("disc", "root", ellipsePoints(0.50f, 0.50f, 0.42f, 0.42f, 24), true, ColorRole.OUTLINE, subject.color, AnimationDrawingPoint(0.50f, 0.50f), 0, true)), "celestial", 0.92f)
             }
+            landmarkWords.containsMatchIn(subject.name.lowercase()) -> buildLandmark(subject)
             Regex("""\b(house|cabin|cottage|building|roof|rooftop)\b""").containsMatchIn(descriptor) -> ConstructedSubjectGeometry(
                 subject.width, subject.height, rootOnly(),
                 listOf(

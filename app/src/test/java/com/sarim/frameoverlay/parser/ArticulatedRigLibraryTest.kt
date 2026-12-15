@@ -751,6 +751,37 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun mythicPlacesAndLandmarksHaveTheirOwnLook() {
+        fun bg(script: String) = plan(script).subjects.first { "scene_bg_" in it.id }.drawingBlueprint!!.parts
+        fun ids(script: String) = bg(script).map { it.id }
+        assertEquals(6, ids("A girl sees a rainbow over the meadow.").count { it.startsWith("rainbow_") })
+        val olympus = ids("Zeus walks on Mount Olympus.")
+        assertTrue(olympus.toString(), "mountain_range" in olympus && "far_pediment" in olympus)
+        val egypt = bg("A cat walks across the Egyptian desert.")
+        assertTrue("far_pyramid_0" in egypt.map { it.id })
+        assertEquals(ColorRole.HIGHLIGHT, egypt.first { it.id == "ground" }.fillRole)
+        val under = bg("Orpheus walks through the underworld.")
+        assertTrue(under.map { it.id }.toString(), "rock_spires" in under.map { it.id } && under.none { it.id == "far_hills" || it.id.startsWith("cloud_") || it.id.startsWith("grass_tuft") })
+        assertEquals(ColorRole.STONE, under.first { it.id == "ground" }.fillRole)
+        assertTrue("maze_doorway" in ids("Theseus walks into the labyrinth."))
+        assertTrue("far_castle_wall" in ids("A princess walks through the kingdom."))
+        assertTrue("ruin_column_0" in ids("A boy walks through the ancient ruins."))
+        assertTrue("far_house_0" in ids("A dog runs through the village."))
+        assertTrue(ids("A fox walks to a tree.").none { it.startsWith("rainbow_") || it.startsWith("far_") && it != "far_hills" || it == "rock_spires" })
+        // Landmark props get their own silhouette, not a house.
+        fun prop(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!.parts.map { it.id }
+        assertTrue(prop("A knight walks to the castle.", "Castle").containsAll(listOf("left_tower", "gate", "flag")))
+        assertTrue("pediment" in prop("A girl walks to the temple.", "Temple"))
+        assertTrue("pyramid_shade" in prop("A girl walks to the pyramid.", "Pyramid"))
+        assertTrue("bridge_deck" in prop("A boy walks to the bridge.", "Bridge"))
+        assertTrue("block_3" in prop("A superhero flies over the city.", "City"))
+        assertTrue("roof" in prop("A girl walks to the house.", "House"))
+        val p = plan("A knight walks to the castle.")
+        val report = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
+        assertTrue(report.failures.toString(), report.passed)
+    }
+
+    @Test
     fun firstShotOpensWithASettleUnlessTheCameraIsFixed() {
         assertEquals("opening shot", plan("A dog walks to a tree.").shots.first().cameraIntent)
         assertEquals(CameraIntentKind.FIXED, CameraIntentKind.parseOrNull(plan("A dog walks to a tree. Fixed camera.").shots.first().cameraIntent))

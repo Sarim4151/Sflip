@@ -99,6 +99,8 @@ Rules the parser follows:
 - **Hair and ear follow-through**: long hair (`hair` joint), dog flop ears (`flop_ear`) and rabbit/cat/fox ears (`ears`) lag behind the body on starts, overshoot on stops and bounce on jumps (spring, like the cape and tail).
 - **Opening shot**: with no camera words and no feeling, the first shot starts 10% close and eases out to the full scene in the first quarter, then holds (never wider than the picture). "Fixed camera" turns it off. Jumps already crouch (anticipation), stretch in the air and squash on landing.
 - **Richer backdrops**: "mountain/valley/peaks" add a far range with snow caps; "meadow/garden/park/field/flowers" add 7 small flowers in the grass; kitchen (counter), bedroom (bed), classroom (blackboard) and library (bookshelf) get a furniture piece.
+- **Story-world backdrops** (built-in parser, far scenery on the hills): "rainbow"/"Bifrost" = six painted bands behind the hills; "Olympus" = mountains with snow caps and a white temple on the hills (also Greece, Greek, Athens, Acropolis, Parthenon, Sparta, agora); "Asgard"/"Valhalla" = a golden hall; Egypt, pharaoh, Nile, sphinx, pyramid, Sahara = two far pyramids and sand ground; "kingdom" = a far castle (not when the story has its own castle or palace); village/town/hamlet = three far houses; "labyrinth" = stone walls with a dark way in, "maze" = hedge walls; "ruins" = broken column stumps; underworld/Tartarus/Styx/Duat/Helheim = dark sky, jagged rock spires instead of green hills, stone ground, glowing embers, no clouds or grass.
+- **Landmarks** (story props named castle, palace, fortress, fort, citadel, temple, museum, Parthenon, pyramid(s), tower, city, skyscraper, bridge): each has its own shape instead of a house: castle = two towers with red cone roofs, battlements, gate and flag (a palace gets gold roofs); temple = white marble steps, columns and pediment; pyramid = sunlit and shaded sandstone faces (two for "pyramids"); tower = a tall body with a red cone roof, a window and a door; city = five-block skyline with lit windows; bridge = arched deck with a railing. Matched on the prop's name only ("a house near the bridge" stays a house).
 - **Brush direction**: gouache streaks run along tall shapes, across wide ones and diagonally on the rest (per shape, so held frames stay identical).
 - **Painted-frame flicker check**: while importing painted frames, a jump in the whole picture between neighbouring frames of one scene is counted and logged (`painted_flicker_check` in diagnostics). Logged only, not repaired.
 - **Dragon wings**: a dragon's two wings hang on one `wings` joint and beat together while it travels (flies); other animals are unchanged.
@@ -231,7 +233,14 @@ Setup steps: `docs/painting-model-setup.md`.
    converted model .zip (never in git).
 3. On Start, Sflip asks the laptop to **read the story** (`/describe`): it returns the place and each
    character's look. The reader's instructions are in **`tools/sflip_story_reader_prompt.txt`**: edit that
-   file to teach the laptop AI (science accuracy, superhero costumes, "What if" stories). No code change needed.
+   file to teach the laptop AI (science accuracy, superhero costumes, "What if" stories, myths painted as in
+   old myths and classical art, never a film or comic version). No code change needed.
+   **Myth looks without the reader** (`MythLexicon`): when the reader is off, each myth being in the cast
+   is sent with its classic look, e.g. "Cerberus (huge three-headed black dog)", "Ra (man with a falcon head
+   crowned with a sun disc)", and those frames get the negative prompt "comic book style, superhero movie
+   costume, 3d game character"; myth places in the story come first in the backdrop prompt ("the underworld:
+   dark misty cavern, black river, dim red glow", Olympus, Asgard, Egypt, labyrinth, Atlantis, kingdom).
+   Living-religion figures are not in the list (same respect rule as the drawings).
 4. Sflip paints **one backdrop per scene** (one per background layer, in story order; each scene's own
    text from the same split the multi-scene planner uses), then repaints only the pixels near the
    characters in each drawn frame, using that frame's scene words and the story's one seed.

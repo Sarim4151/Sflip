@@ -18,7 +18,9 @@ import com.sarim.frameoverlay.model.AnimationSubjectPlan
 import com.sarim.frameoverlay.model.ColorRole
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -1878,6 +1880,8 @@ object AnimationSceneCardPlanAssembler {
     }
     internal val stormWords = Regex("""\b(rain|rains|raining|rainy|storm|storms|stormy|thunder|thunderstorm|overcast|cloudy|drizzle)\b""", RegexOption.IGNORE_CASE)
     internal val indoorWords = Regex("""\b(room|kitchen|bedroom|classroom|indoors?|inside|hall(?:way)?|office|living\s+room|library)\b""", RegexOption.IGNORE_CASE)
+    internal val sandWords = Regex("""\b(beach|desert|sand|sandy|dunes?|shore|seaside|egypt|egyptian|pyramids?|sphinx|sahara|nile|oasis)\b""", RegexOption.IGNORE_CASE)
+    internal val underworldWords = Regex("""\b(underworld|tartarus|styx|netherworld|duat|helheim)\b""", RegexOption.IGNORE_CASE)
 
     /**
      * Rich, deterministic depth for the scene backdrop: outdoors gets far hills (atmospheric),
@@ -1900,14 +1904,17 @@ object AnimationSceneCardPlanAssembler {
                 smooth = smooth,
             )
         }
+        fun ridgeY(x: Float, base: Float, amp: Float, freq: Float, phase: Float): Float {
+            val wave = sin(x * 6.2832f * freq + phase) * 0.6f + sin(x * 6.2832f * freq * 2.3f + phase * 1.7f) * 0.4f
+            return (groundY - base - amp * wave).coerceIn(0.02f, groundY)
+        }
         fun ridge(id: String, base: Float, amp: Float, freq: Float, phase: Float, fill: ColorRole) {
-            val top = (0..32).map { i ->
-                val x = i / 32f
-                val wave = sin(x * 6.2832f * freq + phase) * 0.6f + sin(x * 6.2832f * freq * 2.3f + phase * 1.7f) * 0.4f
-                AnimationDrawingPoint(x, (groundY - base - amp * wave).coerceIn(0.02f, groundY))
-            }
+            val top = (0..32).map { i -> AnimationDrawingPoint(i / 32f, ridgeY(i / 32f, base, amp, freq, phase)) }
             add(id, top + AnimationDrawingPoint(1f, groundY) + AnimationDrawingPoint(0f, groundY) + top.first(), fill, fill)
         }
+        fun rect(id: String, l: Float, t: Float, r: Float, b: Float, fill: ColorRole) = add(id, SubjectConstructorRegistry.rectanglePoints(l, t, r, b), fill, ColorRole.OUTLINE)
+        // Bottom of a far landmark spanning l..r: the lowest far-hill point under it, so it never floats.
+        fun onHills(l: Float, r: Float) = listOf(l, (l + r) / 2f, r).maxOf { ridgeY(it, 0.10f, 0.045f, 1.3f, 0.6f) } + 0.01f
         val text = "${scene.title} ${scene.description}"
         if (indoorWords.containsMatchIn(text)) {
             val panelTop = (groundY - 0.15f).coerceAtLeast(0.1f)
@@ -1949,7 +1956,8 @@ object AnimationSceneCardPlanAssembler {
             if (Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) && !night) {
                 add("low_sun", SubjectConstructorRegistry.ellipsePoints(0.24f, groundY - 0.10f, 0.07f, 0.07f, 20), ColorRole.HIGHLIGHT, ColorRole.HIGHLIGHT, smooth = true)
             }
-            if (Regex("""\b(mountains?|valley|alps|alpine|peaks?|highlands?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            val underworld = underworldWords.containsMatchIn(text)
+            if (Regex("""\b(mountains?|valley|alps|alpine|peaks?|highlands?|olympus)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
                 // Far range behind the hills: sharp peaks, each with a white snow cap.
                 val peaks = listOf(0.12f to 0.30f, 0.34f to 0.36f, 0.58f to 0.27f, 0.82f to 0.33f)
                 val base = groundY - 0.06f
@@ -1966,13 +1974,78 @@ object AnimationSceneCardPlanAssembler {
                     add("snow_cap_$i", listOf(peak, rt, AnimationDrawingPoint(peak.x, maxOf(l.y, rt.y) - 0.01f), l, peak), ColorRole.CLOUD, ColorRole.CLOUD)
                 }
             }
-            ridge("far_hills", base = 0.10f, amp = 0.045f, freq = 1.3f, phase = 0.6f, fill = ColorRole.DISTANT_HILL)
-            // Beach, desert and snow have no green hedge or grass; a beach gets a strip of sea on the horizon.
-            val bare = Regex("""\b(beach|desert|sand|sandy|dunes?|shore|seaside|snowy|snowfield|arctic|antarctic|tundra|winter|icy)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            if (!night && !underworld && Regex("""\b(rainbows?|bifrost)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                // Six painted bands, feet hidden behind the far hills.
+                val cx = 0.58f
+                val cy = groundY - 0.06f
+                listOf(ColorRole.RED, ColorRole.ACCENT, ColorRole.HIGHLIGHT, ColorRole.FOLIAGE, ColorRole.WATER, ColorRole.FABRIC).forEachIndexed { b, role ->
+                    fun arc(r: Float) = (0..20).map { s -> val a = PI.toFloat() * s / 20f; AnimationDrawingPoint(cx - r * cos(a), cy - r * 1.6f * sin(a)) }
+                    val outer = arc(0.34f - b * 0.016f)
+                    add("rainbow_$b", outer + arc(0.324f - b * 0.016f).reversed() + outer.first(), role, role)
+                }
+            }
+            if (underworld) {
+                // Underworld: dark jagged rock spires instead of green hills, embers glowing on the ground.
+                val top = (0..16).map { i -> AnimationDrawingPoint(i / 16f, groundY - if (i % 2 == 0) 0.05f else 0.15f + 0.03f * (i * 7 % 3)) }
+                add("rock_spires", top + AnimationDrawingPoint(1f, groundY) + AnimationDrawingPoint(0f, groundY) + top.first(), ColorRole.STONE, ColorRole.STONE)
+                listOf(0.12f, 0.33f, 0.58f, 0.79f, 0.93f).forEachIndexed { i, x ->
+                    add("ember_$i", SubjectConstructorRegistry.ellipsePoints(x, groundY + (1f - groundY) * (0.3f + 0.15f * (i % 3)), 0.008f, 0.006f, 8), ColorRole.ACCENT, ColorRole.ACCENT, smooth = true)
+                }
+            } else {
+                ridge("far_hills", base = 0.10f, amp = 0.045f, freq = 1.3f, phase = 0.6f, fill = ColorRole.DISTANT_HILL)
+                // Far landmarks that set the story's world, standing on the hills.
+                if (Regex("""\b(olympus|acropolis|parthenon|athens|greece|greek|agora|sparta)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                    val b = onHills(0.70f, 0.88f)
+                    rect("far_temple_steps", 0.70f, b - 0.012f, 0.88f, b, ColorRole.CLOUD)
+                    listOf(0.72f, 0.76f, 0.80f, 0.84f).forEachIndexed { i, x -> rect("far_column_$i", x, b - 0.07f, x + 0.015f, b - 0.012f, ColorRole.CLOUD) }
+                    add("far_pediment", listOf(AnimationDrawingPoint(0.70f, b - 0.07f), AnimationDrawingPoint(0.79f, b - 0.11f), AnimationDrawingPoint(0.88f, b - 0.07f), AnimationDrawingPoint(0.70f, b - 0.07f)), ColorRole.CLOUD, ColorRole.OUTLINE)
+                }
+                if (Regex("""\b(asgard|valhalla)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                    val b = onHills(0.64f, 0.90f)
+                    rect("golden_hall", 0.66f, b - 0.07f, 0.88f, b, ColorRole.WOOD)
+                    add("golden_roof", listOf(AnimationDrawingPoint(0.64f, b - 0.07f), AnimationDrawingPoint(0.77f, b - 0.14f), AnimationDrawingPoint(0.90f, b - 0.07f), AnimationDrawingPoint(0.64f, b - 0.07f)), ColorRole.ACCENT, ColorRole.OUTLINE)
+                }
+                if (Regex("""\b(egypt|egyptian|pharaohs?|nile|sphinx|pyramids?|sahara)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                    listOf(Triple(0.06f, 0.20f, 0.12f), Triple(0.18f, 0.34f, 0.16f)).forEachIndexed { i, (l, r, h) ->
+                        val b = onHills(l, r)
+                        val apex = AnimationDrawingPoint((l + r) / 2f, b - h)
+                        add("far_pyramid_$i", listOf(AnimationDrawingPoint(l, b), apex, AnimationDrawingPoint(r, b), AnimationDrawingPoint(l, b)), ColorRole.HIGHLIGHT, ColorRole.OUTLINE)
+                        add("far_pyramid_shade_$i", listOf(apex, AnimationDrawingPoint(r, b), AnimationDrawingPoint(apex.x + (r - apex.x) * 0.3f, b), apex), ColorRole.ACCENT, ColorRole.OUTLINE)
+                    }
+                }
+                if (Regex("""\bkingdoms?\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) && !Regex("""\b(castles?|palaces?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                    val b = onHills(0.10f, 0.26f)
+                    rect("far_castle_wall", 0.12f, b - 0.06f, 0.24f, b, ColorRole.STONE)
+                    listOf(0.10f, 0.22f).forEachIndexed { i, x ->
+                        rect("far_castle_tower_$i", x, b - 0.10f, x + 0.04f, b, ColorRole.STONE)
+                        add("far_castle_roof_$i", listOf(AnimationDrawingPoint(x - 0.005f, b - 0.10f), AnimationDrawingPoint(x + 0.02f, b - 0.14f), AnimationDrawingPoint(x + 0.045f, b - 0.10f), AnimationDrawingPoint(x - 0.005f, b - 0.10f)), ColorRole.RED, ColorRole.OUTLINE)
+                    }
+                }
+                if (Regex("""\b(villages?|towns?|hamlets?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                    listOf(0.58f, 0.68f, 0.78f).forEachIndexed { i, x ->
+                        val b = onHills(x, x + 0.06f)
+                        rect("far_house_$i", x, b - 0.04f, x + 0.06f, b, ColorRole.HIGHLIGHT)
+                        add("far_house_roof_$i", listOf(AnimationDrawingPoint(x - 0.008f, b - 0.04f), AnimationDrawingPoint(x + 0.03f, b - 0.07f), AnimationDrawingPoint(x + 0.068f, b - 0.04f), AnimationDrawingPoint(x - 0.008f, b - 0.04f)), if (i % 2 == 0) ColorRole.RED else ColorRole.WOOD, ColorRole.OUTLINE)
+                    }
+                }
+            }
+            // Beach, desert, snow and the underworld have no green hedge or grass; a beach gets a strip of sea on the horizon.
+            val bare = underworld || sandWords.containsMatchIn(text) || Regex("""\b(snowy|snowfield|arctic|antarctic|tundra|winter|icy)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
             if (Regex("""\b(beach|shore|seaside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
                 add("sea_band", SubjectConstructorRegistry.rectanglePoints(0f, groundY - 0.05f, 1f, groundY), ColorRole.WATER, ColorRole.WATER)
             }
             if (!bare) ridge("near_hedge", base = 0.035f, amp = 0.018f, freq = 3.2f, phase = 1.9f, fill = ColorRole.FOLIAGE)
+            Regex("""\b(labyrinth|maze)\b""", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+                // Labyrinth: stone walls with a dark way in; a maze: hedge walls.
+                val wall = if (m.value.lowercase() == "maze") ColorRole.FOLIAGE else ColorRole.STONE
+                listOf(0.0f to 0.30f, 0.38f to 0.62f, 0.70f to 1.0f).forEachIndexed { i, (l, r) -> rect("maze_wall_$i", l, groundY - 0.10f, r, groundY + 0.03f, wall) }
+                rect("maze_doorway", 0.47f, groundY - 0.07f, 0.53f, groundY + 0.03f, ColorRole.SHADOW)
+            }
+            if (Regex("""\b(ruins?|ruined)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                // Broken column stumps and a fallen block on the right.
+                listOf(0.72f to 0.10f, 0.79f to 0.06f, 0.86f to 0.12f, 0.93f to 0.04f).forEachIndexed { i, (x, h) -> rect("ruin_column_$i", x, groundY + 0.02f - h, x + 0.03f, groundY + 0.02f, ColorRole.STONE) }
+                rect("ruin_block", 0.62f, groundY - 0.01f, 0.69f, groundY + 0.03f, ColorRole.STONE)
+            }
             if (night) {
                 add("moon", SubjectConstructorRegistry.ellipsePoints(0.80f, 0.14f, 0.05f, 0.05f, 20), ColorRole.CLOUD, ColorRole.CLOUD, smooth = true)
                 listOf(0.08f to 0.10f, 0.22f to 0.20f, 0.35f to 0.07f, 0.48f to 0.16f, 0.60f to 0.06f, 0.93f to 0.24f, 0.15f to 0.32f).forEachIndexed { i, (x, y) ->
@@ -1983,7 +2056,7 @@ object AnimationSceneCardPlanAssembler {
             val storm = stormWords.containsMatchIn(text)
             val banks = if (storm) listOf(Triple(0.18f, 0.12f, 1.5f), Triple(0.52f, 0.08f, 1.3f), Triple(0.84f, 0.13f, 1.4f)) else listOf(Triple(0.20f, 0.13f, 1f), Triple(0.76f, 0.09f, 0.8f))
             val cloudRole = if (storm) ColorRole.SHADOW else ColorRole.CLOUD
-            if (!night) banks.forEachIndexed { c, (cx, cy, k) ->
+            if (!night && !underworld) banks.forEachIndexed { c, (cx, cy, k) ->
                 listOf(Triple(-0.045f, 0.012f, 0.05f), Triple(0f, -0.006f, 0.06f), Triple(0.05f, 0.012f, 0.045f)).forEachIndexed { i, (dx, dy, r) ->
                     add("cloud_${c}_$i", SubjectConstructorRegistry.ellipsePoints(cx + dx * k, (cy + dy * k).coerceAtLeast(0.03f), r * k, r * k * 0.55f, 18), cloudRole, cloudRole, smooth = true)
                 }

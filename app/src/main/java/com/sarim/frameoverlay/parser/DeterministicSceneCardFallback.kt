@@ -443,7 +443,8 @@ object DeterministicSceneCardFallback {
         val isIndoor = AnimationSceneCardPlanAssembler.indoorWords.containsMatchIn(text)
         val hasRoad = Regex("""\b(road|street|highway)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasGreenField = Regex("""\b(green\s+field|field|meadow|grass|lawn|park|forest|woods|jungle|garden|orchard|grove|farm)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        val sandy = Regex("""\b(beach|desert|sand|sandy|dunes?|shore|seaside)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val sandy = !isIndoor && AnimationSceneCardPlanAssembler.sandWords.containsMatchIn(text)
+        val underworld = !isIndoor && AnimationSceneCardPlanAssembler.underworldWords.containsMatchIn(text)
         val snowy = !sandy && Regex("""\b(snowy|snowfield|arctic|antarctic|tundra|winter|icy)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val hasFloor = isIndoor || hasRoad || hasGreenField || sandy || snowy ||
             Regex("""\b(floor|ground|surface|pavement|platform|sand|snow)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
@@ -452,6 +453,7 @@ object DeterministicSceneCardFallback {
         val groundY = if (hasRoad) 0.72f else 0.78f
         val skyColor = when {
             isIndoor -> ColorRole.HIGHLIGHT
+            underworld -> ColorRole.SHADOW
             Regex("""\b(?:night|midnight|moonlight|moonlit|starry)\b|\bdark\s+sky\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.SHADOW
             Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b|\bsun\s+(?:rises|sets|is\s+rising|is\s+setting)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.ACCENT
             AnimationSceneCardPlanAssembler.stormWords.containsMatchIn(text) -> ColorRole.STONE
@@ -459,6 +461,7 @@ object DeterministicSceneCardFallback {
         }
         val groundColor = when {
             !hasFloor -> null
+            underworld -> ColorRole.STONE
             sandy -> ColorRole.HIGHLIGHT
             snowy -> ColorRole.CLOUD
             hasGreenField -> ColorRole.GROUND_PROP
