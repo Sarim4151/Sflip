@@ -102,6 +102,7 @@ Rules the parser follows:
 - **Brush direction**: gouache streaks run along tall shapes, across wide ones and diagonally on the rest (per shape, so held frames stay identical).
 - **Painted-frame flicker check**: while importing painted frames, a jump in the whole picture between neighbouring frames of one scene is counted and logged (`painted_flicker_check` in diagnostics). Logged only, not repaired.
 - **Dragon wings**: a dragon's two wings hang on one `wings` joint and beat together while it travels (flies); other animals are unchanged.
+- **Fliers**: "flies / soars / swoops / flutters" makes any being that is not a plain bird (eagle, owl, phoenix, pegasus, griffin, fairy, dragon, superhero) take off in an arc, beat whatever wings it has (`wings`, `left_wing`/`right_wing`) and land (`fly` action). Before, they glided with still wings.
 - **Water shimmer**: pond, lake, river and puddle ripples sit on a `ripples` joint that drifts and stretches slowly every frame.
 - **Gallop**: four-legged animals that run or chase gallop (both front legs reach together, both hind legs push together); walking keeps the diagonal gait.
 - **Rain and storms**: rain/storm/thunder/cloudy/overcast words give a grey sky and three banks of dark low clouds.
@@ -148,7 +149,25 @@ in `parser/DeterministicSceneCardFallback.kt`.
   Heroes, kings, knights, wizards get a cape; wizards a hat and beard.
 - **Robots**: robot, android, droid, cyborg (metal body, antenna).
 - **Animals**: dogs, cats, big cats, bears, wolves, horses, cattle, deer, rabbits, rodents, birds, fowl, fish,
-  sea life, insects, dragons, **monster, creature, beast, ogre, yeti, dinosaur** (four-legged beast body).
+  sea life, insects, dragons, **monster, creature, beast, demon, yeti, bigfoot, dinosaur** (four-legged beast body).
+- **Myth and legend** (the body of their kind plus what marks them out; same rigs, so every motion works):
+  - pegasus / winged horse (feathered wings on a `wings` joint that beat in flight, mane), unicorn (gold horn,
+    mane), centaur (horse body, person's upper body that turns at the waist, own mouth).
+  - griffin / gryphon / hippogriff (lion body, white eagle head, gold beak, feathered wings), sphinx (lion body,
+    person's face, gold headdress with a blue band), Cerberus / three-headed dog (two more dog heads).
+  - phoenix / firebird (bird with a fire tail that flickers on a `flame` joint, flame crest), hydra (snake with
+    two more necks and heads), kraken / leviathan / giant squid (octopus body), werewolf (wolf).
+  - ghost, phantom, spectre, wraith, poltergeist: a floating sheet whose wavy hem ripples, stub arms that wave
+    and dance, blinking eyes, talking mouth.
+  - On the person rig: minotaur (horns, muzzle, brown skin), cyclops (one eye), Medusa / gorgon (seven snakes
+    for hair that sway), genie / djinn (blue, smoke tail on a `flame` joint instead of legs), mermaid / merman
+    (fish tail; the fin rides a `tail` joint), fairy / pixie / sprite (wings that beat in flight, pointed ears),
+    elf, goblin, gremlin, imp (pointed ears; goblins green), dwarf, gnome, leprechaun (beard; gnomes a hat),
+    zombie, ogre, troll (green), golem (stone grey), vampire, Dracula (pale, cape), witch, sorceress,
+    enchantress (hat, cape), nymph, giant, titan (giants and titans are drawn bigger), the mummy (cream
+    bandages, no hair). Kings, queens, princes, princesses, emperors, pharaohs get a gold crown.
+  - Words that only look mythical: "giant" before a thing is a size ("a giant tree" is a big tree, no giant);
+    "fairy tale", "fairy lights", "fairy dust" are no fairy; "Mummy" with no "a/the" in front is a mother.
 - **Science** (round painted body + accurate detail):
   - atom, hydrogen, oxygen, carbon, helium, nitrogen -> nucleus + three tilted electron orbits that spin
     (a `spin` joint, one turn every 2 s).

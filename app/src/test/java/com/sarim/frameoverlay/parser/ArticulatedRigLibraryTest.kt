@@ -915,4 +915,44 @@ class ArticulatedRigLibraryTest {
         val (_, notes) = GeneratedAnimationVerifier.repair(p, NativeScriptDrawingCompiler.compile(p))
         assertTrue(notes.joinToString(), notes.none { "background held steady" in it })
     }
+
+    @Test
+    fun mythBeingsLookLikeThemselves() {
+        fun bp(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!
+        fun ids(script: String, name: String) = bp(script, name).parts.map { it.id }.toSet()
+        // Myth animals: the body of their kind plus what marks them out.
+        val pegasus = bp("A pegasus flies over the hills.", "Pegasus")
+        assertTrue(pegasus.joints.any { it.id == "wings" } && pegasus.parts.any { it.id == "wing" } && pegasus.parts.any { it.id == "mane" })
+        assertTrue("horn" in ids("A unicorn walks through the forest.", "Unicorn"))
+        assertTrue("person_head" in ids("A centaur runs across the field.", "Centaur"))
+        assertTrue(ids("A griffin flies over the mountains.", "Griffin").containsAll(listOf("beak", "wing")))
+        assertTrue("headdress" in ids("A sphinx sits in the desert.", "Sphinx"))
+        assertTrue(ids("Cerberus guards the gate.", "Cerberus").containsAll(listOf("head_back", "head_low")))
+        assertTrue("tail_flame" in ids("A phoenix flies across the sky.", "Phoenix"))
+        assertTrue(ids("A hydra hisses in the swamp.", "Hydra").containsAll(listOf("neck_0", "head_1")))
+        assertTrue("tentacle_0" in ids("A kraken rises from the sea.", "Kraken"))
+        val ghost = bp("A ghost floats across the hall.", "Ghost")
+        assertTrue("ghost hovers: hem above the box bottom", ghost.joints.any { it.id == "ripples" } && ghost.parts.first { it.id == "sheet" }.points.maxOf { it.y } < 0.8f)
+        // Myth people: the person rig, so every pose still works, plus their marks.
+        val medusa = bp("Medusa walks into the temple.", "Medusa")
+        assertTrue(medusa.parts.count { it.id.startsWith("snake_") && it.jointId == "hair" } == 7 && medusa.parts.none { it.id == "hair_cap" })
+        assertEquals("one eye", 1, bp("A cyclops walks to the cave.", "Cyclops").parts.count { it.jointId == "eyes" })
+        assertTrue(ids("A minotaur runs through the maze.", "Minotaur").containsAll(listOf("left_horn", "right_horn", "muzzle")))
+        assertTrue(ids("A genie floats out of the lamp.", "Genie").let { "smoke_tail" in it && "left_leg" !in it })
+        assertTrue(ids("A mermaid swims to the rock.", "Mermaid").let { "tail_fin" in it && "left_leg" !in it })
+        assertTrue(ids("A fairy flies to the flower.", "Fairy").containsAll(listOf("left_wing", "right_wing", "left_ear")))
+        assertTrue("crown" in ids("A king walks into the hall.", "King"))
+        assertTrue("beard" in ids("A dwarf walks into the mine.", "Dwarf"))
+        assertEquals(ColorRole.FOLIAGE, bp("A zombie walks slowly.", "Zombie").parts.first { it.id == "head" }.fillRole)
+        assertTrue(ids("The mummy walks out of the tomb.", "Mummy").any { it.startsWith("bandage") })
+        // Words that only look mythical: a bare "Mummy" is a mother, "giant" before a thing is a size, a fairy tale has no fairy.
+        assertTrue(ids("Mummy hugs the baby.", "Mummy").none { it.startsWith("bandage") })
+        assertTrue(plan("A giant tree grows in the garden.").subjects.none { it.name == "Giant" })
+        assertTrue(plan("In a fairy tale, a girl walks home.").subjects.none { it.name == "Fairy" })
+        // Wings beat in flight.
+        val fly = plan("A fairy flies to the flower.")
+        assertTrue(rotationRange(fly, fly.subjects.first { it.name == "Fairy" }.id, "left_wing") > 20f)
+        val peg = plan("A pegasus flies over the hills.")
+        assertTrue(rotationRange(peg, peg.subjects.first { it.name == "Pegasus" }.id, "wings") > 20f)
+    }
 }

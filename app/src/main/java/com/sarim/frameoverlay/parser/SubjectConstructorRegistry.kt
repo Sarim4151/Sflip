@@ -774,11 +774,11 @@ object SubjectConstructorRegistry {
                 AnimationDrawingPartPlan("chest_panel", "torso", roundedRectanglePoints(0.44f, 0.40f, 0.56f, 0.50f, 0.2f, 3), true, ColorRole.OUTLINE, ColorRole.WATER, AnimationDrawingPoint(0.50f, 0.45f), 0, true),
             )
         }
-        return ConstructedSubjectGeometry(
+        val built = ConstructedSubjectGeometry(
             scaleX = subject.width,
             scaleY = subject.height,
             joints = if (outfit.cape) joints + AnimationDrawingJointPlan("cape", "torso", 0.50f, 0.34f) else joints,
-            parts = body.mapIndexed { i, part -> part.copy(depthOrder = i) },
+            parts = body,
             kind = if (robot) "robot" else "human",
             bottomLocalY = 0.96f,
             secondaryJointIds = listOf(
@@ -786,6 +786,106 @@ object SubjectConstructorRegistry {
                 "left_shin", "right_shin", "left_forearm", "right_forearm", "torso",
             ),
         )
+        val look = if (robot) built else mythLook(subject, built)
+        return look.copy(parts = look.parts.mapIndexed { i, part -> part.copy(depthOrder = i) })
+    }
+
+    /**
+     * Myth beings on the person rig (same joints, so every pose and motion still works), marked out by their own
+     * story words: pointed ears (elf, fairy, goblin), fairy wings, horns and muzzle (minotaur), one eye (cyclops),
+     * snake hair (medusa), smoke tail (genie), fish tail (mermaid), bandages (mummy), skin colour, crown (royals).
+     */
+    private fun mythLook(subject: AnimationSceneCardSubject, c: ConstructedSubjectGeometry): ConstructedSubjectGeometry {
+        val t = lookText(subject)
+        fun has(words: String) = Regex("""\b(?:$words)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t)
+        val mummy = subject.styleHint == "mummy"
+        var parts = c.parts
+        val joints = c.joints.toMutableList()
+        val secondary = c.secondaryJointIds.toMutableList()
+        fun insertBefore(id: String, extra: List<AnimationDrawingPartPlan>) { parts = parts.flatMap { if (it.id == id) extra + it else listOf(it) } }
+        fun insertAfter(id: String, extra: List<AnimationDrawingPartPlan>) { parts = parts.flatMap { if (it.id == id) listOf(it) + extra else listOf(it) } }
+        fun drop(vararg ids: String) { parts = parts.filter { it.id !in ids } }
+        val legs = arrayOf("left_leg", "left_shin", "left_foot", "right_leg", "right_shin", "right_foot", "skirt")
+        if (has("elf|elves|fair(?:y|ies)|pix(?:ie|ies)|sprites?|goblins?|gremlins?|imps?")) insertBefore("head", listOf(
+            poly("left_ear", "head", ColorRole.SKIN, AnimationDrawingPoint(0.345f, 0.165f), false, 0.38f, 0.16f, 0.27f, 0.10f, 0.38f, 0.23f, 0.38f, 0.16f),
+            poly("right_ear", "head", ColorRole.SKIN, AnimationDrawingPoint(0.655f, 0.165f), false, 0.62f, 0.16f, 0.73f, 0.10f, 0.62f, 0.23f, 0.62f, 0.16f),
+        ))
+        if (has("fair(?:y|ies)|pix(?:ie|ies)|sprites?")) {
+            // Wings hinge at the shoulder blades; FLY beats left_wing/right_wing like a butterfly's.
+            joints += AnimationDrawingJointPlan("left_wing", "torso", 0.47f, 0.40f)
+            joints += AnimationDrawingJointPlan("right_wing", "torso", 0.53f, 0.40f)
+            secondary += listOf("left_wing", "right_wing")
+            val w = floatArrayOf(0.47f, 0.40f, 0.30f, 0.20f, 0.17f, 0.23f, 0.21f, 0.38f, 0.33f, 0.44f, 0.23f, 0.53f, 0.29f, 0.61f, 0.47f, 0.47f, 0.47f, 0.40f)
+            parts = listOf(
+                poly("left_wing", "left_wing", ColorRole.CLOUD, AnimationDrawingPoint(0.30f, 0.36f), true, *w),
+                poly("right_wing", "right_wing", ColorRole.CLOUD, AnimationDrawingPoint(0.70f, 0.36f), true, *FloatArray(w.size) { i -> if (i % 2 == 0) 1f - w[i] else w[i] }),
+            ) + parts
+        }
+        if (has("minotaurs?")) {
+            drop("hair_cap", "back_hair")
+            insertAfter("head", listOf(
+                AnimationDrawingPartPlan("muzzle", "head", ellipsePoints(0.50f, 0.255f, 0.075f, 0.045f, 14), true, ColorRole.OUTLINE, ColorRole.HIGHLIGHT, AnimationDrawingPoint(0.50f, 0.255f), 0, true),
+                dot("nostril_l", 0.475f, 0.232f, 0.008f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
+                dot("nostril_r", 0.525f, 0.232f, 0.008f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
+                poly("left_horn", "head", ColorRole.CLOUD, AnimationDrawingPoint(0.33f, 0.06f), true, 0.41f, 0.12f, 0.31f, 0.09f, 0.25f, 0.02f, 0.27f, 0.00f, 0.34f, 0.05f, 0.42f, 0.07f, 0.41f, 0.12f),
+                poly("right_horn", "head", ColorRole.CLOUD, AnimationDrawingPoint(0.67f, 0.06f), true, 0.59f, 0.12f, 0.69f, 0.09f, 0.75f, 0.02f, 0.73f, 0.00f, 0.66f, 0.05f, 0.58f, 0.07f, 0.59f, 0.12f),
+            ))
+        }
+        if (has("cyclops|cyclopes")) {
+            insertBefore("left_eye", listOf(
+                AnimationDrawingPartPlan("eye", "eyes", ellipsePoints(0.50f, 0.19f, 0.05f, 0.052f, 16), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(0.50f, 0.19f), 0, true),
+                AnimationDrawingPartPlan("pupil", "gaze", ellipsePoints(0.505f, 0.195f, 0.025f, 0.028f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(0.505f, 0.195f), 0, true),
+                AnimationDrawingPartPlan("brow", "head", listOf(AnimationDrawingPoint(0.44f, 0.13f), AnimationDrawingPoint(0.50f, 0.115f), AnimationDrawingPoint(0.56f, 0.13f)), false, ColorRole.HAIR, null, null, 0, true),
+            ))
+            drop("left_eye", "right_eye", "left_pupil", "right_pupil", "left_brow", "right_brow")
+        }
+        if (has("medusa|gorgons?")) {
+            // Snakes for hair: seven green coils on the hair joint, so they sway after she moves.
+            drop("hair_cap", "back_hair")
+            insertBefore("head", (0 until 7).map { k ->
+                val a = PI.toFloat() * (0.92f - k * 0.14f)
+                val dx = kotlin.math.cos(a); val dy = -sin(a)
+                val bx = 0.50f + 0.13f * dx; val by = 0.19f + 0.10f * dy
+                val spine = (0..5).map { i -> val r = i * 0.017f; val wig = 0.012f * sin(i * 1.7f); AnimationDrawingPoint(bx + dx * r - dy * wig, (by + dy * r + dx * wig).coerceAtLeast(0f)) }
+                AnimationDrawingPartPlan("snake_$k", "hair", tube(spine, 0.022f), true, ColorRole.OUTLINE, ColorRole.FOLIAGE, spine[2], 0, true)
+            })
+        }
+        if (has("genies?|djinn|djinni")) {
+            // A genie floats on a tail of smoke that wavers on a `flame` joint instead of legs.
+            drop(*legs)
+            joints += AnimationDrawingJointPlan("flame", "root", 0.50f, 0.64f)
+            parts = listOf(poly("smoke_tail", "flame", ColorRole.WATER, AnimationDrawingPoint(0.50f, 0.72f), true, 0.38f, 0.62f, 0.62f, 0.62f, 0.60f, 0.74f, 0.53f, 0.84f, 0.44f, 0.90f, 0.35f, 0.92f, 0.42f, 0.86f, 0.47f, 0.79f, 0.41f, 0.72f, 0.38f, 0.62f)) + parts
+        }
+        if (has("mermaids?|mermen|merman")) {
+            // Fish tail instead of legs; the fin rides a `tail` joint that swimming swings and the spring settles.
+            drop(*legs)
+            joints += AnimationDrawingJointPlan("tail", "root", 0.50f, 0.84f)
+            secondary += "tail"
+            parts = listOf(
+                poly("fish_tail", "root", ColorRole.FOLIAGE, AnimationDrawingPoint(0.50f, 0.72f), true, 0.385f, 0.62f, 0.615f, 0.62f, 0.60f, 0.72f, 0.55f, 0.82f, 0.50f, 0.86f, 0.45f, 0.82f, 0.40f, 0.72f, 0.385f, 0.62f),
+                poly("tail_fin", "tail", ColorRole.FOLIAGE, AnimationDrawingPoint(0.50f, 0.90f), true, 0.50f, 0.84f, 0.58f, 0.88f, 0.66f, 0.97f, 0.52f, 0.93f, 0.50f, 0.95f, 0.48f, 0.93f, 0.34f, 0.97f, 0.42f, 0.88f, 0.50f, 0.84f),
+            ) + parts
+        }
+        if (mummy) {
+            // Wrapped from head to foot: cream cloth everywhere, no hair, dark bandage lines across body and head.
+            drop("hair_cap", "back_hair", "left_cheek", "right_cheek")
+            parts = parts.map { if (it.fillRole in setOf(ColorRole.SKIN, ColorRole.HAIR, ColorRole.FABRIC, ColorRole.SHADOW, subject.color) && !it.id.startsWith("mouth")) it.copy(fillRole = ColorRole.HIGHLIGHT) else it }
+            insertAfter("torso", listOf(0.42f, 0.50f, 0.58f).mapIndexed { i, y -> line("bandage_$i", "torso", ColorRole.STONE, 0.37f, y + 0.02f, 0.63f, y) })
+            insertAfter("head", listOf(line("bandage_head_0", "head", ColorRole.STONE, 0.37f, 0.13f, 0.63f, 0.11f), line("bandage_head_1", "head", ColorRole.STONE, 0.38f, 0.28f, 0.62f, 0.26f)))
+        }
+        val skin = when {
+            has("zombies?|goblins?|gremlins?|ogres?|trolls?|imps?") -> ColorRole.FOLIAGE
+            has("golems?") -> ColorRole.STONE
+            has("genies?|djinn|djinni") -> ColorRole.WATER
+            has("minotaurs?") -> ColorRole.WOOD
+            has("vampires?|dracula") -> ColorRole.HIGHLIGHT
+            else -> null
+        }
+        if (skin != null) parts = parts.map { if (it.fillRole == ColorRole.SKIN) it.copy(fillRole = skin) else it }
+        if (has("kings?|queens?|princes?|princess(?:es)?|emperors?|empress(?:es)?|pharaohs?|monarchs?|crowned|crown|tiara")) {
+            insertAfter("hair_cap", listOf(poly("crown", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.50f, 0.06f), false, 0.39f, 0.08f, 0.61f, 0.08f, 0.62f, 0.02f, 0.565f, 0.045f, 0.50f, 0.00f, 0.435f, 0.045f, 0.38f, 0.02f, 0.39f, 0.08f)))
+        }
+        return c.copy(joints = joints, parts = parts, secondaryJointIds = secondary.distinct())
     }
 
     /**
@@ -1002,12 +1102,13 @@ object SubjectConstructorRegistry {
             private fun has(text: String, words: String) = Regex("""\b($words)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
             fun from(subject: AnimationSceneCardSubject): HumanOutfit {
                 val t = lookText(subject)
-                val wizard = has(t, "wizard|sorcerer|witch|mage")
+                val wizard = has(t, "wizard|sorcerer|sorceress|enchantress|witch|mage")
+                val gnome = has(t, "gnomes?|leprechauns?")
                 return HumanOutfit(
                     dress = has(t, "dress|skirt|gown|princess|queen"),
-                    cape = has(t, "cape|cloak|hero|superhero|knight|prince|princess|king|queen") || wizard,
-                    beard = has(t, "beard|bearded|grandpa|grandfather|old\\s+man|elder") || (wizard && !has(t, "witch")),
-                    hat = wizard,
+                    cape = has(t, "cape|cloak|hero|superhero|knight|prince|princess|king|queen|vampires?|dracula") || wizard,
+                    beard = has(t, "beard|bearded|grandpa|grandfather|old\\s+man|elder|dwarfs?|dwarves|gnomes?|leprechauns?") || (wizard && !has(t, "witch|sorceress|enchantress")),
+                    hat = wizard || gnome,
                 )
             }
         }
@@ -1027,7 +1128,7 @@ object SubjectConstructorRegistry {
         return "$lead${subject.name}${m.groupValues[2]}"
     }
 
-    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|mum|grandma|sister|daughter|aunt|fairy|mermaid|nurse|heroine|cowgirl|she|her)\b""", RegexOption.IGNORE_CASE)
+    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|mum|grandma|sister|daughter|aunt|fairy|mermaid|nymph|sorceress|enchantress|goddess|nurse|heroine|cowgirl|she|her)\b""", RegexOption.IGNORE_CASE)
 
     /** Hair mass behind the head: shoulder-length for feminine descriptions, a short crown otherwise. */
     private fun backHairPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
@@ -1050,6 +1151,32 @@ object SubjectConstructorRegistry {
         val desc = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
         val col = subject.color
         return when {
+            Regex("""\b(ghosts?|phantoms?|spectres?|specters?|wraiths?|poltergeists?)\b""").containsMatchIn(desc) -> {
+                // Ghost: a sheet whose wavy hem ripples (`ripples` joint) and stops above the box bottom, so it hovers.
+                // Stub arms wave and dance; round eyes blink; withMouth adds a talking mouth.
+                val joints = listOf(
+                    AnimationDrawingJointPlan("root", null, 0.50f, 0.50f),
+                    AnimationDrawingJointPlan("ripples", "root", 0.50f, 0.40f),
+                    AnimationDrawingJointPlan("eyes", "ripples", 0.56f, 0.30f),
+                    AnimationDrawingJointPlan("left_arm", "ripples", 0.22f, 0.46f),
+                    AnimationDrawingJointPlan("right_arm", "ripples", 0.78f, 0.46f),
+                )
+                val parts = listOf(
+                    poly("left_arm", "left_arm", col, AnimationDrawingPoint(0.16f, 0.50f), true, 0.24f, 0.42f, 0.10f, 0.48f, 0.12f, 0.56f, 0.24f, 0.54f, 0.24f, 0.42f),
+                    poly("right_arm", "right_arm", col, AnimationDrawingPoint(0.84f, 0.50f), true, 0.76f, 0.42f, 0.90f, 0.48f, 0.88f, 0.56f, 0.76f, 0.54f, 0.76f, 0.42f),
+                    poly(
+                        "sheet", "ripples", col, AnimationDrawingPoint(0.50f, 0.40f), true,
+                        0.20f, 0.74f, 0.19f, 0.40f, 0.28f, 0.16f, 0.50f, 0.08f, 0.72f, 0.16f, 0.81f, 0.40f, 0.80f, 0.74f,
+                        0.73f, 0.68f, 0.66f, 0.76f, 0.58f, 0.68f, 0.50f, 0.76f, 0.42f, 0.68f, 0.34f, 0.76f, 0.27f, 0.68f, 0.20f, 0.74f,
+                    ),
+                ) + listOf(0.49f, 0.63f).flatMapIndexed { i, ex ->
+                    listOf(
+                        AnimationDrawingPartPlan("eye_$i", "eyes", ellipsePoints(ex, 0.30f, 0.032f, 0.045f, 12), true, ColorRole.OUTLINE, ColorRole.OUTLINE, AnimationDrawingPoint(ex, 0.30f), 0, true),
+                        dot("eye_shine_$i", ex - 0.01f, 0.285f, 0.009f, ColorRole.CLOUD, 0).copy(jointId = "eyes"),
+                    )
+                }
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts.mapIndexed { i, p -> p.copy(depthOrder = i) }, "ghost", 0.96f, listOf("left_arm", "right_arm"))
+            }
             Regex("""\belephants?\b""").containsMatchIn(desc) -> {
                 // Elephant: heavy body, pillar legs, big ear and a curling trunk on the head joint.
                 val joints = listOf(
@@ -1076,7 +1203,7 @@ object SubjectConstructorRegistry {
                 )
                 ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "elephant", 0.96f, listOf("front_leg", "back_leg", "tail"))
             }
-            Regex("""\b(snakes?|serpent|cobra|python|worms?|eel)\b""").containsMatchIn(desc) -> {
+            Regex("""\b(snakes?|serpent|cobra|python|worms?|eel|hydras?)\b""").containsMatchIn(desc) -> {
                 // Snake: an S-curved tube; the back half rides the tail joint so it wiggles and settles.
                 val joints = listOf(AnimationDrawingJointPlan("root", null, 0.55f, 0.80f), AnimationDrawingJointPlan("tail", "root", 0.45f, 0.80f))
                 val front = tube((0..8).map { i -> val x = 0.45f + i * 0.05f; AnimationDrawingPoint(x, 0.80f - 0.07f * sin((x - 0.45f) * 9f)) }, 0.09f)
@@ -1088,7 +1215,17 @@ object SubjectConstructorRegistry {
                     AnimationDrawingPartPlan("tongue", "root", listOf(AnimationDrawingPoint(0.96f, 0.71f), AnimationDrawingPoint(0.99f, 0.72f), AnimationDrawingPoint(1.0f, 0.70f)), false, ColorRole.RED, null, null, 3, false),
                     AnimationDrawingPartPlan("eye", "root", listOf(AnimationDrawingPoint(0.90f, 0.67f), AnimationDrawingPoint(0.90f, 0.69f)), false, ColorRole.OUTLINE, null, null, 4, false),
                 )
-                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "snake", 0.88f, listOf("tail"))
+                // Hydra: two more necks rise from the coils behind the body, each with its own head.
+                val heads = if (!Regex("""\bhydras?\b""").containsMatchIn(desc)) emptyList() else listOf(0.62f to 0.36f, 0.76f to 0.22f).flatMapIndexed { i, (hx, hy) ->
+                    val spine = (0..6).map { k -> val t = k / 6f; AnimationDrawingPoint(hx - 0.06f + 0.06f * t + 0.03f * sin(t * 6f), 0.80f + (hy - 0.80f) * t) }
+                    listOf(
+                        AnimationDrawingPartPlan("neck_$i", "root", tube(spine, 0.07f), true, ColorRole.OUTLINE, col, spine[3], 0, true),
+                        AnimationDrawingPartPlan("head_$i", "root", ellipsePoints(hx + 0.03f, hy, 0.07f, 0.05f, 12), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(hx + 0.03f, hy), 0, true),
+                        dot("eye_$i", hx + 0.05f, hy - 0.015f, 0.012f, ColorRole.OUTLINE, 0),
+                    )
+                }
+                val all = (parts.take(1) + heads + parts.drop(1)).mapIndexed { i, p -> p.copy(depthOrder = i) }
+                ConstructedSubjectGeometry(subject.width, subject.height, joints, all, "snake", 0.88f, listOf("tail"))
             }
             Regex("""\b(octopus|squid)\b""").containsMatchIn(desc) -> {
                 // Octopus: round head, four wavy tentacles on the tail joint (they trail and settle).
@@ -1149,7 +1286,14 @@ object SubjectConstructorRegistry {
                 )
                 ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "butterfly", 0.76f, listOf("left_wing", "right_wing"))
             }
-            Regex("""\b(bird|sparrow|robin|crow|eagle|owl|pigeon|dove|duck|parrot)\b""").containsMatchIn(desc) -> {
+            Regex("""\b(bird|sparrow|robin|crow|eagle|owl|pigeon|dove|duck|parrot|phoenix|firebirds?)\b""").containsMatchIn(desc) -> {
+                // Phoenix: the bird body plus a tail of fire that flickers on a `flame` joint, and a flame crest.
+                val phoenix = Regex("""\b(phoenix|firebirds?)\b""").containsMatchIn(desc)
+                val fire = if (!phoenix) emptyList() else listOf(
+                    poly("tail_flame", "flame", ColorRole.RED, AnimationDrawingPoint(0.14f, 0.56f), true, 0.26f, 0.52f, 0.12f, 0.40f, 0.02f, 0.30f, 0.08f, 0.46f, 0.00f, 0.56f, 0.10f, 0.62f, 0.04f, 0.76f, 0.26f, 0.62f, 0.26f, 0.52f),
+                    poly("tail_flame_core", "flame", ColorRole.ACCENT, AnimationDrawingPoint(0.18f, 0.57f), true, 0.26f, 0.54f, 0.14f, 0.48f, 0.10f, 0.56f, 0.16f, 0.60f, 0.12f, 0.68f, 0.26f, 0.60f, 0.26f, 0.54f),
+                    poly("crest", "root", ColorRole.ACCENT, AnimationDrawingPoint(0.72f, 0.30f), true, 0.66f, 0.34f, 0.64f, 0.22f, 0.70f, 0.28f, 0.72f, 0.18f, 0.76f, 0.27f, 0.80f, 0.22f, 0.79f, 0.35f, 0.66f, 0.34f),
+                )
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.50f, 0.56f),
                     // Two-bone wings: shoulder -> wrist, so the outer feathers lag each stroke.
@@ -1195,7 +1339,7 @@ object SubjectConstructorRegistry {
                     AnimationDrawingPartPlan("leg_l", "root", listOf(AnimationDrawingPoint(0.44f, 0.74f), AnimationDrawingPoint(0.44f, 0.90f)), false, ColorRole.OUTLINE, null, null, 7, false),
                     AnimationDrawingPartPlan("leg_r", "root", listOf(AnimationDrawingPoint(0.54f, 0.74f), AnimationDrawingPoint(0.54f, 0.90f)), false, ColorRole.OUTLINE, null, null, 8, false),
                 )
-                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "bird", 0.90f, listOf("left_wing", "right_wing", "left_wingtip", "right_wingtip"))
+                ConstructedSubjectGeometry(subject.width, subject.height, joints + if (phoenix) listOf(AnimationDrawingJointPlan("flame", "root", 0.24f, 0.56f)) else emptyList(), fire + parts, "bird", 0.90f, listOf("left_wing", "right_wing", "left_wingtip", "right_wingtip"))
             }
             Regex("""\b(fish|goldfish|shark|whale|salmon)\b""").containsMatchIn(desc) -> {
                 val joints = listOf(
@@ -1238,24 +1382,49 @@ object SubjectConstructorRegistry {
                 )
                 ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "rabbit", 0.94f, listOf("front_leg", "back_leg"))
             }
-            Regex("""\b(horse|pony|deer)\b""").containsMatchIn(desc) -> {
+            Regex("""\b(horse|pony|deer|pegasus|unicorns?|centaurs?)\b""").containsMatchIn(desc) -> {
+                // Myth horses share this body: pegasus adds feathered wings, unicorn a golden horn (both a mane),
+                // centaur swaps the neck and head for a person's upper body that turns at the waist.
+                val winged = Regex("""\b(pegasus|winged)\b""").containsMatchIn(desc)
+                val unicorn = Regex("""\bunicorns?\b""").containsMatchIn(desc)
+                val centaur = Regex("""\bcentaurs?\b""").containsMatchIn(desc)
                 val joints = listOf(
                     AnimationDrawingJointPlan("root", null, 0.48f, 0.54f),
-                    AnimationDrawingJointPlan("head", "root", 0.70f, 0.34f),
+                    if (centaur) AnimationDrawingJointPlan("head", "root", 0.68f, 0.46f) else AnimationDrawingJointPlan("head", "root", 0.70f, 0.34f),
                     AnimationDrawingJointPlan("tail", "root", 0.20f, 0.50f),
                     AnimationDrawingJointPlan("back_leg", "root", 0.28f, 0.62f),
                     AnimationDrawingJointPlan("front_leg", "root", 0.64f, 0.62f),
+                ) + (if (winged) listOf(AnimationDrawingJointPlan("wings", "root", 0.44f, 0.40f)) else emptyList()) +
+                    (if (winged || unicorn) listOf(AnimationDrawingJointPlan("hair", "head", 0.72f, 0.20f)) else emptyList()) +
+                    (if (centaur) listOf(AnimationDrawingJointPlan("jaw", "head", 0.69f, 0.185f)) else emptyList())
+                val wings = if (winged) featherWings(0.44f, 0.40f, ColorRole.STONE, col) else null
+                val head = if (centaur) listOf(
+                    poly("torso", "head", ColorRole.FABRIC, AnimationDrawingPoint(0.68f, 0.36f), true, 0.60f, 0.48f, 0.62f, 0.26f, 0.68f, 0.23f, 0.74f, 0.26f, 0.76f, 0.48f, 0.60f, 0.48f),
+                    AnimationDrawingPartPlan("person_head", "head", ellipsePoints(0.69f, 0.13f, 0.075f, 0.085f, 14), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.69f, 0.13f), 0, true),
+                    poly("hair_cap", "head", ColorRole.HAIR, AnimationDrawingPoint(0.69f, 0.075f), true, 0.615f, 0.14f, 0.63f, 0.07f, 0.69f, 0.04f, 0.75f, 0.07f, 0.765f, 0.12f, 0.72f, 0.09f, 0.66f, 0.10f, 0.615f, 0.14f),
+                    AnimationDrawingPartPlan("arm", "head", capsule(0.71f, 0.27f, 0.79f, 0.42f), true, ColorRole.OUTLINE, ColorRole.SKIN, AnimationDrawingPoint(0.75f, 0.345f), 0, true),
+                    AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.71f, 0.12f), AnimationDrawingPoint(0.71f, 0.135f)), false, ColorRole.OUTLINE, null, null, 0, false),
+                    // Own small mouth: withMouth's default would poke past the smaller person head.
+                    AnimationDrawingPartPlan("mouth_gape", "jaw", listOf(AnimationDrawingPoint(0.69f, 0.185f), AnimationDrawingPoint(0.71f, 0.185f), AnimationDrawingPoint(0.73f, 0.185f), AnimationDrawingPoint(0.73f, 0.189f)), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.715f, 0.1863f), 0, true),
+                ) else listOfNotNull(
+                    AnimationDrawingPartPlan("neck", "head", listOf(AnimationDrawingPoint(0.62f, 0.46f), AnimationDrawingPoint(0.72f, 0.22f), AnimationDrawingPoint(0.81f, 0.26f), AnimationDrawingPoint(0.72f, 0.50f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.71f, 0.36f), 4, false),
+                    if (winged || unicorn) poly("mane", "hair", ColorRole.HAIR, AnimationDrawingPoint(0.67f, 0.30f), true, 0.62f, 0.44f, 0.60f, 0.36f, 0.64f, 0.28f, 0.68f, 0.21f, 0.74f, 0.17f, 0.78f, 0.20f, 0.72f, 0.24f, 0.68f, 0.32f, 0.66f, 0.40f, 0.62f, 0.44f) else null,
+                    AnimationDrawingPartPlan("head", "head", ellipsePoints(0.81f, 0.24f, 0.12f, 0.08f, 14), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.81f, 0.24f), 5, true),
+                    if (unicorn) poly("horn", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.87f, 0.15f), false, 0.83f, 0.18f, 0.90f, 0.01f, 0.88f, 0.19f, 0.83f, 0.18f) else null,
+                    AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.82f, 0.22f), AnimationDrawingPoint(0.82f, 0.24f)), false, ColorRole.OUTLINE, null, null, 6, false),
                 )
-                val parts = listOf(
+                val parts = listOfNotNull(
                     AnimationDrawingPartPlan("tail", "tail", listOf(AnimationDrawingPoint(0.20f, 0.48f), AnimationDrawingPoint(0.10f, 0.62f), AnimationDrawingPoint(0.08f, 0.78f)), false, ColorRole.HAIR, null, null, 0, true),
+                    wings?.first,
                     AnimationDrawingPartPlan("back_leg", "back_leg", capsule(0.24f, 0.58f, 0.33f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.285f, 0.76f), 1, false),
                     AnimationDrawingPartPlan("front_leg", "front_leg", capsule(0.60f, 0.58f, 0.69f, 0.95f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.645f, 0.76f), 2, false),
                     AnimationDrawingPartPlan("body", "root", ellipsePoints(0.46f, 0.52f, 0.28f, 0.14f, 18), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.46f, 0.52f), 3, true),
-                    AnimationDrawingPartPlan("neck", "head", listOf(AnimationDrawingPoint(0.62f, 0.46f), AnimationDrawingPoint(0.72f, 0.22f), AnimationDrawingPoint(0.81f, 0.26f), AnimationDrawingPoint(0.72f, 0.50f)), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.71f, 0.36f), 4, false),
-                    AnimationDrawingPartPlan("head", "head", ellipsePoints(0.81f, 0.24f, 0.12f, 0.08f, 14), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(0.81f, 0.24f), 5, true),
-                    AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.82f, 0.22f), AnimationDrawingPoint(0.82f, 0.24f)), false, ColorRole.OUTLINE, null, null, 6, false),
+                    wings?.second,
+                ) + head
+                ConstructedSubjectGeometry(
+                    subject.width, subject.height, joints, parts.mapIndexed { i, p -> p.copy(depthOrder = i) }, "horse", 0.95f,
+                    listOf("front_leg", "back_leg", "tail") + (if (winged) listOf("wings") else emptyList()) + (if (centaur) listOf("head", "jaw") else emptyList()),
                 )
-                ConstructedSubjectGeometry(subject.width, subject.height, joints, parts, "horse", 0.95f, listOf("front_leg", "back_leg", "tail"))
             }
             else -> {
                 // Cat / dog / fox stylized quadruped (floppy ears + snout for dog, pointed ears for cat/fox).
@@ -1312,8 +1481,37 @@ object SubjectConstructorRegistry {
                         AnimationDrawingPoint(0.05f, 0.30f), AnimationDrawingPoint(0.08f, 0.20f), AnimationDrawingPoint(0.12f, 0.29f), AnimationDrawingPoint(0.05f, 0.30f),
                     ), true, ColorRole.OUTLINE, ColorRole.ACCENT, AnimationDrawingPoint(0.083f, 0.27f), 13, false)
                 }
+                val griffin = Regex("""\b(griffins?|gryphons?|griffons?|hippogriffs?)\b""").containsMatchIn(desc)
+                if (griffin) {
+                    // Griffin: lion body, white eagle head with a hooked golden beak, feathered wings.
+                    joints += AnimationDrawingJointPlan("wings", "root", 0.45f, 0.44f)
+                    val (far, near) = featherWings(0.45f, 0.44f, ColorRole.HIGHLIGHT, ColorRole.CLOUD)
+                    parts.add(0, far)
+                    parts += near
+                    parts.replaceAll { if (it.id == "head") it.copy(fillRole = ColorRole.CLOUD) else it }
+                    parts += poly("beak", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.92f, 0.41f), false, 0.87f, 0.36f, 0.99f, 0.40f, 0.95f, 0.46f, 0.87f, 0.45f, 0.87f, 0.36f)
+                }
+                if (Regex("""\bsphinx(es)?\b""").containsMatchIn(desc)) {
+                    // Sphinx: lion body with a person's face under a gold royal headdress with a blue band.
+                    parts.removeAll { it.jointId == "ears" }
+                    parts.replaceAll { if (it.id == "head") it.copy(fillRole = ColorRole.SKIN) else it }
+                    val h = parts.indexOfFirst { it.id == "head" }
+                    parts.add(h, poly("headdress", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.76f, 0.30f), true, 0.64f, 0.56f, 0.64f, 0.34f, 0.70f, 0.24f, 0.80f, 0.22f, 0.88f, 0.27f, 0.90f, 0.34f, 0.86f, 0.46f, 0.80f, 0.50f, 0.70f, 0.52f, 0.64f, 0.56f))
+                    parts.add(h + 2, poly("headdress_band", "head", ColorRole.WATER, AnimationDrawingPoint(0.77f, 0.305f), false, 0.67f, 0.29f, 0.87f, 0.29f, 0.875f, 0.32f, 0.665f, 0.32f, 0.67f, 0.29f))
+                }
+                if (Regex("""\b(cerberus|three[\s-]headed)\b""").containsMatchIn(desc)) {
+                    // Cerberus: two more dog heads, one above and behind the first, one low in front (all turn with the head).
+                    fun dogHead(id: String, cx: Float, cy: Float) = listOf(
+                        AnimationDrawingPartPlan(id, "head", ellipsePoints(cx, cy, 0.11f, 0.10f, 14), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(cx, cy), 0, true),
+                        AnimationDrawingPartPlan("${id}_snout", "head", capsule(cx + 0.06f, cy - 0.02f, cx + 0.15f, cy + 0.06f), true, ColorRole.OUTLINE, col, AnimationDrawingPoint(cx + 0.105f, cy + 0.02f), 0, false),
+                        dot("${id}_eye", cx + 0.04f, cy - 0.03f, 0.012f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
+                        dot("${id}_nose", cx + 0.15f, cy, 0.012f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
+                    )
+                    parts.addAll(parts.indexOfFirst { it.id == "head" }, dogHead("head_back", 0.60f, 0.22f))
+                    parts += dogHead("head_low", 0.72f, 0.50f)
+                }
                 parts += AnimationDrawingPartPlan("eye", "head", listOf(AnimationDrawingPoint(0.81f, 0.35f), AnimationDrawingPoint(0.81f, 0.37f)), false, ColorRole.OUTLINE, null, null, 13, false)
-                parts += AnimationDrawingPartPlan("nose", "head", listOf(AnimationDrawingPoint(if (isDog) 0.92f else 0.89f, 0.39f), AnimationDrawingPoint(if (isDog) 0.94f else 0.91f, 0.39f)), false, ColorRole.OUTLINE, null, null, 14, false)
+                if (!griffin) parts += AnimationDrawingPartPlan("nose", "head", listOf(AnimationDrawingPoint(if (isDog) 0.92f else 0.89f, 0.39f), AnimationDrawingPoint(if (isDog) 0.94f else 0.91f, 0.39f)), false, ColorRole.OUTLINE, null, null, 14, false)
                 ConstructedSubjectGeometry(
                     subject.width, subject.height, joints, parts.mapIndexed { i, part -> part.copy(depthOrder = i) }, if (isDog) "dog" else "animal", 0.95f,
                     listOf(
@@ -1395,6 +1593,13 @@ object SubjectConstructorRegistry {
 
     private fun poly(id: String, joint: String, fill: ColorRole?, seed: AnimationDrawingPoint?, smooth: Boolean, vararg xy: Float): AnimationDrawingPartPlan =
         AnimationDrawingPartPlan(id, joint, xy.toList().chunked(2).map { (x, y) -> AnimationDrawingPoint(x, y) }.let { if (it.size < 4) it + it.first() else it }, true, ColorRole.OUTLINE, fill, seed, 0, smooth)
+
+    /** Feathered wings (pegasus, griffin) on a `wings` joint at ([jx], [jy]): a darker far wing, then the near wing. */
+    private fun featherWings(jx: Float, jy: Float, far: ColorRole, near: ColorRole): Pair<AnimationDrawingPartPlan, AnimationDrawingPartPlan> {
+        fun at(vararg xy: Float) = FloatArray(xy.size) { i -> xy[i] + if (i % 2 == 0) jx - 0.44f else jy - 0.40f }
+        return poly("wing_far", "wings", far, AnimationDrawingPoint(jx + 0.02f, jy - 0.14f), true, *at(0.42f, 0.42f, 0.34f, 0.10f, 0.40f, 0.13f, 0.45f, 0.06f, 0.50f, 0.14f, 0.55f, 0.10f, 0.57f, 0.24f, 0.54f, 0.40f, 0.42f, 0.42f)) to
+            poly("wing", "wings", near, AnimationDrawingPoint(jx - 0.04f, jy - 0.14f), true, *at(0.38f, 0.44f, 0.20f, 0.04f, 0.28f, 0.08f, 0.32f, 0.00f, 0.40f, 0.07f, 0.46f, 0.02f, 0.50f, 0.18f, 0.52f, 0.42f, 0.38f, 0.44f))
+    }
 
     private fun line(id: String, joint: String, role: ColorRole, vararg xy: Float): AnimationDrawingPartPlan =
         AnimationDrawingPartPlan(id, joint, xy.toList().chunked(2).map { (x, y) -> AnimationDrawingPoint(x, y) }, false, role, null, null, 0, false)
