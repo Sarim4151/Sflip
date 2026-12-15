@@ -836,4 +836,15 @@ class ArticulatedRigLibraryTest {
         assertEquals("", DeterministicSceneCardFallback.ownSentences("A cat sees a dog.", "dog", listOf("cat", "dog")))
         assertEquals("A dog chases a cat.", DeterministicSceneCardFallback.ownSentences("A dog chases a cat.", "cat", listOf("dog", "cat")))
     }
+
+    @Test
+    fun stepsInSeparateSentencesHappenInOrder() {
+        fun steps(script: String, name: String) = DeterministicSceneCardFallback.tryBuildCard(script, 24, 3f)!!.scenes[0].subjects.first { it.name == name }.actions.map { it.action }
+        val fox = steps("A fox runs to the tree. Then it jumps over the rock.", "Fox")
+        assertTrue(fox.toString(), fox.indexOf("run") in 0 until fox.indexOf("jump"))
+        assertEquals(listOf("run", "stop_and_hold"), steps("A dog runs to the tree. Then it stops.", "Dog"))
+        val p = plan("A fox runs to the tree. Then it jumps over the rock.")
+        val r = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
+        assertTrue(r.failures.toString(), r.passed)
+    }
 }

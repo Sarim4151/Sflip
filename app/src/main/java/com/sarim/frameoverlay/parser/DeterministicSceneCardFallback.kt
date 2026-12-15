@@ -650,12 +650,13 @@ object DeterministicSceneCardFallback {
                 Regex("""\bfrom\s+(?:a\s+|an\s+|the\s+)?(?:${Regex.escape(prop.id)}|${Regex.escape(hint)}|roof|rooftop)\b""", RegexOption.IGNORE_CASE)
                     .containsMatchIn(ownText) && (prop.id != "house" || Regex("""\bfrom\s+(?:a\s+|an\s+|the\s+)?(?:house|roof|rooftop)\b""", RegexOption.IGNORE_CASE).containsMatchIn(ownText))
             }
-            val toProp = propsByKey.values.firstOrNull { prop ->
+            fun toPropIn(t: String) = propsByKey.values.firstOrNull { prop ->
                 val hint = prop.styleHint ?: prop.id
                 val pattern = if (prop.id == "house") "(?:house|roof|rooftop|building)" else "(?:${Regex.escape(prop.id)}|${Regex.escape(hint)})"
-                Regex("""\b(?:to|toward|towards|beside|near|onto|on)\s+(?:a\s+|an\s+|the\s+)?$pattern\b""", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(ownText) && prop.id != fromProp?.id
+                Regex("""\b(?:to|toward|towards|beside|near|onto|on|over)\s+(?:a\s+|an\s+|the\s+)?$pattern\b""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(t) && prop.id != fromProp?.id
             }
+            val toProp = toPropIn(ownText)
 
             val startPos = if (fromProp != null) {
                 SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, fromProp, SpatialRelation.ON, groundY)
@@ -666,7 +667,22 @@ object DeterministicSceneCardFallback {
             }
 
             val bounces = extractBounceCount(ownText)
-            val actorActions = buildMultiSubjectActorActions(
+            val ownSteps = sentencePattern.findAll(ownText).map { it.value.trim() }.filter { motionVerb.containsMatchIn(it) }.toList()
+            val actorActions = if (ownSteps.size >= 2 && !speechVerb.containsMatchIn(ownText)) {
+                // One step per sentence, in story order: each step starts where the last one ended.
+                var sx = startPos.x
+                val n = ownSteps.size.toFloat()
+                ownSteps.flatMapIndexed { k, step ->
+                    val onlyStops = Regex("""\b(stops?|halts?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(step) &&
+                        motionVerb.findAll(step).all { Regex("""stops?""", RegexOption.IGNORE_CASE).matches(it.value) }
+                    val acts = if (onlyStops) listOf(AnimationSceneCardAction("stop_and_hold", 0f, 1f, fromX = sx, fromY = restY, toX = sx, toY = restY)) else buildMultiSubjectActorActions(
+                        text = step, lower = step.lowercase(), tmpl = tmpl, startX = sx, startY = restY, restY = restY, groundY = groundY,
+                        fromProp = if (k == 0) fromProp else null, toProp = toPropIn(step), doorProp = propsByKey["door"], bounces = extractBounceCount(step),
+                    )
+                    acts.lastOrNull { it.toX != null }?.toX?.let { sx = it }
+                    acts.map { a -> a.copy(startProgress = (k + a.startProgress) / n, endProgress = (k + a.endProgress) / n) }
+                }
+            } else buildMultiSubjectActorActions(
                 text = ownText,
                 lower = ownText.lowercase(),
                 tmpl = tmpl,
@@ -931,6 +947,8 @@ object DeterministicSceneCardFallback {
         }
     }
 
+    private val motionVerb = Regex("""\b(walk|walks|walked|run|runs|ran|chase|chases|jump|jumps|jumped|hop|hops|leap|leaps|swim|swims|fly|flies|flew|slide|slides|roll|rolls|move|moves|goes|go|enters?|climbs?|crawls?|dances?|waves?|stops?)\b""", RegexOption.IGNORE_CASE)
+    private val speechVerb = Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|speaks?)\b""", RegexOption.IGNORE_CASE)
     private val sentencePattern = Regex("""[^.!?\n]+[.!?]?""")
     private val pronounStart = Regex("""^\s*(?:(?:then|and|later|next|so|now|suddenly|soon)\s*,?\s*)?(?:he|she|it|they)\b""", RegexOption.IGNORE_CASE)
     /** Words right before a mention that make it the object of someone else's action ("sees a blue bird", "to the dog"). */
