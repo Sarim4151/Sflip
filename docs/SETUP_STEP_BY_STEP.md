@@ -102,6 +102,7 @@ Keep the laptop on, plugged in, awake, and on the same Wi-Fi for the whole Start
 2. Run `ollama pull gemma3:4b` (model page: <https://ollama.com/library/gemma3>).
 3. Restart the painter. "Save and test laptop" should say the reader is ready.
 4. The reader's instructions are in `tools/sflip_story_reader_prompt.txt`. Edit that text file to teach it new rules. No code change needed.
+5. The reader also teaches Sflip new words: a story thing the phone cannot draw yet ("a manticore") is drawn with the closest body the reader picks ("lion") at its real height. Start shows "Laptop AI taught new words: ...". The lesson is kept (and then works without the laptop) only after a story with it passes Sflip's checks. See or undo lessons on the "Teach Sflip new words" card.
 
 If Ollama is off, Sflip says so in the Start message and paints from your raw story words.
 

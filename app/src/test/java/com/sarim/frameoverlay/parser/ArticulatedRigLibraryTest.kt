@@ -263,6 +263,27 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun everyBodyTheLocalAiMayPickIsDrawnAndATaughtWordGetsThatBody() {
+        val notDrawn = DeterministicSceneCardFallback.bodyWords.filterNot { DeterministicSceneCardFallback.knows(it) }
+        assertTrue("bodies the parser cannot draw: $notDrawn", notDrawn.isEmpty())
+        WordLessons.reset()
+        try {
+            WordLessons.approve("mammoth", "elephant", "test", 3.5f)
+            val p = plan("A boy walks to a mammoth.")
+            val mammoth = p.subjects.first { it.name == "Mammoth" }
+            assertTrue("the elephant body, trunk and all", mammoth.drawingBlueprint!!.parts.any { it.id == "trunk" })
+            val card = DeterministicSceneCardFallback.tryBuildCard("A boy walks to a mammoth.", 24, 3f)!!.scenes[0].subjects
+            val ratio = card.first { it.name == "Mammoth" }.height / card.first { it.name == "Boy" }.height
+            assertTrue("the lesson's own height: 3.5 m mammoth beside a 1.3 m boy ($ratio)", ratio in 2.4f..3.0f)
+            assertEquals("names are not taught", null, DeterministicSceneCardFallback.unknownStoryNoun("Bob", "Bob waves to a mammoth."))
+            assertEquals("known words are not taught", null, DeterministicSceneCardFallback.unknownStoryNoun("the boy", "A boy waves."))
+            assertEquals("chimera", DeterministicSceneCardFallback.unknownStoryNoun("The Chimera", "The Chimera roars."))
+        } finally {
+            WordLessons.reset()
+        }
+    }
+
+    @Test
     fun scienceAndComicWordsAreDrawnAccurately() {
         fun subject(script: String, name: String) = plan(script).subjects.first { it.name == name }
         fun parts(script: String, name: String) = subject(script, name).drawingBlueprint!!.parts.map { it.id }

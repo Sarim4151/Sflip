@@ -33,7 +33,14 @@ Rules:
    - Respect living faiths: never describe a god or prophet of a living religion as a character.
    - Keep the same look for the same character every time it appears.
 3. Never add characters the story does not mention. Never copy characters from style reference images.
-4. Answer with JSON only, no other text:
-{"scene": "...", "characters": [{"name": "...", "look": "..."}]}
+4. For every character also give:
+   - "like" = the ONE word from this list whose body shape it is closest to (a manticore -> lion,
+     a kitsune -> fox, a wyvern -> dragon, a hobbit -> boy, a tram -> train, a yurt -> house):
+     {bodies}
+   - "height_m" = the usual real height of that kind of being or thing in metres, top of the head, when
+     standing (a mouse 0.07, a cat 0.3, a dog 0.6, a child 1.3, a man 1.75, a horse 2.2, an elephant 3.2,
+     a giraffe 5, a house 7, a castle 25). Ignore the story's size words ("tiny", "giant"): Sflip applies them.
+5. Answer with JSON only, no other text:
+{"scene": "...", "characters": [{"name": "...", "look": "...", "like": "...", "height_m": 1.75}]}
 
 Story:

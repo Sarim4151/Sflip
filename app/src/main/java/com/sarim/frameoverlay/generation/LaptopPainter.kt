@@ -73,23 +73,37 @@ object LaptopPainter {
         return bytes
     }
 
-    /** What the laptop's story reader understood: the place, and what each character looks like. */
-    class Brief(val scene: String, val cast: List<Pair<String, String>>, val reader: String)
+    /**
+     * What the laptop's story reader understood: the place, what each character looks like and, per character,
+     * the drawable body it is closest to and its real height ([likes], for teaching new words).
+     */
+    class Brief(val scene: String, val cast: List<Pair<String, String>>, val reader: String, val likes: List<Like> = emptyList())
+    class Like(val name: String, val like: String, val heightM: Float?)
 
-    /** Asks the laptop (Ollama) to read the story; throws with the reason when it can't. */
-    fun describe(config: Config, script: String): Brief {
+    /**
+     * Asks the laptop (Ollama) to read the story; throws with the reason when it can't. [bodies] are the words the
+     * phone can draw: the reader picks the closest one for each character.
+     */
+    fun describe(config: Config, script: String, bodies: List<String> = emptyList()): Brief {
         val conn = open(config, "/describe", 3_000, 120_000)
         conn.requestMethod = "POST"
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
-        conn.outputStream.use { it.write(JSONObject().put("script", script.take(1500)).toString().toByteArray()) }
+        val job = JSONObject().put("script", script.take(1500))
+        if (bodies.isNotEmpty()) job.put("bodies", org.json.JSONArray(bodies))
+        conn.outputStream.use { it.write(job.toString().toByteArray()) }
         return conn.useResponse { bytes ->
             val json = JSONObject(String(bytes))
-            val people = json.optJSONArray("characters")
+            val people = (0 until (json.optJSONArray("characters")?.length() ?: 0)).map { json.getJSONArray("characters").getJSONObject(it) }
             Brief(
                 scene = json.getString("scene"),
-                cast = (0 until (people?.length() ?: 0)).map { people!!.getJSONObject(it).let { c -> c.getString("name") to c.getString("look") } },
+                cast = people.map { c -> c.getString("name") to c.optString("look") },
                 reader = json.optString("reader", "laptop"),
+                // Network data: keep only a plain lower-case body word and a real height (5 mm..500 m).
+                likes = people.mapNotNull { c ->
+                    val like = c.optString("like").trim().lowercase().takeIf { it.matches(Regex("[a-z][a-z -]{0,29}")) } ?: return@mapNotNull null
+                    Like(c.getString("name"), like, c.optDouble("height_m").takeIf { it in 0.005..500.0 }?.toFloat())
+                },
             )
         }
     }

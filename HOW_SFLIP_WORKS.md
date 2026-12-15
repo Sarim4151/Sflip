@@ -239,8 +239,8 @@ Setup steps: `docs/painting-model-setup.md`.
    It prints the address and a pairing code. Optional story reader: install Ollama, `ollama pull gemma3:4b`.
 2. In Sflip: enter the laptop address and code in the painter card. Phone-only painting needs the owner's
    converted model .zip (never in git).
-3. On Start, Sflip asks the laptop to **read the story** (`/describe`): it returns the place and each
-   character's look. The reader's instructions are in **`tools/sflip_story_reader_prompt.txt`**: edit that
+3. On Start, Sflip asks the laptop to **read the story** (`/describe`, with the phone's list of drawable bodies):
+   it returns the place and each character's look, closest body and usual real height (section 6: new words). The reader's instructions are in **`tools/sflip_story_reader_prompt.txt`**: edit that
    file to teach the laptop AI (science accuracy, superhero costumes, "What if" stories, myths painted as in
    old myths and classical art, never a film or comic version). No code change needed.
    **Myth looks without the reader** (`MythLexicon`): when the reader is off, each myth being in the cast
@@ -283,6 +283,15 @@ On the start screen: **"Teach Sflip new words"** card.
 - A refused word is noted as a **miss** and listed on the card. A miss never changes any drawing.
 - Teach: type the word and what it looks like ("helicopter" -> "rocket"), press **Teach**. The lesson is
   **experimental**; the word is now drawn with that body and named by the story's word.
+- **Local AI word teacher** (laptop paired, built-in parser path): before planning, Start asks the laptop's
+  story reader (Ollama) about the story; it answers, per character, the closest body from the phone's list
+  (`DeterministicSceneCardFallback.bodyWords`, ~120 drawable words) and its usual real height. A plain story noun
+  the parser cannot draw ("a manticore", "the Chimera"; not names like "Bob") becomes a lesson "manticore -> lion,
+  2.1 m", so it is drawn with that body (the body builder sees the borrowed word: "mammoth like elephant" gets the
+  trunk) at its true size, named by the story's word. Start shows "Laptop AI taught new words: ...". An AI lesson is
+  written to the lessons file only after a story with it passes both checks (then it is verified and works without
+  the laptop); a failed or cut-off story leaves no trace. A word the parser already knows, or a lesson already
+  taught, is never changed by the AI. Phone model (Qwen) as teacher: not done.
 - A lesson becomes **verified** only when a story that uses it passes both quality checks (geometry + pixels)
   on Start. Failed stories never promote anything.
 - Every change is a numbered **version** with its source. **Undo last** rolls back; `rollback(v)` returns to any

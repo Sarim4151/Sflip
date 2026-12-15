@@ -157,10 +157,14 @@ object DeterministicSceneCardFallback {
         Regex("""\bbaby\s+$""", RegexOption.IGNORE_CASE) to 0.4f,
     )
 
+    private fun heightOfWord(word: String) = realHeights.firstOrNull { it.first.matches(word) }?.second
+
     private fun realHeightOf(ent: MentionedEntity, text: String): Float? {
         val word = ent.matchedWord
         if (Regex("""fair(?:y|ies)\s+god(?:mother|father)s?""", RegexOption.IGNORE_CASE).containsMatchIn(text.substring(ent.startIndex).take(30))) return 1.65f
-        val metres = realHeights.firstOrNull { it.first.matches(word) }?.second
+        // A taught word: its own height when the lesson has one, else the height of the body it borrows.
+        val lesson = WordLessons.lessons[word] ?: WordLessons.lessons[word.removeSuffix("s")]
+        val metres = lesson?.heightM ?: heightOfWord(word) ?: lesson?.let { heightOfWord(it.like) }
             ?: 1.75f.takeIf { ent.template.shape == AnimationSceneCardShape.HUMAN } ?: return null
         val before = text.substring(max(0, ent.startIndex - 24), ent.startIndex)
         val factor = sizeWords.firstOrNull { it.first.containsMatchIn(before) }?.second ?: 1f
@@ -281,15 +285,52 @@ object DeterministicSceneCardFallback {
         return (if (tmpl.nameFromWord || beings) word else tmpl.label).replaceFirstChar { it.uppercase() }
     }
 
-    /** Approved lessons act as extra templates: the new word is drawn with the body of the word it looks like. */
+    /**
+     * Lessons act as extra templates: the new word is drawn with the body of the word it looks like. The label is that
+     * word, so the body builder sees it ("a mammoth" like "elephant" gets the elephant's trunk, not the herd body).
+     */
     private fun templatesWithLessons(): List<EntityTemplate> {
         val lessons = WordLessons.aliases
         if (lessons.isEmpty()) return entityTemplates
         return entityTemplates + lessons.mapNotNull { (word, like) ->
-            val base = entityTemplates.firstOrNull { it.regex.containsMatchIn(like) } ?: return@mapNotNull null
-            base.copy(key = "learned_$word", regex = Regex("""\b${Regex.escape(word)}s?\b""", RegexOption.IGNORE_CASE), nameFromWord = true)
+            val base = entityTemplates.firstOrNull { it.regex.containsMatchIn("a $like") } ?: return@mapNotNull null
+            base.copy(key = "learned_$word", regex = Regex("""\b${Regex.escape(word)}s?\b""", RegexOption.IGNORE_CASE), label = like, nameFromWord = true)
         }
     }
+
+    /** True when the built-in parser can draw [word]: a template or a lesson knows it. */
+    fun knows(word: String): Boolean = templatesWithLessons().any { it.regex.containsMatchIn("a $word") }
+
+    /**
+     * The plain story noun a reader's character [name] stands for, when the parser cannot draw it yet: the name's last
+     * word, used in [script] in lower case or after an article ("a manticore", "the Chimera"). Names ("Bob", "Leo the
+     * lion") are left out: a lesson is kept for later stories, and a name is not a kind of being.
+     */
+    fun unknownStoryNoun(name: String, script: String): String? {
+        val word = Regex("[a-z]+").findAll(name.lowercase()).lastOrNull()?.value?.takeIf { it.length >= 3 } ?: return null
+        val esc = Regex.escape(word)
+        val plainNoun = Regex("""\b${esc}s?\b""").containsMatchIn(script) ||
+            Regex("""\b(?:a|an|the)\s+${esc}s?\b""", RegexOption.IGNORE_CASE).containsMatchIn(script)
+        return word.takeIf { plainNoun && !knows(it) }
+    }
+
+    /**
+     * Bodies the local AI may pick from when it teaches a new word (sent to the laptop's story reader as "like" choices).
+     * Every one is a word this parser draws with its own body.
+     */
+    val bodyWords = listOf(
+        "person", "man", "woman", "boy", "girl", "baby", "knight", "king", "queen", "wizard", "witch", "pirate", "astronaut",
+        "superhero", "robot", "alien", "ghost", "mummy", "zombie", "mermaid", "fairy", "goblin", "giant",
+        "dog", "cat", "fox", "lion", "tiger", "bear", "wolf", "horse", "unicorn", "pegasus", "centaur", "griffin", "sphinx",
+        "cerberus", "phoenix", "hydra", "kraken", "dragon", "monster", "dinosaur", "elephant", "giraffe", "camel", "cow",
+        "pig", "sheep", "monkey", "gorilla", "mouse", "rabbit", "squirrel", "frog", "turtle", "crab", "snail", "bird",
+        "eagle", "owl", "duck", "penguin", "bat", "fish", "shark", "whale", "dolphin", "octopus", "snake", "crocodile",
+        "bee", "butterfly", "spider", "ant",
+        "tree", "bush", "flower", "mushroom", "rock", "house", "castle", "tower", "temple", "pyramid", "bridge",
+        "car", "bus", "truck", "train", "boat", "ship", "bicycle", "airplane", "helicopter", "rocket",
+        "ball", "box", "book", "sword", "shield", "axe", "hammer", "spear", "wand", "guitar", "phone", "computer",
+        "table", "chair", "bed", "bench", "door", "fire", "flask", "atom", "planet", "cloud", "sun", "moon", "star",
+    )
 
     private val entityTemplates: List<EntityTemplate> = listOf(
         EntityTemplate("rounded_box", Regex("""\brounded[\s-]?(?:rectangle|rect|box|square)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ROUNDED_RECTANGLE, "rounded box", null, 0.24f, 0.15f, ColorRole.WATER),

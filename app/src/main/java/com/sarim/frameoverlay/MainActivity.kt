@@ -885,6 +885,14 @@ private fun MainAppScreen(resumeSyncTick: Int = 0) {
                                         )
                                     } else null
                                     com.sarim.frameoverlay.parser.WordLessons.load(context)
+                                    if (useDeterministic) {
+                                        // Local AI word teacher: words the parser cannot draw get a body and real height from the laptop reader.
+                                        activePipelineStepLabel = "Laptop AI reading the story's words..."
+                                        keepScreenOnWhile(context) { StoryBackdropPainter.teachWords(context, sourceScript) }?.let { note ->
+                                            SflipDiagnostics.log("pipeline", "words_taught", mapOf("note" to note))
+                                            Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                                     val deterministicPlan = if (useDeterministic) {
                                         redBallPlan ?: com.sarim.frameoverlay.parser.MultiSceneStoryPlanner.tryBuildPlan(
                                             script = sourceScript,

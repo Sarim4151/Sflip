@@ -187,7 +187,7 @@ fun TeachSflipCard() {
                     lessons.save(context); message = "Undid the last lesson."; tick++
                 }) { Text("Undo last") }
             }
-            lessons.lessons.values.forEach { Text("${it.word} -> ${it.like}: ${it.status.name.lowercase()}") }
+            lessons.lessons.values.forEach { l -> Text("${l.word} -> ${l.like}${l.heightM?.let { " (%.2f m)".format(java.util.Locale.ROOT, it) } ?: ""}: ${l.status.name.lowercase()}, ${l.source}") }
             if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall)
         }
     } }

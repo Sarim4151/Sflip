@@ -15,7 +15,10 @@ import android.graphics.Bitmap
 import com.donnclab.kinetiframe.core.document.Layer
 import com.sarim.frameoverlay.model.AnimationFrame
 import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.parser.AnimationSceneCardShape
+import com.sarim.frameoverlay.parser.DeterministicSceneCardFallback
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
+import com.sarim.frameoverlay.parser.WordLessons
 import org.junit.Assert.assertNull
 import java.net.InetSocketAddress
 import android.graphics.PointF
@@ -32,6 +35,7 @@ class LaptopPainterTest {
     private var lastJob = ""
     private var lastDescribe = ""
     private var describeDown = false
+    private var describeReply = "{\"scene\":\"a stone castle roof at dawn\",\"characters\":[{\"name\":\"Dragon\",\"look\":\"grey scales, red wings\"}],\"reader\":\"fake ollama\"}"
     private var paintJobs = 0
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { ex ->
@@ -42,7 +46,7 @@ class LaptopPainterTest {
                 ex.requestURI.path == "/describe" -> {
                     lastDescribe = String(ex.requestBody.readBytes())
                     if (describeDown) "{\"error\":\"Ollama is not answering\"}".toByteArray().also { ex.sendResponseHeaders(503, it.size.toLong()); ex.responseBody.use { o -> o.write(it) }; return@createContext }
-                    "{\"scene\":\"a stone castle roof at dawn\",\"characters\":[{\"name\":\"Dragon\",\"look\":\"grey scales, red wings\"}],\"reader\":\"fake ollama\"}".toByteArray()
+                    describeReply.toByteArray()
                 }
                 else -> { lastJob = String(ex.requestBody.readBytes()); paintJobs++; png }
             }
@@ -56,6 +60,37 @@ class LaptopPainterTest {
     private val request = ArtworkGenerationRequest(ArtworkGenerationPurpose.ENVIRONMENT_LAYER, "a forest at dawn", 256, 128, seed = 5)
 
     @After fun stop() = server.stop(0)
+
+    @Test
+    fun laptopAiTeachesAWordTheParserCannotDraw() = runBlocking {
+        WordLessons.reset()
+        try {
+            val script = "A manticore chases a knight across the dunes. Bob cheers."
+            fun subjects() = DeterministicSceneCardFallback.tryBuildCard(script, 24, 3f)!!.scenes[0].subjects
+            assertTrue("not drawn before", subjects().none { it.name == "Manticore" })
+            LaptopPainter.save(context, LaptopPainter.Config(address, "123456"))
+            describeReply = """{"scene":"desert dunes at dusk","characters":[{"name":"the manticore","look":"lion with bat wings and a scorpion tail","like":"lion","height_m":2.1},""" +
+                """{"name":"knight","look":"silver armour","like":"man","height_m":1.8},{"name":"Bob","look":"a farmer","like":"man","height_m":1.8},{"name":"cloud","like":"zeppelin!"}],"reader":"fake ollama"}"""
+            val note = StoryBackdropPainter.teachWords(context, script)!!
+            assertTrue(note, note == "Laptop AI taught new words: manticore like lion (2.10 m).")
+            assertTrue("the phone's drawable bodies go to the reader", lastDescribe.contains("\"bodies\"") && lastDescribe.contains("elephant"))
+            val manticore = subjects().first { it.name == "Manticore" }
+            val knight = subjects().first { it.name == "Knight" }
+            assertTrue("lion body", manticore.shape == AnimationSceneCardShape.ANIMAL && manticore.description.contains("lion"))
+            assertTrue("2.1 m beside a 1.75 m knight", (manticore.height / knight.height) in 1.1f..1.3f)
+            assertEquals(WordLessons.Status.EXPERIMENTAL, WordLessons.lessons["manticore"]!!.status)
+            WordLessons.save(context); WordLessons.load(context)
+            assertTrue("an unchecked story leaves no lesson behind", "manticore" !in WordLessons.lessons && WordLessons.history.none { it.word == "manticore" })
+            StoryBackdropPainter.teachWords(context, script)
+            WordLessons.recordVerifiedStory(script)
+            WordLessons.save(context); WordLessons.load(context)
+            val kept = WordLessons.lessons["manticore"]!!
+            assertTrue("kept once a story with it passed the checks", kept.status == WordLessons.Status.VERIFIED && kept.heightM == 2.1f && kept.source.startsWith("laptop AI"))
+        } finally {
+            WordLessons.reset()
+            LaptopPainter.save(context, null)
+        }
+    }
 
     @Test
     fun laptopPaintsWhenPairedAndSaysSo() = runBlocking {

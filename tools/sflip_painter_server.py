@@ -16,6 +16,7 @@ import io
 import json
 import math
 from pathlib import Path
+import re
 import secrets
 import socket
 import threading
@@ -138,24 +139,51 @@ class DiffusersPainter:
 BRIEF_PROMPT = (Path(__file__).with_name("sflip_story_reader_prompt.txt").read_text(encoding="utf-8").rstrip() + "\n")
 
 
-def describe_story(script, dry_run, model, ollama_url):
+# Bodies the phone can draw, when an older phone app does not send its own list.
+DEFAULT_BODIES = ["person", "dog", "cat", "horse", "bird", "fish", "snake", "dragon", "tree", "flower", "house", "car", "boat", "ball"]
+
+
+def reader_prompt(script, bodies=None):
+    """The reader's instructions with the phone's drawable bodies filled in, then the story."""
+    names = [b for b in (bodies or []) if isinstance(b, str) and 0 < len(b) <= 30][:200] or DEFAULT_BODIES
+    return BRIEF_PROMPT.replace("{bodies}", ", ".join(names)) + script[:3000]
+
+
+def read_reply(reply):
+    """Keeps only well-formed fields of the reader's JSON: a scene, and per character name, look, like, height_m."""
+    scene = str(reply["scene"]).strip()[:200]
+    people = []
+    for c in reply.get("characters", [])[:6]:
+        person = {"name": str(c["name"]).strip()[:40], "look": str(c.get("look", "")).strip()[:120]}
+        like = str(c.get("like", "")).strip().lower()
+        if re.fullmatch(r"[a-z][a-z -]{0,29}", like):
+            person["like"] = like
+        try:
+            metres = float(c.get("height_m"))
+            if 0.005 <= metres <= 500:
+                person["height_m"] = round(metres, 3)
+        except (TypeError, ValueError):
+            pass
+        people.append(person)
+    return {"scene": scene, "characters": people}
+
+
+def describe_story(script, dry_run, model, ollama_url, bodies=None):
     """Reads the story with a local Ollama model and returns {scene, characters}. Raises with a reason if it can't."""
     if dry_run:
         return {"scene": script[:120], "characters": [], "reader": "dry-run (no model)"}
     # temperature 0 + fixed seed: the same story reads the same way, so a re-run reuses the phone's painted-frame cache.
-    body = json.dumps({"model": model, "prompt": BRIEF_PROMPT + script[:3000], "stream": False, "format": "json",
+    body = json.dumps({"model": model, "prompt": reader_prompt(script, bodies), "stream": False, "format": "json",
                        "options": {"temperature": 0, "seed": 7}}).encode()
     req = urllib.request.Request(ollama_url.rstrip("/") + "/api/generate", body, {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
-            reply = json.loads(json.loads(resp.read())["response"])
+            reply = read_reply(json.loads(json.loads(resp.read())["response"]))
     except OSError as e:
         raise RuntimeError(f"Ollama is not answering at {ollama_url} (is it running, with model {model} pulled?): {e}")
-    scene = str(reply["scene"]).strip()
-    people = [{"name": str(c["name"]).strip()[:40], "look": str(c["look"]).strip()[:120]} for c in reply.get("characters", [])[:6]]
-    if not scene:
+    if not reply["scene"]:
         raise RuntimeError(f"Ollama model {model} returned an empty scene.")
-    return {"scene": scene[:200], "characters": people, "reader": f"ollama {model}"}
+    return {**reply, "reader": f"ollama {model}"}
 
 
 def reader_status(dry_run, model, ollama_url):
@@ -211,8 +239,9 @@ def make_handler(painter, code, reader, reader_health=lambda: "not checked"):
                     length = int(self.headers.get("Content-Length", "0"))
                     if length > 100_000:
                         raise ValueError("request too large")
-                    script = str(json.loads(self.rfile.read(length))["script"])
-                    return self._send(200, "application/json", json.dumps(reader(script)).encode())
+                    job = json.loads(self.rfile.read(length))
+                    bodies = job.get("bodies") if isinstance(job.get("bodies"), list) else None
+                    return self._send(200, "application/json", json.dumps(reader(str(job["script"]), bodies)).encode())
                 except (KeyError, ValueError, TypeError, json.JSONDecodeError) as e:
                     return self._send(400, "application/json", json.dumps({"error": str(e)}).encode())
                 except Exception as e:  # Ollama down, bad reply: say so, keep serving
@@ -287,7 +316,7 @@ def main():
     painter = DryRunPainter() if args.dry_run else DiffusersPainter(args.weights, args.controlnet, args.ip_adapter, args.lcm_lora, args.style_lora)
     code = args.code or f"{secrets.randbelow(10**6):06d}"
     server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(
-        painter, code, lambda script: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url),
+        painter, code, lambda script, bodies=None: describe_story(script, args.dry_run, args.ollama_model, args.ollama_url, bodies),
         lambda: reader_status(args.dry_run, args.ollama_model, args.ollama_url)))
     print(f"Sflip painter ready: {painter.name}; pose lock: {painter.pose_lock}; look lock: {painter.identity_lock}; "
           f"speed: {painter.speed}; style: {painter.style}", flush=True)

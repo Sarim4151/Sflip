@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.sarim.frameoverlay.model.AnimationProject
+import com.sarim.frameoverlay.parser.DeterministicSceneCardFallback
 import com.sarim.frameoverlay.parser.KinetiFrameProjectImporter
 import com.sarim.frameoverlay.parser.MultiSceneStoryPlanner
+import com.sarim.frameoverlay.parser.WordLessons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,12 +38,31 @@ object StoryBackdropPainter {
         briefFor(script)?.let { return it to null }
         val laptop = LaptopPainter.load(context) ?: return null to null
         return try {
-            val brief = withContext(Dispatchers.IO) { LaptopPainter.describe(laptop, script) }
+            val brief = withContext(Dispatchers.IO) { LaptopPainter.describe(laptop, script, DeterministicSceneCardFallback.bodyWords) }
             briefCache[script.trim()] = brief
             brief to null
         } catch (e: Exception) {
             null to "Laptop did not read the story (${e.message}); painting from the raw story words."
         }
+    }
+
+    /**
+     * Local AI word teacher, run before planning: a story word the built-in parser cannot draw ("a manticore") is drawn
+     * with the body the laptop's story reader says it is closest to ("lion"), at the real height it gives. The lesson
+     * starts EXPERIMENTAL and is saved only once a story using it passes both quality checks ([WordLessons.save]).
+     * Returns what was taught, or why the laptop could not read the story; null with no laptop or nothing new.
+     */
+    suspend fun teachWords(context: Context, script: String): String? {
+        if (LaptopPainter.load(context) == null) return null
+        val (brief, warning) = readStory(context, script)
+        if (brief == null) return warning
+        val taught = brief.likes.mapNotNull { l ->
+            val word = DeterministicSceneCardFallback.unknownStoryNoun(l.name, script) ?: return@mapNotNull null
+            if (l.like == word || !DeterministicSceneCardFallback.knows(l.like)) return@mapNotNull null
+            WordLessons.approve(word, l.like, "${WordLessons.AI_SOURCE} (${brief.reader})", l.heightM)
+            "$word like ${l.like}" + (l.heightM?.let { " (%.2f m)".format(java.util.Locale.ROOT, it) } ?: "")
+        }
+        return taught.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Laptop AI taught new words: ", postfix = ".")
     }
 
     /**
