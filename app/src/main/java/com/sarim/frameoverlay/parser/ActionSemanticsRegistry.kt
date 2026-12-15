@@ -210,6 +210,13 @@ object ActionSemanticsRegistry {
             requiresSecondaryArticulation = true,
             defaultPhases = listOf("raise_arm", "oscillate", "settle"),
         ),
+        MotionKind.DANCE to ActionSemanticsContract(
+            kind = MotionKind.DANCE,
+            allowsImplicitHorizontalTravel = false,
+            forbidHorizontalWhenUnqualified = true,
+            requiresSecondaryArticulation = true,
+            defaultPhases = listOf("bounce_on_beat", "hip_swing", "arm_pump"),
+        ),
         MotionKind.SWAY to ActionSemanticsContract(
             kind = MotionKind.SWAY,
             allowsImplicitHorizontalTravel = false,

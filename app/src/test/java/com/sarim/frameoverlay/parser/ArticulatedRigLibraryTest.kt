@@ -878,7 +878,16 @@ class ArticulatedRigLibraryTest {
         assertTrue(travel(plan("A dog walks to the park."), "Dog") > 0.5f)
         assertTrue(travel(plan("A girl walks home."), "Girl") > 0.5f)
         // Verbs with no travel words stay in place (they slid across the scene before).
-        assertEquals(0f, travel(plan("A princess and a knight dance in the castle."), "Princess"), 0.01f)
+        // Dancers dance on the spot: a small side step, arms up and pumping (they slid across before, then stood still).
+        val ball = plan("A princess and a knight dance in the castle.")
+        listOf("Princess", "Knight").forEach { who ->
+            val sub = ball.subjects.first { it.name == who }
+            assertEquals(who, "dance", ball.actions.first { it.subjectId == sub.id }.actionName)
+            assertTrue("$who stays near its spot", travel(ball, who) < 0.5f)
+            val arm = ball.actions.filter { it.subjectId == sub.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms["right_arm"]?.rotationDegrees }
+            assertTrue("$who arm pumps up", arm.isNotEmpty() && arm.min() < -100f && arm.max() > -80f)
+        }
+        assertEquals("dance", plan("A girl dances.").actions.first().actionName)
         assertEquals(0f, travel(plan("A scientist looks at an atom in the lab."), "Scientist"), 0.01f)
         assertEquals(0f, travel(plan("A girl reads a book in her room."), "Girl"), 0.01f)
         // Things move only as the sentence's subject: the apple, book and wand stay put; a rolling ball still rolls.

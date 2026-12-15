@@ -963,7 +963,7 @@ object AnimationSceneCardScriptNormalizer {
     }
 
     internal val scopedActionPattern = Regex(
-        """\b(bounce|rebound|jump|hop|leap|fly|flap|swim|wave|sway|open|close|morph|transform|pick\s+up|lift|grab|place|put\s+down|talk|converse|react|grow|bloom|sprout|run|walk|roll|fall|drop|slide|glide|move|drive|travel|cross|drift|push|drag|shift|rotate|spin|turn|shrink|expand|follow|launch|rise|float|stop|halt|settle)\w*\b""",
+        """\b(bounce|rebound|jump|hop|leap|fly|flap|swim|wave|danc|twirl|sway|open|close|morph|transform|pick\s+up|lift|grab|place|put\s+down|talk|converse|react|grow|bloom|sprout|run|walk|roll|fall|drop|slide|glide|move|drive|travel|cross|drift|push|drag|shift|rotate|spin|turn|shrink|expand|follow|launch|rise|float|stop|halt|settle)\w*\b""",
         RegexOption.IGNORE_CASE,
     )
 

@@ -928,6 +928,15 @@ object DeterministicSceneCardFallback {
                 }
             }
         }
+        // Dancers dance where they stand; "dances to the tree" walks there first.
+        if (tmpl.shape in talkers && Regex("""\b(dance|dances|dancing|twirls?|twirling)\b""").containsMatchIn(lower)) {
+            if (toProp == null) return listOf(AnimationSceneCardAction("dance", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+            val stopX = SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, toProp, SpatialRelation.BESIDE, groundY).x
+            return listOf(
+                AnimationSceneCardAction("walk", 0.0f, 0.40f, fromX = startX, fromY = restY, toX = stopX, toY = restY),
+                AnimationSceneCardAction("dance", 0.40f, 1.0f, fromX = stopX, fromY = restY, toX = stopX, toY = restY),
+            )
+        }
         // Test C pattern: human walks toward target, stops, and waves. With no walking words it waves where it stands.
         if (tmpl.shape == AnimationSceneCardShape.HUMAN &&
             Regex("""\b(wave|waves|waving)\b""").containsMatchIn(lower)

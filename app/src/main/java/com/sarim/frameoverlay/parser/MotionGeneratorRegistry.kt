@@ -84,6 +84,7 @@ enum class MotionKind {
     GROW,
     JUMP,
     WAVE,
+    DANCE,
     SWAY,
     OPEN_CLOSE,
     PICK_UP,
@@ -105,6 +106,7 @@ enum class MotionKind {
                 Regex("""\b(jump|jumps|jumping|hop|hops|hopping|leap|leaps|leaping)\b""").containsMatchIn(lower) -> JUMP
                 Regex("""\b(fly|flies|flying|flap|flaps|flapping|soar|soars)\b""").containsMatchIn(lower) -> FLY
                 Regex("""\b(swim|swims|swimming)\b""").containsMatchIn(lower) -> SWIM
+                Regex("""\b(dance|dances|dancing|danced|twirl|twirls|twirling|boogie|boogies)\b""").containsMatchIn(lower) -> DANCE
                 Regex("""\b(wave|waves|waving)\b""").containsMatchIn(lower) -> WAVE
                 Regex("""\b(sway|sways|swaying|wind)\b""").containsMatchIn(lower) -> SWAY
                 Regex("""\b(open|opens|opening|close|closes|closing|open_close|shut|shuts)\b""").containsMatchIn(lower) -> OPEN_CLOSE
@@ -288,6 +290,10 @@ object MotionGeneratorRegistry {
     const val TAIL_DAMPING = 0.78f
     /** Atoms turn once every 2 s at 24 fps. */
     const val SPIN_DEGREES_PER_FRAME = 7.5f
+    /** Dance tempo (120 bpm), hop height (share of body height) and side step (share of body width). */
+    const val DANCE_BEATS_PER_SECOND = 2f
+    const val DANCE_HOP = 0.10f
+    const val DANCE_STEP = 0.18f
     /** Quick happy tail wag (about 3 beats a second at 24 fps) on frames where nothing else moves the tail. */
     fun withTailWag(poses: List<AnimationKeyPosePlan>, blueprint: AnimationDrawingBlueprint): List<AnimationKeyPosePlan> {
         if (blueprint.joints.none { it.id == "tail" }) return poses
@@ -492,7 +498,7 @@ object MotionGeneratorRegistry {
             kind in setOf(
                 MotionKind.BOUNCE, MotionKind.JUMP, MotionKind.FALL,
                 MotionKind.WALK, MotionKind.RUN, MotionKind.CHASE,
-                MotionKind.FLY, MotionKind.SWIM, MotionKind.WAVE,
+                MotionKind.FLY, MotionKind.SWIM, MotionKind.WAVE, MotionKind.DANCE,
                 MotionKind.SWAY, MotionKind.OPEN_CLOSE, MotionKind.GROW,
                 MotionKind.PICK_UP, MotionKind.PLACE, MotionKind.CONVERSE,
                 MotionKind.REACT, MotionKind.FALL_RAIN, MotionKind.MORPH,
@@ -525,7 +531,7 @@ object MotionGeneratorRegistry {
                 kind in setOf(
                     MotionKind.BOUNCE, MotionKind.JUMP, MotionKind.FALL, MotionKind.ROLL,
                     MotionKind.WALK, MotionKind.RUN, MotionKind.CHASE, MotionKind.FLY, MotionKind.SWIM,
-                    MotionKind.WAVE, MotionKind.SWAY, MotionKind.OPEN_CLOSE, MotionKind.GROW,
+                    MotionKind.WAVE, MotionKind.DANCE, MotionKind.SWAY, MotionKind.OPEN_CLOSE, MotionKind.GROW,
                     MotionKind.PICK_UP, MotionKind.PLACE, MotionKind.CONVERSE, MotionKind.REACT,
                     MotionKind.FALL_RAIN, MotionKind.MORPH,
                     MotionKind.TURN, MotionKind.SQUASH_AND_STRETCH,
@@ -1074,6 +1080,41 @@ object MotionGeneratorRegistry {
                     x = spec.startX,
                     y = spec.startY,
                     description = "Waving arm gesture",
+                    secondaryJointRotations = sec,
+                )
+            }
+        }
+
+        // Dance on the spot: a bounce on every beat (squash on the ground), hips and a small side step swing every
+        // two beats, arms pump in turn, knees lift, a tail swishes.
+        register(MotionKind.DANCE) { spec ->
+            val count = spec.endFrameExclusive - spec.startFrame
+            val beats = max(2f, count.toFloat() / spec.fps.coerceAtLeast(1) * DANCE_BEATS_PER_SECOND * spec.speed.coerceIn(0.5f, 2f))
+            val ids = spec.secondaryJointIds
+            (0 until count).map { i ->
+                val t = if (count <= 1) 1f else i.toFloat() / (count - 1).toFloat()
+                val beat = t * beats * PI.toFloat()
+                val bob = abs(sin(beat))
+                val swing = sin(beat * 0.5f)
+                val sec = buildMap {
+                    if (ArticulatedPoseLibrary.RIGHT_ARM in ids) put(ArticulatedPoseLibrary.RIGHT_ARM, -95f - 35f * swing)
+                    if (ArticulatedPoseLibrary.LEFT_ARM in ids) put(ArticulatedPoseLibrary.LEFT_ARM, 95f - 35f * swing)
+                    if (ArticulatedPoseLibrary.RIGHT_FOREARM in ids) put(ArticulatedPoseLibrary.RIGHT_FOREARM, -30f * bob)
+                    if (ArticulatedPoseLibrary.LEFT_FOREARM in ids) put(ArticulatedPoseLibrary.LEFT_FOREARM, 30f * bob)
+                    if (ArticulatedPoseLibrary.LEFT_LEG in ids) put(ArticulatedPoseLibrary.LEFT_LEG, 16f * max(0f, swing))
+                    if (ArticulatedPoseLibrary.RIGHT_LEG in ids) put(ArticulatedPoseLibrary.RIGHT_LEG, 16f * max(0f, -swing))
+                    if (ArticulatedPoseLibrary.LEFT_SHIN in ids) put(ArticulatedPoseLibrary.LEFT_SHIN, -28f * max(0f, swing))
+                    if (ArticulatedPoseLibrary.RIGHT_SHIN in ids) put(ArticulatedPoseLibrary.RIGHT_SHIN, -28f * max(0f, -swing))
+                    if (ArticulatedPoseLibrary.TAIL in ids) put(ArticulatedPoseLibrary.TAIL, 22f * swing)
+                }
+                SampledStagePose(
+                    frameIndex = spec.startFrame + i,
+                    x = spec.startX + swing * DANCE_STEP * spec.subjectScaleX,
+                    y = spec.startY - bob * DANCE_HOP * spec.subjectScaleY,
+                    rotationDegrees = swing * 6f,
+                    scaleX = 1f + (1f - bob) * 0.03f,
+                    scaleY = 1f - (1f - bob) * 0.04f,
+                    description = "Dancing on the spot",
                     secondaryJointRotations = sec,
                 )
             }
