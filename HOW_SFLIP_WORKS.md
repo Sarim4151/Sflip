@@ -77,7 +77,12 @@ Rules the parser follows:
 - **Time**: "for 3 seconds" or "for 48 frames" sets the length. Without it, quoted speech sets it
   (2.5 words per second + 0.5 s); otherwise the default length is used.
 - **Talking**: says / asks / shouts / replies / whispers / tells / talks / speaks. The speaker is the nearest
-  person or animal named before the verb; only that person's mouth moves; the listener stands still.
+  person or animal named before the verb ("says the fox": the first one after it), told apart by their own
+  word, so a boy and a girl (one body type) can each be the speaker; only that one's mouth moves; the
+  listener stands still. "to the boy", "tells its mother", "asks the girl" = the one spoken to.
+  A pronoun before the verb ("Then it tells its mother.", "The bear is friendly, she says.",
+  "\"Run!\" he shouts.") means the pronoun's person talks (the being of the sentence before); anyone named
+  in that line is only talked to or about.
 - **Every being** (people, animals, creatures, robots) has round eyes, blinks about every 3 s, and is named by
 - **Feelings on faces** (people and animals): words like cries/sad, angry, scared, happy/smiles colour the nearest being named before them (else the first). Sad = brows slant up inside + frown; angry = brows slant down inside; scared = wide eyes + open mouth; happy = smile. Other beings keep a neutral face. Two people of the same word family (boy + girl) share one drawing, so name them differently (boy + teacher).
 - **Groups**: "two/three/four/five/six/several/many birds" or "a flock/herd/group/crowd/pack of cows" draws that many copies of the being ("Bird", "Bird 2"…), spread side to side and a little up and down, all doing the same action. Beings only; several/many/flock = 4.
@@ -303,6 +308,8 @@ Run builds, tests and CI waits in the background and keep working while they run
    never force-push, never change workflows, signing or `gradle/sflip-audio-policy.gradle.kts`.
 2. Make the smallest change. Add a test next to similar ones (e.g. `app/src/test/.../parser/ArticulatedRigLibraryTest.kt`).
 3. Run `./gradlew verify` (or the Gradle 9.9.1 binary) and record the exact test count.
+   Robolectric downloads Android jars at test time; the root `build.gradle.kts` points every module's
+   tests (KinetiFrame's too) at Google's Maven Central mirror, because Maven Central rate-limits CI.
 4. **Update this file and the progress list in `CLAUDE.md`** in the same commit.
 5. Push, wait for GitHub Actions, report exact counts. Label claims VERIFIED / UNVERIFIED.
 

@@ -753,6 +753,7 @@ object DeterministicSceneCardFallback {
                     val acts = if (onlyStops) listOf(AnimationSceneCardAction("stop_and_hold", 0f, 1f, fromX = sx, fromY = restY, toX = sx, toY = restY)) else buildMultiSubjectActorActions(
                         text = step, lower = step.lowercase(), tmpl = tmpl, startX = sx, startY = restY, restY = restY, groundY = groundY,
                         fromProp = if (k == 0) fromProp else null, toProp = toPropIn(step), doorProp = propsByKey["door"], bounces = extractBounceCount(step),
+                        word = ent.matchedWord,
                     )
                     acts.lastOrNull { it.toX != null }?.toX?.let { sx = it }
                     acts.map { a -> a.copy(startProgress = (k + a.startProgress) / n, endProgress = (k + a.endProgress) / n) }
@@ -769,6 +770,7 @@ object DeterministicSceneCardFallback {
                 toProp = toProp,
                 doorProp = propsByKey["door"],
                 bounces = bounces,
+                word = ent.matchedWord,
             )
             val kind = if (onlyActedOn) MotionKind.STOP_AND_HOLD else MotionKind.infer(ownText)
             builtSubjects += AnimationSceneCardSubject(
@@ -904,6 +906,7 @@ object DeterministicSceneCardFallback {
         toProp: AnimationSceneCardSubject?,
         doorProp: AnimationSceneCardSubject?,
         bounces: Int?,
+        word: String,
     ): List<AnimationSceneCardAction> {
         // Test A pattern: ball falls from table and bounces N times on floor, then stops.
         if (Regex("""\b(bounce|bounces|bouncing|rebound)\b""").containsMatchIn(lower) &&
@@ -969,11 +972,22 @@ object DeterministicSceneCardFallback {
         if (tmpl.shape in talkers) {
             val verb = Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|talking|speaks?|speaking)\b""").find(lower)
             if (verb != null) {
-                val humans = templatesWithLessons().filter { it.shape in talkers }
-                    .mapNotNull { t -> t.regex.find(text)?.range?.first?.let { t to it } }
-                val speaker = humans.filter { it.second < verb.range.first }.maxByOrNull { it.second }
-                    ?: humans.minByOrNull { it.second }
-                return if (speaker?.first === tmpl) {
+                val start = lower.lastIndexOfAny(charArrayOf('.', '!', '?'), verb.range.first) + 1
+                val end = lower.indexOfAny(charArrayOf('.', '!', '?'), verb.range.last).let { if (it < 0) lower.length else it }
+                val talks = if (Regex("""\b(?:he|she|it|they)\s+${verb.value}\b""").containsMatchIn(lower.substring(start, end))) {
+                    // "it tells its mother", "The bear is friendly, she says": ownSentences gave this line to the
+                    // pronoun's person; anyone named in it is only talked to or about.
+                    !Regex("""\b${Regex.escape(word)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower.substring(start, end))
+                } else {
+                    // The speaker is the being named nearest before the verb ("says the fox": first after it), by word,
+                    // so a boy and a girl on one body template are told apart; "to the boy" is a listener.
+                    val named = templatesWithLessons().filter { it.shape in talkers }
+                        .flatMap { t -> t.regex.findAll(text).map { it.value to it.range.first }.toList() }
+                        .filter { (_, at) -> !objectBefore.containsMatchIn(text.substring(0, at)) }
+                    val speaker = named.filter { it.second < verb.range.first }.maxByOrNull { it.second } ?: named.minByOrNull { it.second }
+                    speaker != null && singular(speaker.first.lowercase()) == singular(word.lowercase())
+                }
+                return if (talks) {
                     val words = Regex("\"([^\"]+)\"|\u201c([^\u201d]+)\u201d").findAll(text).joinToString(" ") { (it.groupValues[1] + " " + it.groupValues[2]).trim() }
                     listOf(AnimationSceneCardAction("converse", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY, speech = words.ifBlank { null }))
                 } else {
@@ -1045,9 +1059,11 @@ object DeterministicSceneCardFallback {
     private val motionVerb = Regex("""\b(walk|walks|walked|run|runs|ran|chase|chases|jump|jumps|jumped|hop|hops|leap|leaps|swim|swims|fly|flies|flew|slide|slides|roll|rolls|move|moves|goes|go|enters?|climbs?|crawls?|dances?|waves?|stops?)\b""", RegexOption.IGNORE_CASE)
     private val speechVerb = Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|speaks?)\b""", RegexOption.IGNORE_CASE)
     private val sentencePattern = Regex("""[^.!?\n]+[.!?]?""")
+    /** "The bear is friendly, she says." / "\"Run!\" he shouts.": the words before belong to the pronoun's person. */
+    private val speechAttribution = Regex("""[,"\u201d]\s*(?:he|she|they)\s+(?:says?|said|asks?|asked|replies|replied|whispers?|whispered|shouts?|shouted)\b""", RegexOption.IGNORE_CASE)
     private val pronounStart = Regex("""^\s*(?:(?:then|and|later|next|so|now|suddenly|soon)\s*,?\s*)?(?:he|she|it|they)\b""", RegexOption.IGNORE_CASE)
     /** Words right before a mention that make it the object of someone else's action ("sees a blue bird", "to the dog"). */
-    private val objectBefore = Regex("""\b(?:to|at|toward|towards|with|over|near|behind|beside|into|onto|from|sees?|saw|spots?|watch(?:es)?|finds?|found|meets?|greets?|hugs?|pets?|feeds?|helps?|calls?|hears?|throws?|gives?)\s+(?:(?:a|an|the|his|her|its|their|some)\s+)?(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE)
+    private val objectBefore = Regex("""\b(?:to|at|toward|towards|with|over|near|behind|beside|into|onto|from|sees?|saw|spots?|watch(?:es)?|finds?|found|meets?|greets?|hugs?|pets?|feeds?|helps?|calls?|hears?|throws?|gives?|tells?|told|asks?|asked|answers?|answered|thanks?|thanked)\s+(?:(?:a|an|the|his|her|its|their|some)\s+)?(?:[a-z]+\s+)?$""", RegexOption.IGNORE_CASE)
 
     /**
      * The sentences [word] does something in: it is named outside an object phrase, or the sentence opens with a
@@ -1068,9 +1084,10 @@ object DeterministicSceneCardFallback {
                     ).containsMatchIn(before))
                 }
             }.sortedBy { w -> Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE).find(sentence)!!.range.first }
-            val owners = if (doers.isEmpty() && pronounStart.containsMatchIn(sentence)) listOfNotNull(last) else doers
+            val attributed = speechAttribution.containsMatchIn(sentence)
+            val owners = if (attributed || doers.isEmpty() && pronounStart.containsMatchIn(sentence)) listOfNotNull(last) else doers
             if (owners.any { it.equals(word, ignoreCase = true) }) out += sentence
-            doers.firstOrNull()?.let { last = it }
+            if (!attributed) doers.firstOrNull()?.let { last = it }
         }
         return out.joinToString(" ")
     }

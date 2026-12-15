@@ -343,6 +343,23 @@ class ArticulatedRigLibraryTest {
     }
 
     @Test
+    fun theRightOneTalks() {
+        fun jaw(p: AnimationProductionPlan, name: String) = rotationRange(p, p.subjects.first { it.name == name }.id, "jaw")
+        // Reported speech: the pronoun's person talks; the one talked about does not.
+        val reported = plan("The girl smiles at the dog. The dog is hungry, she says.")
+        assertTrue("girl talks", jaw(reported, "Girl") > 10f)
+        assertTrue("dog is only talked about", jaw(reported, "Dog") < 1f)
+        // Two people on one body: the second one named can be the speaker.
+        val second = plan("A boy waves to a girl. The girl says \"Hello there, my friend!\"")
+        assertTrue("girl talks", jaw(second, "Girl") > 10f)
+        assertTrue("boy listens", jaw(second, "Boy") < 1f)
+        // "it tells its mother": the fox talks, the mother listens.
+        val tells = plan("A fox runs to its mother. Then it tells its mother a story.")
+        assertTrue("fox talks", jaw(tells, "Fox") > 10f)
+        assertTrue("mother listens", jaw(tells, "Mother") < 1f)
+    }
+
+    @Test
     fun animalsTalkWithAMovingMouth() {
         val p = plan("A fox says \"Where is the river?\" to a girl.")
         val fox = p.subjects.first { it.name.equals("Fox", true) }
