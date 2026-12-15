@@ -1308,6 +1308,9 @@ object AnimationSceneCardScriptNormalizer {
             scriptDirection != 0 -> scriptDirection
             // "moves across the grass" names no side: travel the reading way (left to right) instead of standing still.
             Regex("""\bacross\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanedScript) -> 1
+            // "walks to the park", "runs home": a travel verb with no side and no path of its own also goes left to right.
+            subject.keyframes.let { k -> k.size < 2 || abs(k.last().x - k.first().x) < 0.05f } &&
+                horizontalTravelPattern.containsMatchIn(cleanedScript) -> 1
             else -> 0
         }
 

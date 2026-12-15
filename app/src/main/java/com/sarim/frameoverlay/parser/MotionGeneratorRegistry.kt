@@ -116,7 +116,7 @@ enum class MotionKind {
                 Regex("""\b(fall_rain|rain\s+falls|raining|drizzle|downpour)\b""").containsMatchIn(lower) -> FALL_RAIN
                 Regex("""\b(chase|chases|chasing|pursue|pursues|pursuing|follows?\s+(?:after|it|him|her|them))\b""").containsMatchIn(lower) -> CHASE
                 Regex("""\b(grow|grows|growing|bloom|blooms|sprout|sprouts)\b""").containsMatchIn(lower) -> GROW
-                Regex("""\b(run|runs|running|sprint|sprints|dash|dashes|gallop)\b""").containsMatchIn(lower) -> RUN
+                Regex("""\b(run|runs|running|sprint|sprints|dash|dashes|gallops?|galloping|trots?|trotting|jogs?|jogging)\b""").containsMatchIn(lower) -> RUN
                 Regex("""\b(walk|walks|walking|stroll|strolls|march|marches|enter|enters)\b""").containsMatchIn(lower) -> WALK
                 Regex("""\b(roll|rolls|rolling)\b""").containsMatchIn(lower) -> ROLL
                 Regex("""\b(fall|falls|falling|drop|drops|dropping)\b""").containsMatchIn(lower) -> FALL

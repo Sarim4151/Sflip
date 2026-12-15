@@ -866,4 +866,35 @@ class ArticulatedRigLibraryTest {
         assertTrue(pan.subjects.joinToString { it.name }, pan.subjects.any { it.name == "Deer" })
         assertTrue("camera is not a character", pan.subjects.none { it.name.contains("camera", true) })
     }
+
+    @Test
+    fun storyVerbsMoveTheRightThings() {
+        fun travel(p: AnimationProductionPlan, name: String): Float {
+            val sub = p.subjects.first { it.name == name }
+            val xs = p.actions.filter { it.subjectId == sub.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms["root"]?.x }
+            return if (xs.isEmpty()) 0f else xs.max() - xs.min()
+        }
+        // One character with a travel verb and no side goes across (it walked on the spot before).
+        assertTrue(travel(plan("A dog walks to the park."), "Dog") > 0.5f)
+        assertTrue(travel(plan("A girl walks home."), "Girl") > 0.5f)
+        // Verbs with no travel words stay in place (they slid across the scene before).
+        assertEquals(0f, travel(plan("A princess and a knight dance in the castle."), "Princess"), 0.01f)
+        assertEquals(0f, travel(plan("A scientist looks at an atom in the lab."), "Scientist"), 0.01f)
+        assertEquals(0f, travel(plan("A girl reads a book in her room."), "Girl"), 0.01f)
+        // Things move only as the sentence's subject: the apple, book and wand stay put; a rolling ball still rolls.
+        assertEquals(0f, travel(plan("A girl reaches up for an apple."), "Apple"), 0.01f)
+        assertEquals(0f, travel(plan("A girl reads a book in her room."), "Book"), 0.01f)
+        val wizard = plan("A wizard waves his wand in the library.")
+        assertEquals(0f, travel(wizard, "Wand"), 0.01f)
+        assertEquals("waves where he stands", 0f, travel(wizard, "Wizard"), 0.01f)
+        assertTrue(travel(plan("A ball rolls off the table and falls to the floor."), "Ball") > 0.5f)
+        // A gallop is a run (it slid before).
+        val horse = plan("A horse gallops across the meadow.")
+        assertEquals("run", horse.actions.first { it.subjectId == horse.subjects.first { s -> s.name == "Horse" }.id }.actionName)
+        // The sun rises: it climbs, under an orange sky.
+        val dawn = plan("The sun rises over the hills.")
+        val sun = dawn.subjects.first { it.name == "Sun" }
+        val ys = dawn.actions.filter { it.subjectId == sun.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms["root"]?.y }
+        assertTrue(ys.joinToString(), ys.size >= 2 && ys.first() > ys.last() + 0.5f)
+    }
 }

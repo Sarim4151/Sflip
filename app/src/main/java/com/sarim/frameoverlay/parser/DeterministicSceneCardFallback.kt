@@ -403,7 +403,7 @@ object DeterministicSceneCardFallback {
         val skyColor = when {
             isIndoor -> ColorRole.HIGHLIGHT
             Regex("""\b(?:night|midnight|moonlight|moonlit|starry)\b|\bdark\s+sky\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.SHADOW
-            Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.ACCENT
+            Regex("""\b(sunset|sunrise|dawn|dusk|evening)\b|\bsun\s+(?:rises|sets|is\s+rising|is\s+setting)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> ColorRole.ACCENT
             AnimationSceneCardPlanAssembler.stormWords.containsMatchIn(text) -> ColorRole.STONE
             else -> ColorRole.SKY_BG
         }
@@ -561,6 +561,7 @@ object DeterministicSceneCardFallback {
 
         // Each actor reads only its own sentences (he/she/it/they = the last actor), so one being's verb never moves another.
         val actorWords = nonSupport.filter { !it.template.isSkyProp }.map { it.matchedWord }
+        val beingWords = nonSupport.filter { it.template.shape in setOf(AnimationSceneCardShape.HUMAN, AnimationSceneCardShape.ANIMAL, AnimationSceneCardShape.VEHICLE) }.map { it.matchedWord }
         // Place sky props (clouds, sun, moon) and active actors.
         nonSupport.forEachIndexed { idx, ent ->
             val tmpl = ent.template
@@ -596,8 +597,15 @@ object DeterministicSceneCardFallback {
                         )
                     }
                 } else {
-                    val sx = 0.25f
+                    // "The sun rises" climbs up from the land; "the sun sets" / "the moon sinks" goes down to it.
+                    val sunOrMoon = tmpl.key == "sun" || tmpl.key == "moon"
+                    val rises = sunOrMoon && Regex("""\b(rises|rising|comes\s+up)\b""").containsMatchIn(lower)
+                    val sets = sunOrMoon && !rises && Regex("""\b(sets|setting|sinks|sinking|goes\s+down)\b""").containsMatchIn(lower)
+                    val sx = if (rises || sets) 0.62f else 0.25f
                     val ex = if (moves) 0.72f else sx
+                    val sy = if (rises) 0.60f else 0.20f
+                    val ey = if (sets) 0.62f else 0.20f
+                    val goes = moves || rises || sets
                     builtSubjects += AnimationSceneCardSubject(
                         id = tmpl.key,
                         name = displayName(tmpl, ent.matchedWord),
@@ -605,14 +613,15 @@ object DeterministicSceneCardFallback {
                         shape = tmpl.shape,
                         color = ent.color,
                         x = sx,
-                        y = 0.20f,
+                        y = sy,
                         width = tmpl.defaultWidth,
                         height = tmpl.defaultHeight,
-                        motionName = if (moves) "move" else "stop_and_hold",
-                        motionIntent = if (moves) "Moves across the sky." else "Static in the sky.",
-                        keyframes = if (moves) listOf(
-                            AnimationSceneCardKeyframe(0f, sx, 0.20f, 0f, 1f, 1f),
-                            AnimationSceneCardKeyframe(1f, ex, 0.20f, 0f, 1f, 1f),
+                        motionName = if (goes) "move" else "stop_and_hold",
+                        motionIntent = when { rises -> "Rises into the sky."; sets -> "Sets toward the land."; moves -> "Moves across the sky."; else -> "Static in the sky." },
+                        easing = if (rises || sets) "EASE_IN_OUT" else null,
+                        keyframes = if (goes) listOf(
+                            AnimationSceneCardKeyframe(0f, sx, sy, 0f, 1f, 1f),
+                            AnimationSceneCardKeyframe(1f, ex, ey, 0f, 1f, 1f),
                         ) else emptyList(),
                         styleHint = tmpl.styleHint ?: ent.matchedWord,
                         depthPlane = DepthPlane.FAR_BACKGROUND.name,
@@ -623,8 +632,9 @@ object DeterministicSceneCardFallback {
 
             // Active actor or watching bystander.
             val restY = restYFor(tmpl.shape, tmpl.defaultHeight, groundY)
-            val ownText = ownSentences(text, ent.matchedWord, actorWords)
-            val isWatcher = ownText.isBlank() || Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
+            val ownText = ownSentences(text, ent.matchedWord, actorWords, beingWords)
+            // A being that only gets acted on watches; a thing (ball, book) just stays where it is (still a pick-up target).
+            val isWatcher = (ownText.isBlank() && ent.matchedWord in beingWords) || Regex("""\b${Regex.escape(ent.matchedWord)}\s+(?:watches|watching|sits|sitting|rests|resting|waits|waiting|stays\s+still|stands(?!\s+up)|standing|sleeps|sleeping|lies|lying|reaches|reaching)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(text)
 
             if (isWatcher) {
@@ -676,7 +686,11 @@ object DeterministicSceneCardFallback {
 
             val bounces = extractBounceCount(ownText)
             val ownSteps = sentencePattern.findAll(ownText).map { it.value.trim() }.filter { motionVerb.containsMatchIn(it) }.toList()
-            val actorActions = if (ownSteps.size >= 2 && !speechVerb.containsMatchIn(ownText)) {
+            val onlyActedOn = ownText.isBlank() && tmpl.key !in WEATHER
+            val actorActions = if (onlyActedOn) {
+                // Only acted on ("she reads a book"): it stays where it is, still a pick-up target.
+                listOf(AnimationSceneCardAction("stop_and_hold", 0f, 1f, fromX = startPos.x, fromY = startPos.y, toX = startPos.x, toY = startPos.y))
+            } else if (ownSteps.size >= 2 && !speechVerb.containsMatchIn(ownText)) {
                 // One step per sentence, in story order: each step starts where the last one ended.
                 var sx = startPos.x
                 val n = ownSteps.size.toFloat()
@@ -703,7 +717,7 @@ object DeterministicSceneCardFallback {
                 doorProp = propsByKey["door"],
                 bounces = bounces,
             )
-            val kind = MotionKind.infer(ownText)
+            val kind = if (onlyActedOn) MotionKind.STOP_AND_HOLD else MotionKind.infer(ownText)
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = displayName(tmpl, ent.matchedWord),
@@ -914,10 +928,13 @@ object DeterministicSceneCardFallback {
                 }
             }
         }
-        // Test C pattern: human walks toward target, stops, and waves.
+        // Test C pattern: human walks toward target, stops, and waves. With no walking words it waves where it stands.
         if (tmpl.shape == AnimationSceneCardShape.HUMAN &&
             Regex("""\b(wave|waves|waving)\b""").containsMatchIn(lower)
         ) {
+            if (toProp == null && !travelWords.containsMatchIn(lower)) {
+                return listOf(AnimationSceneCardAction("wave", 0.0f, 1.0f, fromX = startX, fromY = restY, toX = startX, toY = restY))
+            }
             val stopX = if (toProp != null) {
                 SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, toProp, SpatialRelation.BESIDE, groundY).x
             } else 0.65f
@@ -929,14 +946,18 @@ object DeterministicSceneCardFallback {
         }
         // Test D / general travel to prop and stop beside it.
         val motionConstraints = ActionSemanticsRegistry.extractScriptMotionConstraints(text)
+        val known = Regex("""\b(chase|chases|chasing|pursue|follows?|run|runs|running|sprint|sprints|gallops?|galloping|trots?|trotting|jogs?|jogging|walk|walks|walking|stroll|slide|slides|sliding|glide|roll|rolls|rolling|swim|swims|swimming|jump|jumps|hop|hops)\b""").containsMatchIn(lower)
         val destX = if (motionConstraints.forbidHorizontalMovement) {
+            startX
+        } else if (toProp == null && !known && motionConstraints.explicitHorizontalDirection == 0 && !travelWords.containsMatchIn(lower)) {
+            // "The chef cooks", "they dance", "she looks at the atom": no travel words, so no sliding across the scene.
             startX
         } else if (toProp != null) {
             SpatialLayoutSolver.resolve(tmpl.shape, tmpl.defaultWidth, tmpl.defaultHeight, toProp, SpatialRelation.BESIDE, groundY).x
         } else if (motionConstraints.explicitHorizontalDirection < 0) 0.20f else 0.78f
         val verb = when {
             Regex("""\b(chase|chases|chasing|pursue|follows?)\b""").containsMatchIn(lower) -> "chase"
-            Regex("""\b(run|runs|running|sprint|gallop)\b""").containsMatchIn(lower) -> "run"
+            Regex("""\b(run|runs|running|sprint|sprints|gallops?|galloping|trots?|trotting|jogs?|jogging)\b""").containsMatchIn(lower) -> "run"
             Regex("""\b(walk|walks|walking|stroll)\b""").containsMatchIn(lower) -> "walk"
             Regex("""\b(slide|slides|sliding|glide)\b""").containsMatchIn(lower) -> "slide"
             Regex("""\b(roll|rolls|rolling)\b""").containsMatchIn(lower) -> "roll"
@@ -955,6 +976,8 @@ object DeterministicSceneCardFallback {
         }
     }
 
+    /** Words that say something goes somewhere, for verbs the parser has no motion for ("the boat sails", "flies home"). */
+    private val travelWords = Regex("""\b(move|moves|moving|go|goes|going|went|come|comes|coming|came|travels?|crosses|across|toward|towards|drives?|driving|sails?|sailing|rides?|riding|races|racing|speeds|hurries|rushes|wanders?|crawls?|climbs?|flutters?|floats?|drifts?|fly|flies|flying|flew|soars?|swoops?|glides?|marches|enters?|returns?)\b""", RegexOption.IGNORE_CASE)
     private val motionVerb = Regex("""\b(walk|walks|walked|run|runs|ran|chase|chases|jump|jumps|jumped|hop|hops|leap|leaps|swim|swims|fly|flies|flew|slide|slides|roll|rolls|move|moves|goes|go|enters?|climbs?|crawls?|dances?|waves?|stops?)\b""", RegexOption.IGNORE_CASE)
     private val speechVerb = Regex("""\b(says?|said|asks?|asked|shouts?|shouted|replies|replied|whispers?|whispered|tells?|told|talks?|speaks?)\b""", RegexOption.IGNORE_CASE)
     private val sentencePattern = Regex("""[^.!?\n]+[.!?]?""")
@@ -965,13 +988,21 @@ object DeterministicSceneCardFallback {
     /**
      * The sentences [word] does something in: it is named outside an object phrase, or the sentence opens with a
      * pronoun and [word] was the last actor. Empty when [word] is only ever the object (it then stands still).
+     * A thing that is not one of [beings] (apple, book, wand) acts only as the sentence's subject: "she reads a book"
+     * never moves the book.
      */
-    internal fun ownSentences(text: String, word: String, actorWords: List<String>): String {
+    internal fun ownSentences(text: String, word: String, actorWords: List<String>, beings: Collection<String> = actorWords): String {
         var last: String? = null
         val out = mutableListOf<String>()
         sentencePattern.findAll(text).map { it.value.trim() }.filter { it.isNotEmpty() }.forEach { sentence ->
             val doers = actorWords.filter { w ->
-                Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE).findAll(sentence).any { m -> !objectBefore.containsMatchIn(sentence.substring(0, m.range.first)) }
+                Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE).findAll(sentence).any { m ->
+                    val before = sentence.substring(0, m.range.first)
+                    !objectBefore.containsMatchIn(before) && (w in beings || !Regex(
+                        """\b(?:he|she|it|they|we|i|you|${actorWords.filter { it != w }.joinToString("|") { Regex.escape(it) }.ifEmpty { "\u0000" }})\b""",
+                        RegexOption.IGNORE_CASE,
+                    ).containsMatchIn(before))
+                }
             }.sortedBy { w -> Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE).find(sentence)!!.range.first }
             val owners = if (doers.isEmpty() && pronounStart.containsMatchIn(sentence)) listOfNotNull(last) else doers
             if (owners.any { it.equals(word, ignoreCase = true) }) out += sentence
