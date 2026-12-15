@@ -894,7 +894,8 @@ class ArticulatedRigLibraryTest {
         assertEquals(0f, travel(plan("A girl reaches up for an apple."), "Apple"), 0.01f)
         assertEquals(0f, travel(plan("A girl reads a book in her room."), "Book"), 0.01f)
         val wizard = plan("A wizard waves his wand in the library.")
-        assertEquals(0f, travel(wizard, "Wand"), 0.01f)
+        // The wand is in his hand (drawn on the forearm), not a loose prop.
+        assertTrue(wizard.subjects.none { it.name == "Wand" } && wizard.subjects.first { it.name == "Wizard" }.drawingBlueprint!!.parts.any { it.id == "wand" })
         assertEquals("waves where he stands", 0f, travel(wizard, "Wizard"), 0.01f)
         assertTrue(travel(plan("A ball rolls off the table and falls to the floor."), "Ball") > 0.5f)
         // A gallop is a run (it slid before).
@@ -954,5 +955,32 @@ class ArticulatedRigLibraryTest {
         assertTrue(rotationRange(fly, fly.subjects.first { it.name == "Fairy" }.id, "left_wing") > 20f)
         val peg = plan("A pegasus flies over the hills.")
         assertTrue(rotationRange(peg, peg.subjects.first { it.name == "Pegasus" }.id, "wings") > 20f)
+    }
+
+    @Test
+    fun godsAndHeroesCarryTheirEmblems() {
+        fun bp(script: String, name: String) = plan(script).subjects.first { it.name == name }.drawingBlueprint!!
+        fun ids(script: String, name: String) = bp(script, name).parts.map { it.id }.toSet()
+        val zeus = bp("Zeus stands on the mountain.", "Zeus")
+        assertTrue(zeus.parts.map { it.id }.containsAll(listOf("lightning_bolt", "beard", "crown")) && zeus.joints.any { it.id == "flame" && it.parentId == "right_forearm" })
+        assertTrue("trident_head" in ids("Poseidon walks along the beach.", "Poseidon"))
+        assertTrue(ids("Thor walks to the hall.", "Thor").containsAll(listOf("hammer_head", "helmet", "helmet_wing_l", "cape")))
+        assertTrue(ids("Athena walks into the temple.", "Athena").containsAll(listOf("helmet_crest", "spear_head", "shield")))
+        val anubis = bp("Anubis walks into the tomb.", "Anubis")
+        assertTrue(anubis.parts.first { it.id == "head" }.fillRole == ColorRole.SHADOW && anubis.parts.none { it.id == "hair_cap" } && anubis.parts.any { it.id == "snout" })
+        assertTrue("sun_disc" in ids("Ra rises over the desert.", "Ra"))
+        assertTrue("nemes" in ids("The pharaoh walks to the pyramid.", "Pharaoh"))
+        assertTrue(ids("Odin walks to the hall.", "Odin").let { "eye_patch" in it && "left_eye" !in it })
+        assertTrue(bp("Icarus flies toward the sun.", "Icarus").joints.any { it.id == "left_wing" })
+        // "Apollo 11" is a mission, not the god.
+        assertTrue(plan("The Apollo 11 rocket flies to the moon.").subjects.none { it.name == "Apollo" })
+        // Things a person holds go in their hand, not on the ground; a sword alone is still a prop.
+        val knight = plan("A knight raises his sword and a shield.")
+        assertTrue(knight.subjects.none { it.name == "Sword" || it.name == "Shield" })
+        assertTrue(knight.subjects.first { it.name == "Knight" }.drawingBlueprint!!.parts.map { it.id }.containsAll(listOf("sword_blade", "shield")))
+        val witch = plan("The prince waves. The witch holds a torch.")
+        assertTrue("torch_flame" in witch.subjects.first { it.name == "Witch" }.drawingBlueprint!!.parts.map { it.id })
+        assertTrue("torch_flame" !in witch.subjects.first { it.name == "Prince" }.drawingBlueprint!!.parts.map { it.id })
+        assertTrue(plan("A sword lies on the ground.").subjects.any { it.name == "Sword" })
     }
 }

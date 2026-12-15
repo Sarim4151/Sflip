@@ -166,6 +166,24 @@ in `parser/DeterministicSceneCardFallback.kt`.
     zombie, ogre, troll (green), golem (stone grey), vampire, Dracula (pale, cape), witch, sorceress,
     enchantress (hat, cape), nymph, giant, titan (giants and titans are drawn bigger), the mummy (cream
     bandages, no hair). Kings, queens, princes, princesses, emperors, pharaohs get a gold crown.
+  - Named figures (person rig): Zeus (white beard, crown, lightning that flickers on a `flame` joint),
+    Poseidon (trident), Hades (dark robe, staff), Athena, Ares, Achilles (crested helmet, spear, shield), Apollo,
+    Orpheus (lyre), Artemis (bow), Hermes (winged helmet, staff), Hephaestus and Thor (hammer; Thor a winged
+    helmet and cape), Hercules (club), Perseus (sword, shield), Odysseus, Theseus, Jason, Tyr, Heimdall (sword),
+    Prometheus (torch), Icarus and Daedalus (wings), Odin (eye patch, spear), Loki (gold horned helmet),
+    valkyries (winged helmet, spear, shield), vikings (horned helmet, axe, shield, dark beard), Freya, Frigg,
+    Pandora, Persephone, Hera, Aphrodite, Demeter, Dionysus, Atlas, goddess, demigod; Egyptian: Anubis (black
+    jackal head), Horus and Ra (falcon head; Ra a red sun disc), Osiris (green skin, crown), Bastet and Sekhmet
+    (cat ears), Thoth, pharaoh (gold and blue headdress), Cleopatra (crown). Gods wear long robes; a god's robe
+    takes its colour (Zeus white, Poseidon sea blue, Hades dark, Loki green) unless the story names one.
+  - Respect rule: bare "god"/"God", prophets, angels' wings and deities of living faiths are not drawn as
+    special characters; Roman names that are planets (Mars, Venus, Jupiter...) stay planets; "Apollo 11" is a
+    mission.
+- **Things in hands**: "holds / carries / swings / raises / wields / waves / grips / brandishes / with a sword,
+  dagger, axe, spear, lance, trident, sceptre, wand, hammer, shield, lyre, harp, torch, thunderbolt" puts it in
+  the hand of the nearest person named before it in that sentence ("He raises his sword" = the last person
+  named), drawn on the forearm so it swings with the arm (a shield on the other arm). It is then not drawn as a
+  loose prop. With no person ("A sword lies on the ground") it stays a prop.
   - Words that only look mythical: "giant" before a thing is a size ("a giant tree" is a big tree, no giant);
     "fairy tale", "fairy lights", "fairy dust" are no fairy; "Mummy" with no "a/the" in front is a mother.
 - **Science** (round painted body + accurate detail):

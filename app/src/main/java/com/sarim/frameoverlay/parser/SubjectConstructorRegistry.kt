@@ -810,7 +810,7 @@ object SubjectConstructorRegistry {
             poly("left_ear", "head", ColorRole.SKIN, AnimationDrawingPoint(0.345f, 0.165f), false, 0.38f, 0.16f, 0.27f, 0.10f, 0.38f, 0.23f, 0.38f, 0.16f),
             poly("right_ear", "head", ColorRole.SKIN, AnimationDrawingPoint(0.655f, 0.165f), false, 0.62f, 0.16f, 0.73f, 0.10f, 0.62f, 0.23f, 0.62f, 0.16f),
         ))
-        if (has("fair(?:y|ies)|pix(?:ie|ies)|sprites?")) {
+        if (has("fair(?:y|ies)|pix(?:ie|ies)|sprites?|icarus|daedalus")) {
             // Wings hinge at the shoulder blades; FLY beats left_wing/right_wing like a butterfly's.
             joints += AnimationDrawingJointPlan("left_wing", "torso", 0.47f, 0.40f)
             joints += AnimationDrawingJointPlan("right_wing", "torso", 0.53f, 0.40f)
@@ -827,9 +827,7 @@ object SubjectConstructorRegistry {
                 AnimationDrawingPartPlan("muzzle", "head", ellipsePoints(0.50f, 0.255f, 0.075f, 0.045f, 14), true, ColorRole.OUTLINE, ColorRole.HIGHLIGHT, AnimationDrawingPoint(0.50f, 0.255f), 0, true),
                 dot("nostril_l", 0.475f, 0.232f, 0.008f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
                 dot("nostril_r", 0.525f, 0.232f, 0.008f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
-                poly("left_horn", "head", ColorRole.CLOUD, AnimationDrawingPoint(0.33f, 0.06f), true, 0.41f, 0.12f, 0.31f, 0.09f, 0.25f, 0.02f, 0.27f, 0.00f, 0.34f, 0.05f, 0.42f, 0.07f, 0.41f, 0.12f),
-                poly("right_horn", "head", ColorRole.CLOUD, AnimationDrawingPoint(0.67f, 0.06f), true, 0.59f, 0.12f, 0.69f, 0.09f, 0.75f, 0.02f, 0.73f, 0.00f, 0.66f, 0.05f, 0.58f, 0.07f, 0.59f, 0.12f),
-            ))
+            ) + hornPair(ColorRole.CLOUD))
         }
         if (has("cyclops|cyclopes")) {
             insertBefore("left_eye", listOf(
@@ -873,7 +871,78 @@ object SubjectConstructorRegistry {
             insertAfter("torso", listOf(0.42f, 0.50f, 0.58f).mapIndexed { i, y -> line("bandage_$i", "torso", ColorRole.STONE, 0.37f, y + 0.02f, 0.63f, y) })
             insertAfter("head", listOf(line("bandage_head_0", "head", ColorRole.STONE, 0.37f, 0.13f, 0.63f, 0.11f), line("bandage_head_1", "head", ColorRole.STONE, 0.38f, 0.28f, 0.62f, 0.26f)))
         }
+        // Gods and heroes: helmets (crested, winged, horned), animal heads, a pharaoh's headdress, Odin's eye patch.
+        val crest = has("athena|athene|ares|achilles")
+        val wingedHelm = has("valkyries?|hermes|thor")
+        val horned = has("vikings?|loki")
+        if (crest || wingedHelm || horned) insertAfter("hair_cap", listOf(
+            poly("helmet", "head", ColorRole.METAL, AnimationDrawingPoint(0.50f, 0.09f), true, 0.35f, 0.17f, 0.36f, 0.09f, 0.42f, 0.045f, 0.50f, 0.035f, 0.58f, 0.045f, 0.64f, 0.09f, 0.65f, 0.17f, 0.60f, 0.145f, 0.50f, 0.135f, 0.40f, 0.145f, 0.35f, 0.17f),
+        ) + (if (crest) listOf(poly("helmet_crest", "head", ColorRole.RED, AnimationDrawingPoint(0.50f, 0.018f), true, 0.36f, 0.07f, 0.42f, 0.0f, 0.58f, 0.0f, 0.66f, 0.05f, 0.60f, 0.06f, 0.50f, 0.035f, 0.42f, 0.06f, 0.36f, 0.07f)) else emptyList()) +
+            (if (wingedHelm) listOf(
+                poly("helmet_wing_l", "head", ColorRole.CLOUD, AnimationDrawingPoint(0.31f, 0.09f), true, 0.36f, 0.10f, 0.25f, 0.03f, 0.28f, 0.08f, 0.24f, 0.09f, 0.30f, 0.12f, 0.36f, 0.13f, 0.36f, 0.10f),
+                poly("helmet_wing_r", "head", ColorRole.CLOUD, AnimationDrawingPoint(0.69f, 0.09f), true, 0.64f, 0.10f, 0.75f, 0.03f, 0.72f, 0.08f, 0.76f, 0.09f, 0.70f, 0.12f, 0.64f, 0.13f, 0.64f, 0.10f),
+            ) else emptyList()) + (if (horned) hornPair(if (has("loki")) ColorRole.ACCENT else ColorRole.CLOUD) else emptyList()))
+        val jackal = has("anubis")
+        val falcon = has("horus|ra")
+        if (jackal || falcon) {
+            // Animal-headed gods keep the person's eyes and mouth on a jackal (black) or falcon (brown) head.
+            drop("hair_cap", "back_hair", "left_brow", "right_brow", "left_cheek", "right_cheek", "beard")
+            parts = parts.map { if (it.id == "head") it.copy(fillRole = if (jackal) ColorRole.SHADOW else ColorRole.WOOD) else it }
+            if (jackal) insertBefore("head", listOf(
+                poly("left_ear", "head", ColorRole.SHADOW, AnimationDrawingPoint(0.433f, 0.07f), false, 0.40f, 0.12f, 0.42f, 0.00f, 0.48f, 0.09f, 0.40f, 0.12f),
+                poly("right_ear", "head", ColorRole.SHADOW, AnimationDrawingPoint(0.567f, 0.07f), false, 0.52f, 0.09f, 0.58f, 0.00f, 0.60f, 0.12f, 0.52f, 0.09f),
+            ))
+            if (has("ra")) insertBefore("head", listOf(AnimationDrawingPartPlan("sun_disc", "head", ellipsePoints(0.50f, 0.06f, 0.075f, 0.06f, 16), true, ColorRole.OUTLINE, ColorRole.RED, AnimationDrawingPoint(0.50f, 0.03f), 0, true)))
+            insertAfter("head", if (jackal) listOf(
+                AnimationDrawingPartPlan("snout", "head", ellipsePoints(0.50f, 0.255f, 0.06f, 0.045f, 12), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.50f, 0.255f), 0, true),
+                dot("nose", 0.50f, 0.232f, 0.012f, ColorRole.OUTLINE, 0).copy(jointId = "head"),
+            ) else listOf(poly("beak", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.50f, 0.24f), false, 0.465f, 0.215f, 0.535f, 0.215f, 0.50f, 0.29f, 0.465f, 0.215f)))
+        }
+        if (has("bastet|sekhmet")) insertBefore("head", listOf(
+            poly("left_ear", "head", ColorRole.HAIR, AnimationDrawingPoint(0.403f, 0.08f), false, 0.37f, 0.14f, 0.38f, 0.02f, 0.46f, 0.08f, 0.37f, 0.14f),
+            poly("right_ear", "head", ColorRole.HAIR, AnimationDrawingPoint(0.597f, 0.08f), false, 0.54f, 0.08f, 0.62f, 0.02f, 0.63f, 0.14f, 0.54f, 0.08f),
+        ))
+        if (has("pharaohs?")) {
+            drop("hair_cap", "back_hair")
+            insertBefore("head", listOf(poly("nemes", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.50f, 0.20f), true, 0.33f, 0.38f, 0.34f, 0.14f, 0.40f, 0.05f, 0.60f, 0.05f, 0.66f, 0.14f, 0.67f, 0.38f, 0.60f, 0.30f, 0.40f, 0.30f, 0.33f, 0.38f)))
+            insertAfter("head", listOf(poly("nemes_band", "head", ColorRole.WATER, AnimationDrawingPoint(0.50f, 0.115f), false, 0.37f, 0.10f, 0.63f, 0.10f, 0.635f, 0.13f, 0.365f, 0.13f, 0.37f, 0.10f)))
+        }
+        if (has("odin")) {
+            drop("left_eye", "left_pupil")
+            insertAfter("head", listOf(
+                AnimationDrawingPartPlan("eye_patch", "head", ellipsePoints(0.445f, 0.195f, 0.033f, 0.03f, 12), true, ColorRole.OUTLINE, ColorRole.SHADOW, AnimationDrawingPoint(0.445f, 0.195f), 0, true),
+                line("patch_strap", "head", ColorRole.OUTLINE, 0.36f, 0.15f, 0.445f, 0.18f, 0.64f, 0.13f),
+            ))
+        }
+        // Robe colour for gods whose story gave no colour (the template's FABRIC).
+        if (subject.color == ColorRole.FABRIC) {
+            val robe = when {
+                has("zeus|hera|athena|athene|apollo|ra|horus|osiris|pharaohs?|cleopatra") -> ColorRole.CLOUD
+                has("poseidon") -> ColorRole.WATER
+                has("hades|anubis") -> ColorRole.SHADOW
+                has("loki") -> ColorRole.FOLIAGE
+                has("thor|ares") -> ColorRole.RED
+                has("odin") -> ColorRole.STONE
+                else -> null
+            }
+            if (robe != null) parts = parts.map { if (it.fillRole == ColorRole.FABRIC) it.copy(fillRole = robe) else it }
+        }
+        // Emblems of named figures plus what the story puts in their hands ("holding a sword", set by the parser).
+        val emblems = listOf(
+            "zeus" to "lightning", "poseidon" to "trident", "hades|hermes|ra|horus|anubis|osiris|thoth" to "staff",
+            "athena|athene|ares|achilles|valkyries?" to "spear shield", "apollo|orpheus" to "lyre", "artemis" to "bow",
+            "hephaestus|thor" to "hammer", "hercules|heracles" to "club", "perseus" to "sword shield", "odin" to "spear",
+            "odysseus|ulysses|theseus|jason|tyr|heimdall" to "sword", "prometheus" to "torch", "vikings?" to "axe shield",
+        ).filter { has(it.first) }.flatMap { it.second.split(" ") }
+        val holding = Regex("""\bholding\b(.*)""", RegexOption.IGNORE_CASE).find(subject.description)?.groupValues?.get(1).orEmpty()
+        val held = (emblems + heldKinds.filter { (words, _) -> Regex("""\b(?:$words)\b""", RegexOption.IGNORE_CASE).containsMatchIn(holding) }.map { it.second }).distinct()
+        held.firstOrNull { it != "shield" }?.let { item ->
+            if (item in setOf("torch", "lightning") && joints.none { it.id == "flame" }) joints += AnimationDrawingJointPlan("flame", "right_forearm", 0.69f, 0.44f)
+            insertBefore("right_hand", heldParts(item))
+        }
+        if ("shield" in held) insertAfter("left_hand", heldParts("shield"))
         val skin = when {
+            has("osiris") -> ColorRole.FOLIAGE
             has("zombies?|goblins?|gremlins?|ogres?|trolls?|imps?") -> ColorRole.FOLIAGE
             has("golems?") -> ColorRole.STONE
             has("genies?|djinn|djinni") -> ColorRole.WATER
@@ -882,7 +951,7 @@ object SubjectConstructorRegistry {
             else -> null
         }
         if (skin != null) parts = parts.map { if (it.fillRole == ColorRole.SKIN) it.copy(fillRole = skin) else it }
-        if (has("kings?|queens?|princes?|princess(?:es)?|emperors?|empress(?:es)?|pharaohs?|monarchs?|crowned|crown|tiara")) {
+        if (has("kings?|queens?|princes?|princess(?:es)?|emperors?|empress(?:es)?|monarchs?|crowned|crown|tiara|zeus|hera|osiris|cleopatra|freyja?|frigg")) {
             insertAfter("hair_cap", listOf(poly("crown", "head", ColorRole.ACCENT, AnimationDrawingPoint(0.50f, 0.06f), false, 0.39f, 0.08f, 0.61f, 0.08f, 0.62f, 0.02f, 0.565f, 0.045f, 0.50f, 0.00f, 0.435f, 0.045f, 0.38f, 0.02f, 0.39f, 0.08f)))
         }
         return c.copy(joints = joints, parts = parts, secondaryJointIds = secondary.distinct())
@@ -1069,7 +1138,7 @@ object SubjectConstructorRegistry {
     }
 
     /** Story-driven clothing for the human rig; each item is its own editable contour. */
-    private class HumanOutfit(val dress: Boolean, val cape: Boolean, val beard: Boolean, val hat: Boolean) {
+    private class HumanOutfit(val dress: Boolean, val cape: Boolean, val beard: Boolean, val hat: Boolean, val whiteBeard: Boolean = true) {
         fun skirt(role: ColorRole) = if (!dress) emptyList() else listOf(
             AnimationDrawingPartPlan("skirt", "torso", listOf(
                 AnimationDrawingPoint(0.375f, 0.57f), AnimationDrawingPoint(0.625f, 0.57f), AnimationDrawingPoint(0.70f, 0.80f),
@@ -1088,7 +1157,7 @@ object SubjectConstructorRegistry {
             AnimationDrawingPartPlan("beard", "head", listOf(
                 AnimationDrawingPoint(0.40f, 0.22f), AnimationDrawingPoint(0.60f, 0.22f), AnimationDrawingPoint(0.58f, 0.32f),
                 AnimationDrawingPoint(0.50f, 0.40f), AnimationDrawingPoint(0.42f, 0.32f), AnimationDrawingPoint(0.40f, 0.22f),
-            ), true, ColorRole.OUTLINE, ColorRole.CLOUD, AnimationDrawingPoint(0.50f, 0.29f), 0, true),
+            ), true, ColorRole.OUTLINE, if (whiteBeard) ColorRole.CLOUD else ColorRole.HAIR, AnimationDrawingPoint(0.50f, 0.29f), 0, true),
         )
         fun hat(role: ColorRole) = if (!hat) emptyList() else listOf(
             AnimationDrawingPartPlan("hat", "head", listOf(
@@ -1105,10 +1174,12 @@ object SubjectConstructorRegistry {
                 val wizard = has(t, "wizard|sorcerer|sorceress|enchantress|witch|mage")
                 val gnome = has(t, "gnomes?|leprechauns?")
                 return HumanOutfit(
-                    dress = has(t, "dress|skirt|gown|princess|queen"),
-                    cape = has(t, "cape|cloak|hero|superhero|knight|prince|princess|king|queen|vampires?|dracula") || wizard,
-                    beard = has(t, "beard|bearded|grandpa|grandfather|old\\s+man|elder|dwarfs?|dwarves|gnomes?|leprechauns?") || (wizard && !has(t, "witch|sorceress|enchantress")),
+                    // Gods wear long robes (drawn with the skirt shape).
+                    dress = has(t, "dress|skirt|gown|princess|queen|robes?|togas?|tunics?|goddess(?:es)?|athena|athene|artemis|aphrodite|hera|demeter|persephone|pandora|freyja?|frigg|cleopatra|zeus|poseidon|hades|apollo|dionysus|osiris|ra|horus|anubis|thoth|bastet|sekhmet|pharaohs?"),
+                    cape = has(t, "cape|cloak|hero|superhero|knight|prince|princess|king|queen|vampires?|dracula|thor|loki|odin|perseus|achilles|heimdall|valkyries?|hercules|heracles|theseus|tyr|baldur|balder") || wizard,
+                    beard = has(t, "beard|bearded|grandpa|grandfather|old\\s+man|elder|dwarfs?|dwarves|gnomes?|leprechauns?|zeus|poseidon|hades|odin|thor|hephaestus|prometheus|atlas|osiris|odysseus|ulysses|daedalus|vikings?|tyr") || (wizard && !has(t, "witch|sorceress|enchantress")),
                     hat = wizard || gnome,
+                    whiteBeard = !has(t, "thor|vikings?|odysseus|ulysses|hephaestus|osiris|tyr|dwarfs?|dwarves|leprechauns?"),
                 )
             }
         }
@@ -1128,7 +1199,7 @@ object SubjectConstructorRegistry {
         return "$lead${subject.name}${m.groupValues[2]}"
     }
 
-    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|mum|grandma|sister|daughter|aunt|fairy|mermaid|nymph|sorceress|enchantress|goddess|nurse|heroine|cowgirl|she|her)\b""", RegexOption.IGNORE_CASE)
+    private val longHairWords = Regex("""\b(girl|woman|lady|princess|queen|mother|mom|mum|grandma|sister|daughter|aunt|fairy|mermaid|nymph|sorceress|enchantress|goddess|athena|athene|artemis|aphrodite|hera|demeter|persephone|pandora|freyja?|frigg|valkyries?|cleopatra|bastet|sekhmet|nurse|heroine|cowgirl|she|her)\b""", RegexOption.IGNORE_CASE)
 
     /** Hair mass behind the head: shoulder-length for feminine descriptions, a short crown otherwise. */
     private fun backHairPart(subject: AnimationSceneCardSubject): AnimationDrawingPartPlan {
@@ -1593,6 +1664,57 @@ object SubjectConstructorRegistry {
 
     private fun poly(id: String, joint: String, fill: ColorRole?, seed: AnimationDrawingPoint?, smooth: Boolean, vararg xy: Float): AnimationDrawingPartPlan =
         AnimationDrawingPartPlan(id, joint, xy.toList().chunked(2).map { (x, y) -> AnimationDrawingPoint(x, y) }.let { if (it.size < 4) it + it.first() else it }, true, ColorRole.OUTLINE, fill, seed, 0, smooth)
+
+    /** Two curved horns on the head (minotaur, viking and Loki helmets). */
+    private fun hornPair(role: ColorRole) = listOf(
+        poly("left_horn", "head", role, AnimationDrawingPoint(0.33f, 0.06f), true, 0.41f, 0.12f, 0.31f, 0.09f, 0.25f, 0.02f, 0.27f, 0.00f, 0.34f, 0.05f, 0.42f, 0.07f, 0.41f, 0.12f),
+        poly("right_horn", "head", role, AnimationDrawingPoint(0.67f, 0.06f), true, 0.59f, 0.12f, 0.69f, 0.09f, 0.75f, 0.02f, 0.73f, 0.00f, 0.66f, 0.05f, 0.58f, 0.07f, 0.59f, 0.12f),
+    )
+
+    /** Story words for things held in the hand, and the drawing each one gets (see [heldParts]). */
+    private val heldKinds = listOf(
+        "swords?|blades?|daggers?|sabers?|sabres?|knife|knives" to "sword", "axes?" to "axe", "spears?|lances?|javelins?" to "spear",
+        "tridents?" to "trident", "scepters?|sceptres?|staffs?" to "staff", "wands?" to "wand", "hammers?|mallets?" to "hammer",
+        "clubs?" to "club", "shields?" to "shield", "lyres?|harps?" to "lyre", "torch(?:es)?" to "torch", "thunderbolts?|lightning" to "lightning",
+    )
+
+    /**
+     * A held thing on the forearm, so it swings with the arm: right hand at (0.69, 0.61), drawn under the hand
+     * that grips it; a shield rides the left forearm. Torch flames and lightning flicker on a `flame` joint.
+     */
+    private fun heldParts(kind: String): List<AnimationDrawingPartPlan> {
+        val j = "right_forearm"
+        fun shaft(top: Float, bottom: Float = 0.92f) = poly("${kind}_shaft", j, ColorRole.WOOD, AnimationDrawingPoint(0.69f, (top + bottom) / 2f), false, 0.682f, top, 0.698f, top, 0.698f, bottom, 0.682f, bottom, 0.682f, top)
+        return when (kind) {
+            "sword" -> listOf(
+                poly("sword_blade", j, ColorRole.METAL, AnimationDrawingPoint(0.69f, 0.42f), false, 0.676f, 0.57f, 0.69f, 0.22f, 0.704f, 0.57f, 0.676f, 0.57f),
+                poly("sword_guard", j, ColorRole.ACCENT, AnimationDrawingPoint(0.69f, 0.58f), false, 0.64f, 0.57f, 0.74f, 0.57f, 0.74f, 0.59f, 0.64f, 0.59f, 0.64f, 0.57f),
+            )
+            "spear" -> listOf(shaft(0.12f), poly("spear_head", j, ColorRole.METAL, AnimationDrawingPoint(0.69f, 0.09f), false, 0.672f, 0.13f, 0.69f, 0.02f, 0.708f, 0.13f, 0.672f, 0.13f))
+            "trident" -> listOf(shaft(0.15f), poly("trident_head", j, ColorRole.ACCENT, AnimationDrawingPoint(0.69f, 0.13f), false, 0.635f, 0.15f, 0.64f, 0.03f, 0.655f, 0.11f, 0.68f, 0.11f, 0.69f, 0.01f, 0.70f, 0.11f, 0.725f, 0.11f, 0.74f, 0.03f, 0.745f, 0.15f, 0.635f, 0.15f))
+            "staff" -> listOf(shaft(0.16f), AnimationDrawingPartPlan("staff_orb", j, ellipsePoints(0.69f, 0.13f, 0.035f, 0.03f, 10), true, ColorRole.OUTLINE, ColorRole.ACCENT, AnimationDrawingPoint(0.69f, 0.13f), 0, true))
+            "wand" -> listOf(poly("wand", j, ColorRole.WOOD, AnimationDrawingPoint(0.704f, 0.51f), false, 0.684f, 0.62f, 0.712f, 0.40f, 0.724f, 0.402f, 0.696f, 0.62f, 0.684f, 0.62f), dot("wand_tip", 0.718f, 0.395f, 0.014f, ColorRole.ACCENT, 0).copy(jointId = j))
+            "hammer" -> listOf(shaft(0.40f, 0.66f), poly("hammer_head", j, ColorRole.METAL, AnimationDrawingPoint(0.69f, 0.36f), false, 0.62f, 0.30f, 0.76f, 0.30f, 0.76f, 0.42f, 0.62f, 0.42f, 0.62f, 0.30f))
+            "axe" -> listOf(shaft(0.28f, 0.68f), poly("axe_blade", j, ColorRole.METAL, AnimationDrawingPoint(0.74f, 0.35f), false, 0.70f, 0.30f, 0.78f, 0.26f, 0.80f, 0.36f, 0.78f, 0.44f, 0.70f, 0.40f, 0.70f, 0.30f))
+            "club" -> listOf(poly("club", j, ColorRole.WOOD, AnimationDrawingPoint(0.70f, 0.42f), true, 0.675f, 0.64f, 0.66f, 0.36f, 0.68f, 0.28f, 0.72f, 0.28f, 0.74f, 0.36f, 0.705f, 0.64f, 0.675f, 0.64f))
+            "lightning" -> listOf(poly("lightning_bolt", "flame", ColorRole.ACCENT, AnimationDrawingPoint(0.69f, 0.30f), false, 0.70f, 0.20f, 0.64f, 0.40f, 0.69f, 0.40f, 0.65f, 0.56f, 0.75f, 0.36f, 0.70f, 0.36f, 0.74f, 0.20f, 0.70f, 0.20f))
+            "torch" -> listOf(
+                shaft(0.44f, 0.66f),
+                poly("torch_flame", "flame", ColorRole.RED, AnimationDrawingPoint(0.69f, 0.38f), true, 0.66f, 0.44f, 0.665f, 0.36f, 0.69f, 0.26f, 0.715f, 0.36f, 0.72f, 0.44f, 0.66f, 0.44f),
+                poly("torch_core", "flame", ColorRole.ACCENT, AnimationDrawingPoint(0.69f, 0.40f), true, 0.675f, 0.44f, 0.68f, 0.39f, 0.69f, 0.34f, 0.70f, 0.39f, 0.705f, 0.44f, 0.675f, 0.44f),
+            )
+            "bow" -> listOf(line("bow", j, ColorRole.WOOD, 0.70f, 0.38f, 0.76f, 0.46f, 0.78f, 0.61f, 0.76f, 0.76f, 0.70f, 0.84f), line("bow_string", j, ColorRole.CLOUD, 0.70f, 0.38f, 0.70f, 0.84f))
+            "lyre" -> listOf(
+                poly("lyre", j, ColorRole.ACCENT, AnimationDrawingPoint(0.69f, 0.60f), false, 0.64f, 0.44f, 0.66f, 0.62f, 0.72f, 0.62f, 0.74f, 0.44f, 0.725f, 0.44f, 0.705f, 0.58f, 0.675f, 0.58f, 0.655f, 0.44f, 0.64f, 0.44f),
+                line("lyre_strings", j, ColorRole.CLOUD, 0.68f, 0.47f, 0.68f, 0.58f),
+            )
+            "shield" -> listOf(
+                AnimationDrawingPartPlan("shield", "left_forearm", ellipsePoints(0.31f, 0.56f, 0.11f, 0.085f, 18), true, ColorRole.OUTLINE, ColorRole.ACCENT, AnimationDrawingPoint(0.31f, 0.56f), 0, true),
+                dot("shield_boss", 0.31f, 0.56f, 0.025f, ColorRole.METAL, 0).copy(jointId = "left_forearm"),
+            )
+            else -> emptyList()
+        }
+    }
 
     /** Feathered wings (pegasus, griffin) on a `wings` joint at ([jx], [jy]): a darker far wing, then the near wing. */
     private fun featherWings(jx: Float, jy: Float, far: ColorRole, near: ColorRole): Pair<AnimationDrawingPartPlan, AnimationDrawingPartPlan> {

@@ -205,6 +205,9 @@ object DeterministicSceneCardFallback {
         EntityTemplate("hydra", Regex("""\bhydras?\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "hydra", "hydra", 0.32f, 0.28f, ColorRole.FOLIAGE, nameFromWord = true),
         EntityTemplate("kraken", Regex("""\b(?:krakens?|giant\s+squids?|leviathans?)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "kraken", "octopus", 0.36f, 0.32f, ColorRole.RED, nameFromWord = true),
         EntityTemplate("ghost", Regex("""\b(?:ghosts?|phantoms?|spectres?|specters?|wraiths?|poltergeists?)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.ANIMAL, "ghost", "ghost", 0.14f, 0.22f, ColorRole.CLOUD, nameFromWord = true),
+        // Named figures of Greek, Norse and Egyptian myth. Not "god"/"God", prophets or deities of living faiths
+        // (respect); not Roman names that are planets (Mars, Venus, Jupiter...). "Apollo 11" stays a mission.
+        EntityTemplate("myth_figure", Regex("""\b(?:zeus|poseidon|hades|athena|athene|apollo(?!\s+(?:\d+|rockets?|missions?|program(?:me)?|spacecraft|capsule|moon))|artemis|hermes|ares|aphrodite|hera|demeter|dionysus|hephaestus|persephone|hercules|heracles|perseus|achilles|odysseus|ulysses|theseus|jason|icarus|daedalus|pandora|prometheus|atlas|orpheus|odin|thor|loki|freyja?|frigg|baldur|balder|tyr|heimdall|valkyries?|vikings?|anubis|horus|osiris|thoth|bastet|sekhmet|ra|pharaohs?|cleopatra|goddess(?:es)?|demigods?)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "figure", "human", 0.14f, 0.34f, ColorRole.FABRIC, nameFromWord = true),
         EntityTemplate("myth_big", Regex("""\b(?:minotaurs?|cyclops|cyclopes|giants?(?!\s+(?:tree|squid|wave|rock|stone|ball|flower|mushroom|wheel|panda|tortoise|turtle|spider|snake|whale|egg|leaf|leave|cake|pumpkin|castle|tower|door|gate|hole|cloud|bubble|robot|monster|mountain|statue|sword|hammer|apple|peach|footprint|shadow|bird|eagle|bear|beanstalk|sequoia|redwood|oak|sunflower|octopus|ship|boat|star|planet|crab|dragon|bee|ant|worm|bug|frog|fish|cat|dog|lion|insect|beetle|creature|beast|wall|step|hand|foot|feet|book)(?:e?s)?\b)|titans?|ogres?|trolls?|golems?)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "giant being", "human", 0.18f, 0.46f, ColorRole.WOOD, nameFromWord = true),
         EntityTemplate("myth_small", Regex("""\b(?:fair(?:y|ies)(?!\s+(?:tales?|lights?|dust|rings?|floss))|pix(?:ie|ies)|sprites?|elf|elves|dwarfs?|dwarves|gnomes?|goblins?|gremlins?|leprechauns?|imps?)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "small being", "human", 0.10f, 0.25f, ColorRole.FOLIAGE, nameFromWord = true),
         EntityTemplate("myth_person", Regex("""\b(?:medusa|gorgons?|genies?|djinn|djinni|mermaids?|mermen|merman|vampires?|dracula|zombies?|nymphs?|witch(?:es)?|sorceress|enchantress)\b""", RegexOption.IGNORE_CASE), AnimationSceneCardShape.HUMAN, "being", "human", 0.14f, 0.34f, ColorRole.FABRIC, nameFromWord = true),
@@ -283,6 +286,32 @@ object DeterministicSceneCardFallback {
         val before = text.substring(0, ent.startIndex).let { b -> b.substring((stop.findAll(b).lastOrNull()?.range?.last ?: -1) + 1) }.takeLast(40)
         val after = text.substring((ent.startIndex + ent.matchedWord.length).coerceAtMost(text.length)).let { a -> a.substring(0, stop.find(a)?.range?.first ?: a.length) }.take(40)
         return "${before.trim()} ${ent.matchedWord} ${after.trim()}".trim().lowercase()
+    }
+
+    private const val HELD_THINGS = """swords?|blades?|daggers?|sabers?|sabres?|knife|knives|axes?|spears?|lances?|javelins?|tridents?|scepters?|sceptres?|wands?|hammers?|mallets?|shields?|lyres?|harps?|torch(?:es)?|thunderbolts?"""
+    private val heldPattern = Regex(
+        """\b(?:holds?|holding|carries|carrying|swings?|swinging|raises?|raising|wields?|wielding|waves?|waving|grips?|gripping|brandish(?:es|ing)?|with)\s+(?:a|an|the|his|her|its|their)\s+(?:[a-z]+\s+)?($HELD_THINGS)\b(?:\s+and\s+(?:a|an|the|his|her|its|their)\s+(?:[a-z]+\s+)?($HELD_THINGS)\b)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Person word -> things in their hands: each "holds/swings/raises/waves/with a sword" belongs to the nearest
+     * person named before it in the same sentence ("He raises his sword" = the last person named before).
+     */
+    private fun heldThings(text: String, found: List<MentionedEntity>): Map<String, List<String>> {
+        val mentions = found.filter { it.template.shape == AnimationSceneCardShape.HUMAN }
+            .flatMap { p -> Regex("""\b${Regex.escape(p.matchedWord)}\b""", RegexOption.IGNORE_CASE).findAll(text).map { it.range.first to p.matchedWord }.toList() }
+            .sortedBy { it.first }
+        if (mentions.isEmpty()) return emptyMap()
+        val held = LinkedHashMap<String, MutableList<String>>()
+        heldPattern.findAll(text).forEach { m ->
+            val start = text.lastIndexOfAny(charArrayOf('.', '!', '?'), m.range.first) + 1
+            val owner = mentions.lastOrNull { it.first in start until m.range.first }?.second
+                ?: mentions.lastOrNull { it.first < start }?.second?.takeIf { Regex("""^\s*(?:he|she|they)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text.substring(start)) }
+                ?: return@forEach
+            held.getOrPut(owner) { mutableListOf() } += m.groupValues.drop(1).filter { it.isNotBlank() }.map { it.lowercase() }
+        }
+        return held
     }
 
     private data class MentionedEntity(
@@ -405,7 +434,11 @@ object DeterministicSceneCardFallback {
             return null
         }
 
-        val ordered = foundEntities.sortedBy { it.startIndex }
+        // A person's sword, wand, torch... is drawn in their hand (SubjectConstructorRegistry), not as a loose prop.
+        val heldBy = heldThings(text, foundEntities)
+        val heldWords = heldBy.values.flatten().map { singular(it) }.toSet()
+        fun held(ent: MentionedEntity) = heldBy[ent.matchedWord]?.let { items -> " holding " + items.joinToString(" and ") { "a $it" } }.orEmpty()
+        val ordered = foundEntities.filter { it.template.shape == AnimationSceneCardShape.HUMAN || singular(it.matchedWord) !in heldWords }.sortedBy { it.startIndex }
         // Same room words as the backdrop builder, so a kitchen gets a wall and a floor, not sky and grass.
         val isIndoor = AnimationSceneCardPlanAssembler.indoorWords.containsMatchIn(text)
         val hasRoad = Regex("""\b(road|street|highway)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
@@ -462,7 +495,7 @@ object DeterministicSceneCardFallback {
                             AnimationSceneCardSubject(
                                 id = subjectId,
                                 name = displayName(tmpl, ent.matchedWord),
-                                description = "A deterministically constructed ${tmpl.label} (${mentionPhrase(text, ent)}) with a dark outline.",
+                                description = "A deterministically constructed ${tmpl.label} (${mentionPhrase(text, ent)}) with a dark outline${held(ent)}.",
                                 shape = tmpl.shape,
                                 color = ent.color,
                                 x = 0.50f,
@@ -659,7 +692,7 @@ object DeterministicSceneCardFallback {
                 builtSubjects += AnimationSceneCardSubject(
                     id = tmpl.key,
                     name = displayName(tmpl, ent.matchedWord),
-                    description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}) watching quietly from the ground.",
+                    description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}) watching quietly from the ground${held(ent)}.",
                     shape = tmpl.shape,
                     color = ent.color,
                     x = wx,
@@ -738,7 +771,7 @@ object DeterministicSceneCardFallback {
             builtSubjects += AnimationSceneCardSubject(
                 id = tmpl.key,
                 name = displayName(tmpl, ent.matchedWord),
-                description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)}).",
+                description = "A stylized 2D ${tmpl.label} (${mentionPhrase(text, ent)})${held(ent)}.",
                 shape = tmpl.shape,
                 color = ent.color,
                 x = startPos.x,
