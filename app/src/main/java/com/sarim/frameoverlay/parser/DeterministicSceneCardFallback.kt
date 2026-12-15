@@ -88,6 +88,11 @@ object DeterministicSceneCardFallback {
         RegexOption.IGNORE_CASE,
     )
     private val cameraSentencePattern = Regex("""[^.!?\n]*${cameraMovePattern.pattern}[^.!?\n]*[.!?]?""", RegexOption.IGNORE_CASE)
+    /** The camera words with their article and direction words: "The camera pans across", "Zoom in on", "Close-up of". */
+    private val cameraPhrasePattern = Regex(
+        """(?:\b(?:the|a)\s+)?${cameraMovePattern.pattern}(?:\s+(?:in|out|left|right|up|down|across|over|on|onto|to|toward|towards|around|along|of|past|back|slowly|quickly|gently))*""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** The camera words in plain terms the compiler's [CameraIntentKind] understands. */
     internal fun cameraIntentFor(sentence: String): String {
@@ -296,11 +301,14 @@ object DeterministicSceneCardFallback {
         // A camera sentence becomes the shot's camera move and is taken out of the story text.
         val cameraSentence = cameraSentencePattern.find(raw)?.value
         // No camera words: a feeling gets a slow push-in (auto camera); else a short opening settle. "Fixed/static camera" holds.
-        val cameraIntent = cameraSentence?.let { cameraIntentFor(it) }
+        // Read the move from the camera words only: "the box slides left to right as the camera pans right" pans right.
+        val cameraIntent = cameraSentence?.let { cameraIntentFor(cameraPhrasePattern.find(it)?.value ?: it) }
             ?: "zoom in".takeIf { emotionWords.any { (_, r) -> r.containsMatchIn(raw) } }
             ?: "fixed camera".takeIf { Regex("""\b(fixed|static|still|locked)\s+camera\b""", RegexOption.IGNORE_CASE).containsMatchIn(raw) }
             ?: "opening shot"
-        val cleaned = (if (cameraSentence != null) raw.replace(cameraSentence, " ") else raw).replace(Regex("""\s+"""), " ").trim()
+        // Only the camera words go; the rest of that sentence stays ("Zoom in on the sleeping baby" keeps the baby).
+        val cameraLeft = cameraSentence?.let { cameraPhrasePattern.replace(it, " ") }?.takeIf { Regex("""[a-z]{3,}""", RegexOption.IGNORE_CASE).containsMatchIn(it) } ?: " "
+        val cleaned = (if (cameraSentence != null) raw.replace(cameraSentence, cameraLeft) else raw).replace(Regex("""\s+"""), " ").trim()
         val (text, group) = singularizeGroup(cleaned)
         if (text.isBlank()) return null
         if (multiScenePattern.containsMatchIn(text)) return null

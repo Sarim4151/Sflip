@@ -43,7 +43,9 @@ All paths above are under `app/src/main/java/com/sarim/frameoverlay/` unless the
 ## 2. How to write a story (script format)
 
 Plain English. Several scenes are fine: start each with "Scene 1:", "Scene 2:", "Cut to:", "Meanwhile",
-"Later", "Next scene" or "Fade to", or leave a blank line between scenes. Each scene is built on its own and
+"Later", "Next scene", "Fade to", "The next day/morning" or "That night", or leave a blank line between scenes.
+A marker works at the start of a line or right after a sentence ends ("A dog walks to the park. Cut to: The dog
+plays."); the same word inside a sentence ("he comes back later") is not a marker. Each scene is built on its own and
 the scenes play back to back. A scene that starts with he/she/it/they means the first being of the scene
 before it. A character that comes back keeps the colours it had when first seen.
 
@@ -116,7 +118,10 @@ Rules the parser follows:
   your word ("Fox", "Girl"). Animals can speak too (they gesture and nod; only people have a moving mouth).
 - **Camera words** work on the built-in parser: one sentence per scene such as "The camera zooms in.",
   "Pan left.", "Camera follows the fox.", "Close-up on the girl.", "Wide shot of the valley." becomes the
-  shot's camera move (zoom in/out, pan left/right, follow, close up, wide shot) and is not drawn. The
+  shot's camera move (zoom in/out, pan left/right, follow, close up, wide shot) and is not drawn. Only the camera
+  words are taken out, so "Zoom in on the sleeping baby in the bedroom." still draws the baby and "The camera pans
+  across a forest as a deer walks." still draws the deer; the move is read from the camera words only (a box that
+  "slides left to right as the camera pans right" gives a right pan). The
   painted backdrop does not move with the camera; characters and props do. "Camera shakes" = steady (not built).
 - **Goes to the Qwen model instead** (built-in parser steps aside): a scene over 800 characters, or any
   scene the built-in parser cannot build.

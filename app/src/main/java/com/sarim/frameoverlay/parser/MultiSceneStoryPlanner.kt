@@ -9,14 +9,16 @@ import com.sarim.frameoverlay.model.AnimationStage
  * Stories with several scenes on the built-in parser: split at scene markers, build each scene with
  * [DeterministicSceneCardFallback], then join them into one plan with back-to-back scene ranges.
  *
- * - Markers: a line starting "Scene <n>", "Cut to", "Meanwhile", "Later", "Next scene", "Fade to", or a blank line.
+ * - Markers: a line or sentence starting "Scene <n>", "Cut to", "Meanwhile", "Later", "Next scene", "Fade to",
+ *   "The next day/morning", "That night", or a blank line.
  * - A scene that starts with he/she/it/they gets the first being (has eyes) of the scene before it.
  * - A character that comes back keeps the colours it had when first seen (same name -> same look).
  * - If any scene cannot be built, returns null (Start then uses the local model and says so).
  */
 object MultiSceneStoryPlanner {
+    // A marker counts at a line start or right after a sentence ends ("...park. Cut to: ..."), never mid-sentence.
     private val marker = Regex(
-        """(?im)^\s*(?:scene\s*\d+\s*[:.\-–—]?|cut\s+to\s*[:,]?|meanwhile\s*,?|later\s*,?|next\s+scene\s*[:.,]?|fade\s+to\s*[:,]?)""",
+        """(?im)(?:^|(?<=[.!?])|(?<=[.!?]["”']))\s*(?:scene\s*\d+\s*[:.\-–—]?|cut\s+to\s*[:,]?|meanwhile\b\s*,?|later\b\s*,?|next\s+scene\s*[:.,]?|fade\s+to\s*[:,]?|(?:the\s+)?next\s+(?:day|morning|night|evening)\s*,?|that\s+(?:night|evening)\s*,?)""",
     )
     private val leadingPronoun = Regex("""^\s*(he|she|it|they)\b""", RegexOption.IGNORE_CASE)
 

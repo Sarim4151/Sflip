@@ -847,4 +847,23 @@ class ArticulatedRigLibraryTest {
         val r = GeneratedAnimationVerifier.verify(p, NativeScriptDrawingCompiler.compile(p))
         assertTrue(r.failures.toString(), r.passed)
     }
+
+    @Test
+    fun sceneMarkersMidLineAndCameraOnlySentencesStillMakeAnAnimation() {
+        // "Cut to:" / "Meanwhile," right after a sentence end split the story; before, the whole story gave no plan.
+        assertEquals(listOf("A dog walks to the park.", "The dog plays with a ball."), MultiSceneStoryPlanner.splitScenes("A dog walks to the park. Cut to: The dog plays with a ball."))
+        assertEquals(2, MultiSceneStoryPlanner.splitScenes("A boy walks to school. Meanwhile, his dog waits at home.").size)
+        assertEquals(2, MultiSceneStoryPlanner.splitScenes("The fox runs home. The next day the fox says hello.").size)
+        assertEquals("a word inside a sentence is not a marker", 1, MultiSceneStoryPlanner.splitScenes("The cat comes back later. It sleeps.").size)
+        assertNotNull(MultiSceneStoryPlanner.tryBuildPlan("A dog walks to the park. Cut to: The dog plays with a ball.", 24, stage, 3f))
+        assertNotNull(MultiSceneStoryPlanner.tryBuildPlan("A boy walks to school. Meanwhile, his dog waits at home.", 24, stage, 3f))
+        // A story that is one camera sentence keeps its content: only the camera words are taken out.
+        val zoom = plan("Zoom in on the sleeping baby in the bedroom.")
+        assertTrue(zoom.shots.any { it.cameraIntent == "zoom in" })
+        assertTrue(zoom.subjects.joinToString { it.name }, zoom.subjects.any { it.name.contains("Baby", true) })
+        val pan = plan("The camera pans across a forest as a deer walks.")
+        assertTrue(pan.shots.any { it.cameraIntent == "pan right" })
+        assertTrue(pan.subjects.joinToString { it.name }, pan.subjects.any { it.name == "Deer" })
+        assertTrue("camera is not a character", pan.subjects.none { it.name.contains("camera", true) })
+    }
 }
