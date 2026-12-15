@@ -459,6 +459,18 @@ class ArticulatedRigLibraryTest {
         assertTrue("wing" in parts("An airplane flies up.", "Airplane"))
         assertTrue("rotor_blades" in parts("A helicopter flies to the right.", "Helicopter"))
         assertTrue("blade" in parts("A sword lies on the ground.", "Sword"))
+        // Each weapon is drawn as itself, not as a sword.
+        assertTrue("shield_boss" in parts("A shield lies on the ground.", "Shield"))
+        assertTrue("axe_head" in parts("An axe lies on the ground.", "Axe"))
+        assertTrue("hammer_head" in parts("A hammer lies on the ground.", "Hammer"))
+        assertTrue("spear_head" in parts("A spear lies on the ground.", "Spear"))
+        assertTrue("wand_tip" in parts("A wand lies on the ground.", "Wand"))
+        // A bench is a bench, named so, and "walks to the bench" ends beside it.
+        assertTrue("back_plank_top" in parts("A girl sits on the bench.", "Bench"))
+        val toBench = DeterministicSceneCardFallback.tryBuildCard("A boy walks to the bench.", 24, 3f)!!.scenes[0].subjects
+        val benchX = toBench.first { it.name == "Bench" }.x
+        val endX = toBench.first { it.name == "Boy" }.actions.last { it.toX != null }.toX!!
+        assertTrue("boy ends beside the bench ($endX vs $benchX)", abs(endX - benchX) < 0.2f)
         assertTrue("pages" in parts("A girl picks up a book.", "Book"))
         assertTrue("sound_hole" in parts("A boy walks to a guitar.", "Guitar"))
         assertTrue("screen" in parts("A girl walks to a computer.", "Computer"))

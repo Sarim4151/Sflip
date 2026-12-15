@@ -138,8 +138,10 @@ Rules the parser follows:
 - **Refused words** (built-in parser stops, the word is noted as a miss): waterfall.
 - **Vehicles and objects**: boat/ship/canoe/yacht (hull, sail or funnel), train/locomotive (boiler, cab, spinning
   wheels), bicycle/bike/motorcycle/scooter (spinning wheels), airplane/jet (wing, tail), helicopter (rotor that
-  blurs), sword/dagger, book/notebook/diary, guitar/violin/banjo, phone, computer/laptop/TV. Verbs sail, ride,
-  cruise, steam, speed, drive and fly move them.
+  blurs), sword/dagger/blade/knife, axe, hammer, spear, wand (glowing tip), shield (heater shape with a boss),
+  book/notebook/diary, guitar/violin/banjo, phone, computer/laptop/TV, bench (back planks, seat, legs). Each
+  loose weapon is drawn as itself and named by its story word ("Axe", not "Sword"); bench/desk/counter/altar are
+  named and walked to by their own word. Verbs sail, ride, cruise, steam, speed, drive and fly move them.
 
 Longer or multi-scene stories: see `docs/SCRIPT_WRITING_GUIDE.md` (scene template for the model path).
 

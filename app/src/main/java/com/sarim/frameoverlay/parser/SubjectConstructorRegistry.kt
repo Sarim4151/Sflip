@@ -1077,7 +1077,28 @@ object SubjectConstructorRegistry {
                 part("tube", "root", pts(0.30f, 0.10f, 0.44f, 0.06f, 0.56f, 0.44f, 0.46f, 0.50f, 0.30f, 0.10f), ColorRole.METAL, AnimationDrawingPoint(0.43f, 0.28f), 3).copy(smooth = false),
                 part("eyepiece", "root", roundedRectanglePoints(0.26f, 0.02f, 0.44f, 0.10f, 0.3f, 3), ColorRole.OUTLINE, AnimationDrawingPoint(0.35f, 0.06f), 4),
             )
-            "sword" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+            "axe" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("axe_handle", "root", roundedRectanglePoints(0.44f, 0.06f, 0.56f, 0.97f, 0.4f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.55f), 0),
+                part("axe_head", "root", pts(0.52f, 0.08f, 0.88f, 0.02f, 0.98f, 0.19f, 0.88f, 0.36f, 0.52f, 0.28f, 0.52f, 0.08f), color, AnimationDrawingPoint(0.75f, 0.19f), 1).copy(smooth = false),
+            )
+            "hammer" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("hammer_handle", "root", roundedRectanglePoints(0.44f, 0.18f, 0.56f, 0.97f, 0.4f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.6f), 0),
+                part("hammer_head", "root", roundedRectanglePoints(0.08f, 0.03f, 0.92f, 0.22f, 0.15f, 3), color, AnimationDrawingPoint(0.5f, 0.12f), 1),
+            )
+            "spear" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("spear_shaft", "root", roundedRectanglePoints(0.45f, 0.16f, 0.55f, 0.98f, 0.4f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.57f), 0),
+                part("spear_head", "root", pts(0.50f, 0.0f, 0.64f, 0.10f, 0.50f, 0.20f, 0.36f, 0.10f, 0.50f, 0.0f), color, AnimationDrawingPoint(0.5f, 0.1f), 1).copy(smooth = false),
+            )
+            "wand" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("wand_stick", "root", roundedRectanglePoints(0.45f, 0.10f, 0.55f, 0.97f, 0.4f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.55f), 0),
+                part("wand_tip", "root", ellipsePoints(0.5f, 0.07f, 0.16f, 0.05f, 10), ColorRole.HIGHLIGHT, AnimationDrawingPoint(0.5f, 0.07f), 1),
+            )
+            "shield" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
+                part("shield_body", "root", pts(0.08f, 0.05f, 0.92f, 0.05f, 0.92f, 0.46f, 0.50f, 0.97f, 0.08f, 0.46f, 0.08f, 0.05f), color, AnimationDrawingPoint(0.5f, 0.4f), 0).copy(smooth = false),
+                part("shield_face", "root", pts(0.18f, 0.13f, 0.82f, 0.13f, 0.82f, 0.44f, 0.50f, 0.85f, 0.18f, 0.44f, 0.18f, 0.13f), ColorRole.RED, AnimationDrawingPoint(0.5f, 0.4f), 1).copy(smooth = false),
+                part("shield_boss", "root", ellipsePoints(0.5f, 0.38f, 0.11f, 0.10f, 12), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.38f), 2),
+            )
+            "sword", "swords", "blade", "blades", "dagger", "daggers", "saber", "sabre", "knife" -> listOf(AnimationDrawingJointPlan("root", null, 0.5f, 0.5f)) to listOf(
                 part("blade", "root", pts(0.46f, 0.04f, 0.54f, 0.04f, 0.56f, 0.66f, 0.44f, 0.66f), ColorRole.METAL, AnimationDrawingPoint(0.5f, 0.35f), 0).copy(smooth = false),
                 part("guard", "root", roundedRectanglePoints(0.28f, 0.66f, 0.72f, 0.72f, 0.3f, 3), ColorRole.ACCENT, AnimationDrawingPoint(0.5f, 0.69f), 1),
                 part("grip", "root", roundedRectanglePoints(0.46f, 0.72f, 0.54f, 0.92f, 0.4f, 3), ColorRole.WOOD, AnimationDrawingPoint(0.5f, 0.82f), 2),
@@ -1783,8 +1804,20 @@ object SubjectConstructorRegistry {
         val descriptor = "${subject.name} ${subject.description} ${subject.styleHint.orEmpty()}".lowercase()
         val isSofa = Regex("""\b(sofa|couch|loveseat)\b""").containsMatchIn(descriptor)
         val isChair = Regex("""\b(chair|stool|seat)\b""").containsMatchIn(descriptor)
+        val isBench = Regex("""\bbench\b""").containsMatchIn(descriptor)
         val fill = subject.color
-        val parts = if (isSofa) {
+        val parts = if (isBench) {
+            // Park bench: two back planks on posts, a long seat, two legs.
+            listOf(
+                AnimationDrawingPartPlan("back_post_left", "root", rectanglePoints(0.10f, 0.14f, 0.16f, 0.60f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.13f, 0.37f), 0, false),
+                AnimationDrawingPartPlan("back_post_right", "root", rectanglePoints(0.84f, 0.14f, 0.90f, 0.60f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.87f, 0.37f), 1, false),
+                AnimationDrawingPartPlan("back_plank_top", "root", rectanglePoints(0.06f, 0.16f, 0.94f, 0.26f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.21f), 2, false),
+                AnimationDrawingPartPlan("back_plank_low", "root", rectanglePoints(0.06f, 0.32f, 0.94f, 0.42f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.37f), 3, false),
+                AnimationDrawingPartPlan("seat", "root", rectanglePoints(0.04f, 0.52f, 0.96f, 0.62f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.57f), 4, false),
+                AnimationDrawingPartPlan("leg_left", "root", rectanglePoints(0.10f, 0.62f, 0.17f, 0.95f), true, ColorRole.OUTLINE, ColorRole.METAL, AnimationDrawingPoint(0.135f, 0.78f), 5, false),
+                AnimationDrawingPartPlan("leg_right", "root", rectanglePoints(0.83f, 0.62f, 0.90f, 0.95f), true, ColorRole.OUTLINE, ColorRole.METAL, AnimationDrawingPoint(0.865f, 0.78f), 6, false),
+            )
+        } else if (isSofa) {
             listOf(
                 AnimationDrawingPartPlan("backrest", "root", rectanglePoints(0.10f, 0.24f, 0.90f, 0.62f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.42f), 0, false),
                 AnimationDrawingPartPlan("seat_cushion", "root", rectanglePoints(0.12f, 0.56f, 0.88f, 0.82f), true, ColorRole.OUTLINE, fill, AnimationDrawingPoint(0.50f, 0.69f), 1, false),
