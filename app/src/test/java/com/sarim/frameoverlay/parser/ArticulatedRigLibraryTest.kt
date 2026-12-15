@@ -897,4 +897,13 @@ class ArticulatedRigLibraryTest {
         val ys = dawn.actions.filter { it.subjectId == sun.id }.flatMap { it.keyPoses }.mapNotNull { it.jointTransforms["root"]?.y }
         assertTrue(ys.joinToString(), ys.size >= 2 && ys.first() > ys.last() + 0.5f)
     }
+
+    @Test
+    fun multiSceneBackdropsStayStillUnderTheCamera() {
+        // Joined scenes rename backdrops ("s1_scene_bg_1"); they rode the opening zoom, so every scene needed a
+        // "background held steady" repair that froze the backdrop out of line with the characters.
+        val p = MultiSceneStoryPlanner.tryBuildPlan("A dog walks to the park. Cut to: The dog plays with a ball.", 24, stage, 3f)!!
+        val (_, notes) = GeneratedAnimationVerifier.repair(p, NativeScriptDrawingCompiler.compile(p))
+        assertTrue(notes.joinToString(), notes.none { "background held steady" in it })
+    }
 }

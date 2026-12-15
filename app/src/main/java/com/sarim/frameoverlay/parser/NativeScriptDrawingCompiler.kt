@@ -162,7 +162,8 @@ object NativeScriptDrawingCompiler {
                         ?.let { runCatching { AnimationSceneCardShape.valueOf(it) }.getOrNull() }
                     val parallaxWeight = when (subject.layerRole) {
                         com.sarim.frameoverlay.model.AnimationDrawingLayerRole.BACKGROUND ->
-                            if (subject.id.startsWith("scene_bg_")) 0f else 0.35f
+                            // "in", not startsWith: multi-scene stories rename backdrops "s2_scene_bg_1"; they must not ride the camera either.
+                            if ("scene_bg_" in subject.id) 0f else 0.35f
                         com.sarim.frameoverlay.model.AnimationDrawingLayerRole.SUBJECT -> 1.0f
                         com.sarim.frameoverlay.model.AnimationDrawingLayerRole.FOREGROUND -> 1.15f
                         com.sarim.frameoverlay.model.AnimationDrawingLayerRole.EFFECT -> 0.85f
